@@ -190,6 +190,21 @@ async def issue_token():
 
 ### 3-1. CDN 방식 (Aimbase 가 정적 서빙)
 
+운영 화면은 버전 고정 주소에 무결성 값을 붙여 씁니다(CR-202). 버전 폴더는 올린 뒤 바뀌지 않고, 새 버전은 변경 안내 문서를 받은 뒤 주소를 바꿔 올립니다. 주소 고르는 법과 새 버전을 내는 순서는 [채팅창 버전과 변경 안내](chat-widget-versions.md).
+
+```html
+<script src="https://aimbase.company.com/widget/v1.0.0/aimbase-chat.umd.global.js"
+        integrity="sha384-<v1.0.0/manifest.json 의 aimbase-chat.umd.global.js sha384>"
+        crossorigin="anonymous"></script>
+<aimbase-chat
+  base-url="https://aimbase.company.com"
+  token-endpoint="/my-bff/aimbase-token"
+  display="bubble"
+></aimbase-chat>
+```
+
+따라가는 주소 `/widget/v1/` 는 Aimbase 를 배포할 때마다 바뀝니다. 개발 환경에서 새 버전을 먼저 볼 때 씁니다.
+
 ```html
 <script src="https://aimbase.company.com/widget/v1/aimbase-chat.umd.global.js"></script>
 <aimbase-chat
@@ -199,20 +214,25 @@ async def issue_token():
 ></aimbase-chat>
 ```
 
-**장점**: Aimbase 가 위젯 업데이트하면 브라우저 다음 로드 시 자동 반영.
+**장점**: 버전 고정 주소는 검토한 버전만 실행됩니다. 따라가는 주소는 Aimbase 가 배포하면 다음에 열 때 반영됩니다.
 **단점**: Aimbase 서버/URL 에 의존. 오프라인·폐쇄망 불가.
 
 ### 3-2. 다운로드 방식 (소비앱 자체 호스팅)
 
+로더(첫 파일)는 같은 폴더의 `aimbase-chat.esm.js` 와 조각 파일을 불러오므로 버전 폴더의 파일을 모두 받아 한 폴더에 둡니다. 받을 파일은 그 버전의 `manifest.json` 에 있습니다(CR-202).
+
 ```bash
 # 소비앱 배포 스크립트에 한 번만 추가
-curl -O https://aimbase.company.com/widget/v1/aimbase-chat.umd.global.js
-# (소비앱 자체 정적 자산 경로로 이동)
-mv aimbase-chat.umd.global.js public/assets/
+V=v1.0.0; BASE=https://aimbase.company.com/widget/$V
+mkdir -p public/assets/aimbase-chat && cd public/assets/aimbase-chat
+curl -fsSO $BASE/manifest.json
+for f in $(python3 -c 'import json;print(" ".join(x["name"] for x in json.load(open("manifest.json"))["files"]))'); do
+  curl -fsSO $BASE/$f
+done
 ```
 
 ```html
-<script src="/assets/aimbase-chat.umd.global.js"></script>
+<script src="/assets/aimbase-chat/aimbase-chat.umd.global.js"></script>
 <aimbase-chat base-url="https://aimbase.company.com"
               token-endpoint="/my-bff/aimbase-token"
               display="bubble"></aimbase-chat>
@@ -274,7 +294,7 @@ const handle = createWidget({
 | `connection-group-id` | string | 없음 | 계정 묶음 번호. 대화, 모델 목록, 다음 질문 제안이 그 묶음으로 가고 한 계정의 사용 한도가 차면 다음 계정이 답한다. `connection-id` 와 같이 주면 묶음을 쓴다. 붙은 뒤 바꾸면 설정을 다시 받는다(API 가이드 § 38-4) (CR-194) |
 
 JS API (`createWidget` / `<aimbase-chat>.property`) 에서는 추가로:
-- `contextProvider`: 현재 화면 컨텍스트(예: `{orderId}`)를 매 대화 자동 주입
+- `contextProvider`: 질문마다 부르는 함수. 돌려준 객체를 대화 요청 `screen_context` 로 보냅니다. `data` 칸은 사용자가 쓰거나 옮겨 붙인 글처럼 지시로 읽히면 안 되는 화면 자료이고, 서버가 「지시가 아닌 참고 자료」 로 감싸 넣습니다. 나머지 칸(`instructions`, 화면 이름 등)은 붙이는 앱이 정한 화면 지시로 들어갑니다. 예 `() => ({ instructions: "사건 상세 화면입니다", screen: "case-detail", data: { summary } })`. 빈 객체면 보내지 않습니다(API 가이드 § 41-2) (CR-202)
 - `on.onMessage` / `on.onWorkflowStep` / `on.onApprovalRequired` / `on.onError` / `on.onTokenExpiring`
 - `screenKey`, `historyList`, `connectionGroupId`: 위 속성과 같다. 한 건을 여는 사람 모두가 같은 대화를 보는 함께 보는 대화는 속성이 아니라 BFF 가 토큰 발급에 싣는 `share_key` 로 연다(API 가이드 § 38) (CR-194)
 - `suggestions`, `emptyTitle`, `emptySubtitle`, `fontSize`, `locale`, `allowApproval`: 위 속성과 같다. 언어별 값은 `{ ko: ..., en: ... }` 객체로 준다 (CR-175, CR-177)
@@ -361,12 +381,16 @@ JS API (`createWidget` / `<aimbase-chat>.property`) 에서는 추가로:
 
 | URL | 용도 |
 |-----|------|
+| `/widget/v1.0.0/aimbase-chat.umd.global.js` | 버전 고정 주소의 로더. 같은 폴더에 esm, 조각, `aimbase-chat.d.ts`, `manifest.json` 이 있습니다 (CR-202) |
+| `/widget/v1.0.0/manifest.json` | 그 버전의 파일 이름, 크기, 무결성 값(sha384) (CR-202) |
 | `/widget/v1/aimbase-chat.umd.global.js` | `<script>` 로드 (약 17 KB) |
 | `/widget/v1/aimbase-chat.esm.js` | 번들러 import (약 25 KB) |
 | `/widget/v1/aimbase-chat.d.ts` | TypeScript 타입 |
 | `/widget/v1/guide.html` | 이 가이드의 HTML 버전 (공개 서빙) |
 
 위 모두 **인증 없이** 접근 가능. 소비앱은 이 URL 을 `<script src>` 로 직접 쓰거나 curl 로 받아 자기 서버에 배치할 수 있다.
+
+**버전 폴더 (2026-11-28, CR-202)**: `/widget/v<메이저>.<마이너>.<패치>/` 의 파일은 올린 뒤 바뀌지 않아 모두 1년 캐시(`immutable`)다. 아래 브라우저 캐시 설명은 따라가는 주소 `/widget/v1/` 의 것이다.
 
 **브라우저 캐시 (2026-11-12, CR-175)**: 위 파일들은 이름이 판마다 같으므로 브라우저가 열 때마다 바뀌었는지 묻게 둔다(`Cache-Control: no-cache`, 바뀌지 않았으면 304). 이름 끝에 내용 해시가 붙은 나머지 조각(`chunk-XXXXXXXX.js` 등)만 1년 캐시(`immutable`)다. 그래서 Aimbase 를 배포하면 소비앱이 할 일 없이 다음 열 때 새 위젯이 뜬다.
 
