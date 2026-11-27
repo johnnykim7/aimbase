@@ -69,6 +69,7 @@ public class ChatController {
     private final com.platform.session.ChatSessionOwnership sessionAccess;
     private final com.platform.session.SharedConversationService sharedConversations;
     private final com.platform.session.RagSourceAccess ragSourceAccess;
+    private final com.platform.orchestrator.ScreenContextMessages screenContextMessages;
 
     public ChatController(OrchestratorEngine orchestrator,
                           WorkspaceProperties workspaceProperties,
@@ -90,8 +91,10 @@ public class ChatController {
                           com.platform.orchestrator.approval.ApprovalDecisionService approvalDecisionService,
                           com.platform.session.ChatSessionOwnership sessionAccess,
                           com.platform.session.SharedConversationService sharedConversations,
-                          com.platform.session.RagSourceAccess ragSourceAccess) {
+                          com.platform.session.RagSourceAccess ragSourceAccess,
+                          com.platform.orchestrator.ScreenContextMessages screenContextMessages) {
         this.ragSourceAccess = ragSourceAccess;
+        this.screenContextMessages = screenContextMessages;
         this.approvalDecisionService = approvalDecisionService;
         this.sessionAccess = sessionAccess;
         this.sharedConversations = sharedConversations;
@@ -196,6 +199,10 @@ public class ChatController {
         List<UnifiedMessage> messages = request.messages().stream()
                 .map(dto -> toUnifiedMessage(dto, request.sessionId(), resolved, dataGuide))
                 .toList();
+        // CR-202 BIZ-305: 화면 맥락은 이번 질문 앞에 화면 지시와 참고 자료 구획으로 넣는다
+        if (request.screenContext() != null) {
+            messages = screenContextMessages.attach(messages, request.screenContext());
+        }
 
         // CR-007: response_format → ChatRequest.ResponseFormat 변환
         ChatRequest.ResponseFormat responseFormat = null;
@@ -521,7 +528,9 @@ public class ChatController {
             // CR-194: 대화를 처음 저장할 때 남길 화면 키. 이미 있는 대화면 쓰지 않는다(BIZ-277)
             @JsonProperty("screen_key") String screenKey,
             // CR-206: 검색할 지식 자료. 토큰에 허용 목록이 있으면 그 안이어야 하고, 비우면 첫 자료다(BIZ-290)
-            @JsonProperty("rag_source_id") String ragSourceId
+            @JsonProperty("rag_source_id") String ragSourceId,
+            // CR-202: 붙이는 앱의 화면 맥락. data 는 참고 자료, 나머지는 화면 지시로 이번 질문 앞에 넣는다(BIZ-305)
+            @JsonProperty("screen_context") Map<String, Object> screenContext
     ) {
         /** CR-184 이전 15칸 호환(그림 없음) */
         public ChatCompletionRequest(String model, String sessionId, List<MessageDto> messages, boolean stream,
@@ -531,7 +540,7 @@ public class ChatController {
                                      Integer rewindFromSeq, String thinking) {
             this(model, sessionId, messages, stream, actionsEnabled, connectionId, connectionGroupId, toolFilter,
                     toolChoice, responseFormat, workingDirectory, toolMode, systemPromptOverride, rewindFromSeq,
-                    thinking, null, null, null, null, null, null, null);
+                    thinking, null, null, null, null, null, null, null, null);
         }
 
         /** CR-184 다음 16칸 호환(위젯 프로젝트, 그리기 형식 없음) */
@@ -542,7 +551,7 @@ public class ChatController {
                                      Integer rewindFromSeq, String thinking, ImageDto image) {
             this(model, sessionId, messages, stream, actionsEnabled, connectionId, connectionGroupId, toolFilter,
                     toolChoice, responseFormat, workingDirectory, toolMode, systemPromptOverride, rewindFromSeq,
-                    thinking, image, null, null, null, null, null);
+                    thinking, image, null, null, null, null, null, null);
         }
 
         /** CR-183 이전 17칸 호환(그리기 형식 없음) */
@@ -553,7 +562,7 @@ public class ChatController {
                                      Integer rewindFromSeq, String thinking, ImageDto image, String chatProjectId) {
             this(model, sessionId, messages, stream, actionsEnabled, connectionId, connectionGroupId, toolFilter,
                     toolChoice, responseFormat, workingDirectory, toolMode, systemPromptOverride, rewindFromSeq,
-                    thinking, image, chatProjectId, null, null, null, null);
+                    thinking, image, chatProjectId, null, null, null, null, null);
         }
 
         /** CR-182 이전 18칸 호환(파일 만들기, 문서 고치기 없음) */
@@ -565,7 +574,7 @@ public class ChatController {
                                      List<String> renderFeatures) {
             this(model, sessionId, messages, stream, actionsEnabled, connectionId, connectionGroupId, toolFilter,
                     toolChoice, responseFormat, workingDirectory, toolMode, systemPromptOverride, rewindFromSeq,
-                    thinking, image, chatProjectId, renderFeatures, null, null, null, null);
+                    thinking, image, chatProjectId, renderFeatures, null, null, null, null, null);
         }
 
         /** CR-181 이전 19칸 호환(문서 고치기 없음) */
@@ -577,7 +586,7 @@ public class ChatController {
                                      List<String> renderFeatures, Boolean fileCreate) {
             this(model, sessionId, messages, stream, actionsEnabled, connectionId, connectionGroupId, toolFilter,
                     toolChoice, responseFormat, workingDirectory, toolMode, systemPromptOverride, rewindFromSeq,
-                    thinking, image, chatProjectId, renderFeatures, fileCreate, null, null, null);
+                    thinking, image, chatProjectId, renderFeatures, fileCreate, null, null, null, null);
         }
 
         /** CR-194 이전 20칸 호환(화면 키 없음) */
@@ -590,7 +599,7 @@ public class ChatController {
                                      com.platform.chatdoc.DocumentEditRequest documentEdit) {
             this(model, sessionId, messages, stream, actionsEnabled, connectionId, connectionGroupId, toolFilter,
                     toolChoice, responseFormat, workingDirectory, toolMode, systemPromptOverride, rewindFromSeq,
-                    thinking, image, chatProjectId, renderFeatures, fileCreate, documentEdit, null, null);
+                    thinking, image, chatProjectId, renderFeatures, fileCreate, documentEdit, null, null, null);
         }
 
         /** CR-206 이전 21칸 호환(지식 자료 없음) */
@@ -603,7 +612,22 @@ public class ChatController {
                                      com.platform.chatdoc.DocumentEditRequest documentEdit, String screenKey) {
             this(model, sessionId, messages, stream, actionsEnabled, connectionId, connectionGroupId, toolFilter,
                     toolChoice, responseFormat, workingDirectory, toolMode, systemPromptOverride, rewindFromSeq,
-                    thinking, image, chatProjectId, renderFeatures, fileCreate, documentEdit, screenKey, null);
+                    thinking, image, chatProjectId, renderFeatures, fileCreate, documentEdit, screenKey, null, null);
+        }
+
+        /** CR-202 이전 22칸 호환(화면 맥락 없음) */
+        public ChatCompletionRequest(String model, String sessionId, List<MessageDto> messages, boolean stream,
+                                     boolean actionsEnabled, String connectionId, String connectionGroupId,
+                                     ToolFilterDto toolFilter, String toolChoice, ResponseFormatDto responseFormat,
+                                     String workingDirectory, String toolMode, String systemPromptOverride,
+                                     Integer rewindFromSeq, String thinking, ImageDto image, String chatProjectId,
+                                     List<String> renderFeatures, Boolean fileCreate,
+                                     com.platform.chatdoc.DocumentEditRequest documentEdit, String screenKey,
+                                     String ragSourceId) {
+            this(model, sessionId, messages, stream, actionsEnabled, connectionId, connectionGroupId, toolFilter,
+                    toolChoice, responseFormat, workingDirectory, toolMode, systemPromptOverride, rewindFromSeq,
+                    thinking, image, chatProjectId, renderFeatures, fileCreate, documentEdit, screenKey, ragSourceId,
+                    null);
         }
     }
 

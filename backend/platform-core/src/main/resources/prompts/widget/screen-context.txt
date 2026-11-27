@@ -1,0 +1,2 @@
+# Current screen context
+{{context}}

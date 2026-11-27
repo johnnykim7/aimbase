@@ -14,6 +14,7 @@ export interface SendMessageArgs {
   connectionGroupId?: string;
   /** MCP 도구 자동 호출 활성화 — true 면 body.actions_enabled=true 송신. */
   actionsEnabled?: boolean;
+  /** CR-202: 붙이는 앱의 화면 맥락. 본문 screen_context 로 보내고 서버가 data 를 참고 자료 구획으로 나눈다(BIZ-305). */
   context?: Record<string, unknown>;
   /** CR-061: 사전 업로드된 첨부들. `{media_type, attachment_id}` 로 BE 에 전달. */
   attachments?: Array<{ attachmentId: string; mediaType: string }>;
@@ -30,7 +31,7 @@ export interface SendMessageArgs {
 /** 기능이 덮어쓸 수 없는 요청 본문 칸 */
 export const CORE_KEYS: readonly string[] = [
   "model", "session_id", "stream", "messages", "connection_id", "connection_group_id", "rag_source_id",
-  "actions_enabled", "rewind_from_seq", "thinking", "render_features",
+  "actions_enabled", "rewind_from_seq", "thinking", "render_features", "screen_context",
 ];
 
 /** 끝 이벤트(done)에서 위젯 본체가 읽는 칸. 나머지는 extra 로 기능에 보낸다. */
@@ -72,20 +73,7 @@ export class ChatClient {
     if (args.text && args.text.length > 0) {
       userContent.push({ type: "text", text: args.text });
     }
-    const messages: unknown[] = [];
-    if (args.context && Object.keys(args.context).length > 0) {
-      // 컨텍스트는 system 메시지로 선행 주입 (간단·가시적)
-      messages.push({
-        role: "system",
-        content: [
-          {
-            type: "text",
-            text: `# 현재 화면 컨텍스트\n${JSON.stringify(args.context, null, 2)}`,
-          },
-        ],
-      });
-    }
-    messages.push({ role: "user", content: userContent });
+    const messages: unknown[] = [{ role: "user", content: userContent }];
 
     const body: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(args.extra ?? {})) {
@@ -97,6 +85,7 @@ export class ChatClient {
       stream: true,
       messages,
     });
+    if (args.context && Object.keys(args.context).length > 0) body.screen_context = args.context;
     if (args.renderFeatures?.length) body.render_features = args.renderFeatures;
     if (args.ragSourceId) body.rag_source_id = args.ragSourceId;
     if (args.connectionGroupId) body.connection_group_id = args.connectionGroupId;

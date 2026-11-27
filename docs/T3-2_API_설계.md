@@ -4117,7 +4117,7 @@ data: {"approval_id": "5d0c2a7e-...", "status": "approved", "decided_at": "2026-
 |---|---|---|
 | 400 | 요청 본문 해석 실패(지금 다른 칸과 같다) | `screen_context` 가 객체가 아님 |
 
-서버는 이번 질문(마지막 사용자 메시지) 바로 앞에 시스템 메시지 두 개를 넣는다. 화면 지시가 먼저, 참고 자료가 다음이다. 비는 구획은 넣지 않는다. 글은 테넌트 프롬프트 틀이고, 틀이 없으면 코드의 기본 글(영문)을 쓴다.
+서버는 이번 질문(마지막 사용자 메시지) 바로 앞에 시스템 메시지 두 개를 넣는다. 화면 지시가 먼저, 참고 자료가 다음이다. 비는 구획은 넣지 않는다. 글은 테넌트 프롬프트 틀(V97)이고, 틀이 없으면 서버에 함께 넣은 같은 글(`prompts/widget/`)을 쓴다.
 
 | 구획 | 틀 키 | 틀 변수 |
 |---|---|---|
@@ -4131,7 +4131,7 @@ data: {"approval_id": "5d0c2a7e-...", "status": "approved", "decided_at": "2026-
 | 주소 | 응답 | 캐시 |
 |---|---|---|
 | `GET /widget/v1/**` | 따라가는 주소. 지금과 같다 | 이름 고정 파일 `no-cache`, 해시 조각 1년 `immutable` |
-| `GET /widget/v{주}.{부}.{수}/**` | 버전 고정 주소. 로더, esm, 조각, `aimbase-chat.d.ts`, `manifest.json` | 모든 파일 1년 `public, immutable` |
+| `GET /widget/v{메이저}.{마이너}.{패치}/**` | 버전 고정 주소. 로더, esm, 조각, `aimbase-chat.d.ts`, `manifest.json` | 모든 파일 1년 `public, immutable` |
 | 없는 버전, 없는 파일 | 404 | - |
 
 `manifest.json`:
