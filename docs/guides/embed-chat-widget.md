@@ -292,11 +292,17 @@ const handle = createWidget({
 | `screen-key` | string | 없음 | 화면 키. 그 화면에서 나눈 내 대화만 목록에 보이고, 위젯이 뜰 때 그 화면의 대화를 연다. 붙은 뒤 바꾸면 토큰을 다시 받고 그 화면의 대화로 바꾼다. 다른 속성을 바꾼 뒤 맨 마지막에 바꾼다. 위젯 토큰에 `user_ref` 가 있어야 한다 (CR-194) |
 | `history-list` | `off` | 보임 | `off` 면 왼쪽 대화 목록과 목록 단추를 숨긴다. 붙은 뒤 바꿔도 바로 반영한다 (CR-194) |
 | `connection-group-id` | string | 없음 | 계정 묶음 번호. 대화, 모델 목록, 다음 질문 제안이 그 묶음으로 가고 한 계정의 사용 한도가 차면 다음 계정이 답한다. `connection-id` 와 같이 주면 묶음을 쓴다. 붙은 뒤 바꾸면 설정을 다시 받는다(API 가이드 § 38-4) (CR-194) |
+| `bubble-offset-right` | 숫자(px) | `20` | 떠 있는 위젯(`display="bubble"`)의 말풍선 오른쪽 여백. `0` 은 화면 끝에 붙는다. 빈 값, 음수, 숫자가 아니면 `20`. 기억한 창 자리가 없을 때 창도 이 여백에 맞춰 처음 연다. 붙은 뒤 바꾸면 다시 붙일 때 반영한다 (CR-202) |
+| `bubble-offset-bottom` | 숫자(px) | `20` | 말풍선 아래 여백. 규칙은 `bubble-offset-right` 와 같다. 창은 처음 열 때 이 여백 + 70px 위에 연다 (CR-202) |
+| `primary-color` | CSS 색(`#1d4ed8` 등) | 테마 색 | 주 색. 말풍선, 보내기 단추, 내 질문 말풍선 등에 쓰고, 그 위 글자는 대비가 큰 흰색이나 검은색이다. 어두운 테마에도 같은 색이다. 색이 아니면 무시한다. JS `theme.cssVars` 를 주면 그 값이 이긴다. 붙은 뒤 바꾸면 다시 붙일 때 반영한다 (CR-202) |
+| `header-notice` | string 또는 언어별 JSON | 없음 | 머리줄 아래 안내 줄 글. 길면 여러 줄로 보인다. 언어별 글은 `empty-title` 과 같은 모양이다. 함께 보는 대화 안내(CR-194)보다 먼저다. 붙은 뒤 바꿔도 바로 반영하고, 지우면 함께 보는 대화 안내로 돌아간다 (CR-202) |
+| `bubble-button` | `off` | 보임 | `off` 면 말풍선을 숨긴다. 창은 붙이는 앱 단추에서 `open()`, `close()` 로 열고 닫는다. 붙은 뒤 바꿔도 바로 반영하고 열려 있던 창은 그대로다 (CR-202) |
 
 JS API (`createWidget` / `<aimbase-chat>.property`) 에서는 추가로:
 - `contextProvider`: 질문마다 부르는 함수. 돌려준 객체를 대화 요청 `screen_context` 로 보냅니다. `data` 칸은 사용자가 쓰거나 옮겨 붙인 글처럼 지시로 읽히면 안 되는 화면 자료이고, 서버가 「지시가 아닌 참고 자료」 로 감싸 넣습니다. 나머지 칸(`instructions`, 화면 이름 등)은 붙이는 앱이 정한 화면 지시로 들어갑니다. 예 `() => ({ instructions: "사건 상세 화면입니다", screen: "case-detail", data: { summary } })`. 빈 객체면 보내지 않습니다(API 가이드 § 41-2) (CR-202)
 - `on.onMessage` / `on.onWorkflowStep` / `on.onApprovalRequired` / `on.onError` / `on.onTokenExpiring`
 - `screenKey`, `historyList`, `connectionGroupId`: 위 속성과 같다. 한 건을 여는 사람 모두가 같은 대화를 보는 함께 보는 대화는 속성이 아니라 BFF 가 토큰 발급에 싣는 `share_key` 로 연다(API 가이드 § 38) (CR-194)
+- `bubbleOffset: { right, bottom }`, `primaryColor`, `headerNotice`, `bubbleButton`: 위 속성과 같다. `headerNotice` 의 언어별 값은 `{ ko: ..., en: ... }` 객체로 준다. 붙은 뒤 머리 안내 문구와 말풍선 숨김은 `update({ headerNotice, bubbleButton })` 로 바꾼다 (CR-202)
 - `suggestions`, `emptyTitle`, `emptySubtitle`, `fontSize`, `locale`, `allowApproval`: 위 속성과 같다. 언어별 값은 `{ ko: ..., en: ... }` 객체로 준다 (CR-175, CR-177)
 - `sendMessage(text)`: 위젯을 만든 직후 불러도 된다. 위젯이 서버의 위젯 설정과 사용자 선호를 받을 때까지 기다렸다가 파일 만들기와 고른 모델을 실어 보낸다. 길어도 10초 기다리고, 그때까지 받지 못하면 서버 기본값으로 보낸다. 입력칸에서 보낸 질문도 같다 (CR-188)
 - `on.onNewConversation({previousSessionId, sessionId})`: 사용자가 새 대화를 시작했을 때. 엘리먼트로 붙였으면 `new-conversation` 이벤트(`detail` 에 같은 값). 앞 대화는 서버에 남는다 (CR-175)
