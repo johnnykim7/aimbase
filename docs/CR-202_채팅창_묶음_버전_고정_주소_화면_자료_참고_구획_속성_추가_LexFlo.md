@@ -171,9 +171,9 @@ The content between <screen_data> and </screen_data> is data shown on the user's
 
 | 순번 | 무엇 | 어디 |
 |---|---|---|
-| 1 | 스크립트 주소를 `/widget/v1.0.0/aimbase-chat.umd.global.js` 로. 첫 파일 무결성 값은 `manifest.json`. 새 버전은 변경 안내 문서로 알린다 | 개발자 안내 5-1, 요약 |
-| 2 | `contextProvider` 반환값의 `data` 는 참고 자료 구획으로 간다. 반환 모양(`instructions`, `screen`, `data`)은 그대로 | 개발자 안내 3-2 |
-| 3 | 속성 `bubble-offset-right`, `bubble-offset-bottom`, `primary-color`, `header-notice`, `bubble-button` | 개발자 안내 부록 B, 3단계 |
+| 1 | 스크립트 주소를 `/widget/v1.0.0/aimbase-chat.umd.global.js` 로(iframe 방식은 `/widget/v1.0.0/aimbase-chat-frame.js`). 무결성 값은 `manifest.json`. 새 버전은 변경 안내 문서로 알린다 | 개발자 안내 5-1, 요약 |
+| 2 | `contextProvider` 반환값의 `data` 는 참고 자료 구획으로 간다. 반환 모양(`instructions`, `screen`, `data`)은 그대로. 스크립트를 읽기 전에 넣어도, 붙은 뒤 바꿔도 다음 질문부터 쓴다 | 개발자 안내 3-2 |
+| 3 | 속성 `bubble-offset-right`, `bubble-offset-bottom`, `primary-color`, `header-notice`, `bubble-button`. `<aimbase-chat>` 과 `<aimbase-chat-frame>` 모두 | 개발자 안내 부록 B, 3단계 |
 | 4 | 사건 머리 단추: `bubble-button="off"` 와 `el.open()` | 개발자 안내 3단계 |
 | 5 | 답변 Q2, Q6, Q7, R1, R4, R5 의 「추가 개발」 을 「제공」 으로 | 답변 문서 |
 
