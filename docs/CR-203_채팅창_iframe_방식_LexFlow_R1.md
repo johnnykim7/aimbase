@@ -173,7 +173,7 @@
 
 ### 7.3 통합 시험항목
 
-시험 영역 27(채팅 위젯)에 iframe 방식 항목을 더한다. 사용자가 시킬 때 `testbook.py` 로 넣는다.
+새 영역 30(위젯 iframe 방식)에 IT-30-001 ~ 013 을 넣었다(`tools/testbook/items/items_30.py`, 2026-11-29 사용자 08:02 승인). 영역 27 은 CR-198 창 옮기기와 크기 바꾸기 전용이라 새 영역으로 둔다. 서버 판정 3건(머리글, 같은 출처 토큰 경로), 화면 판정 10건이고 7.2 로컬 확인 35건을 항목으로 옮긴 것이다.
 
 ## 8. 구현 순서
 
@@ -208,6 +208,7 @@
 | 2 | `GET /widget/v1/aimbase-chat-frame.js`, `aimbase-chat.frame.js` | 200, `no-cache` |
 | 3 | `GET /widget/v1/index.html`, `/api/v1/sessions/me` | `X-Frame-Options: DENY` 그대로 |
 | 4 | 59 `widget.allowed-origins` | LexFlow 화면 출처가 없다. LexFlow 가 붙일 때 운영자가 넣어야 한다(6.1 의 5번) |
+- 2026-11-29 08:02 통합 시험항목을 새 영역 30 에 13건 넣고 T1-1 PRD-660 ~ 663 상태를 구현(59 반영)으로 고침(사용자 승인, 컨타 전달).
 
 ## 기획서 화면 대조
 
