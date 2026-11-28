@@ -63,11 +63,20 @@ export class AimbaseChatElement extends HTMLElement {
   private handle: WidgetHandle | null = null;
 
   /** 사용자가 JS 로 직접 설정할 수 있는 프로퍼티 */
-  public authResolver: WidgetOptions["authResolver"] | null = null;
-  public contextProvider: WidgetOptions["contextProvider"] | null = null;
-  public ragSourceId: string | null = null;
+  declare public authResolver: WidgetOptions["authResolver"] | null;
+  declare public contextProvider: WidgetOptions["contextProvider"] | null;
+  declare public ragSourceId: string | null;
   /** CR-203: 전용 페이지(frame.html)가 넣는다. 붙이는 앱은 쓰지 않는다 */
   public frameBridge: FrameBridge | null = null;
+
+  constructor() {
+    super();
+    // 로더가 본체를 나중에 읽어 요소가 늦게 등록되면 그 전에 화면이 넣은 값이 요소에 남아 있다. 초기값을 필드로 두면
+    // 등록될 때 그 값을 덮어 화면 자료 함수가 사라진다(CR-202). 연결 요소(CR-203)와 같은 방식이다.
+    this.authResolver ??= null;
+    this.contextProvider ??= null;
+    this.ragSourceId ??= null;
+  }
 
   static get observedAttributes(): string[] {
     return [...CHAT_ATTRIBUTE_NAMES];
@@ -146,7 +155,8 @@ export class AimbaseChatElement extends HTMLElement {
       target: displayAttr === "inline" && !this.frameBridge ? (this as HTMLElement) : undefined,
       frame: this.frameBridge ?? undefined,
       theme: themeAttr ? { mode: themeAttr } : undefined,
-      contextProvider: this.contextProvider ?? undefined,
+      // 질문마다 그때 넣어 둔 함수를 부른다. 붙은 뒤 넣거나 바꾼 함수도 다음 질문부터 쓴다.
+      contextProvider: () => this.contextProvider?.(),
       suggestions: parseSuggestions(this.getAttribute("suggestions")),
       emptyTitle: parseLocalizedText(this.getAttribute("empty-title")),
       emptySubtitle: parseLocalizedText(this.getAttribute("empty-subtitle")),
