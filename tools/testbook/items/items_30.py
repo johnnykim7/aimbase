@@ -120,4 +120,31 @@ dict(id='IT-30-007', flow='말풍선 숨김', kind='정상', title='말풍선을
      pair={1: [1], 2: [2], 3: [3], 4: [4], 5: [5], 6: [6]},
      req=['PRD-669', 'BIZ-306'], src=['CR-202'], pri='High'),
 
+dict(id='IT-30-008', flow='화면 자료 참고 구획', kind='경계', title='화면 자료 함수를 채팅창 스크립트보다 먼저 넣어도, 붙은 뒤 바꿔도 질문에 실린다',
+     pre=CHAT + '. ' + PAGE + '. 견본 화면은 채팅창 스크립트 바로 뒤 줄에서 el.contextProvider 를 넣는다(요소가 등록되기 전)',
+     steps='1. 견본 화면을 열고 말풍선을 눌러 질문을 보낸다. 넣은 함수는 {"instructions":"사건 상세 화면입니다","data":{"summary":"원고 주장 요지"}} 를 돌려준다\n'
+           '2. 창을 연 채 el.contextProvider 를 {"data":{"summary":"바꾼 요지"}} 를 돌려주는 함수로 바꾸고 질문을 보낸다\n'
+           '3. el.contextProvider = null 로 지우고 질문을 보낸다',
+     expect='1. 대화 요청 본문에 screen_context 가 그 값으로 실리고 대화 기록에 두 구획이 남는다\n'
+            '2. 두 번째 요청의 screen_context 는 바꾼 값이다\n'
+            '3. 요청에 screen_context 가 없다',
+     judge=['화면', '화면', '화면'],
+     pair={1: [1], 2: [2], 3: [3]},
+     req=['PRD-666', 'BIZ-305'], src=['CR-202'], pri='High'),
+
+dict(id='IT-30-009', flow='말풍선 속성', kind='정상', title='iframe 방식 연결 요소도 말풍선 여백, 주 색, 머리 안내 문구, 말풍선 숨김을 따른다',
+     pre=CHAT + '. 로컬 위젯 견본 화면. 스크립트는 /widget/v1/aimbase-chat-frame.js, <aimbase-chat-frame display="bubble">, 브라우저 창 1280x800, '
+               '저장소에 aimbase-chat:floating-rect 가 없는 상태. 견본 화면 출처가 widget.allowed-origins 에 있다',
+     steps='1. bubble-offset-right="40" bubble-offset-bottom="100" primary-color="#1d4ed8" header-notice="상담 내용은 사건 기록에 남습니다" 로 붙이고 말풍선을 눌러 연다\n'
+           '2. 창을 연 채 header-notice 를 지운다\n'
+           '3. bubble-button="off" 로 바꾸고 머리줄 닫기 단추로 닫은 뒤 el.open() 을 부른다\n'
+           '4. bubble-button 을 지운다',
+     expect='1. 말풍선 상자가 오른쪽 40px, 아래 100px 에 있고 창이 오른쪽 40px, 아래 170px 에 열린다. 보내기 단추가 #1d4ed8 이고 머리줄 아래에 그 글이 보인다\n'
+            '2. 안내 줄이 없어진다\n'
+            '3. 닫혀 있는 동안 화면에 말풍선 상자가 없고 그 자리를 눌러도 아래 화면이 눌린다. open() 으로 창이 열린다\n'
+            '4. 닫혀 있으면 말풍선 상자가 다시 보인다',
+     judge=['화면', '화면', '화면', '화면'],
+     pair={1: [1], 2: [2], 3: [3], 4: [4]},
+     req=['PRD-667', 'PRD-668', 'PRD-669', 'BIZ-306'], src=['CR-202'], pri='High'),
+
 ]

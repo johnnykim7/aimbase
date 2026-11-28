@@ -3256,9 +3256,9 @@ CR-074(NAT 우회) 통합 후 위젯에서 채팅 호출 시 헤더 매번 명�
   5. 채팅창 속성 `bubble-offset-right`, `bubble-offset-bottom`, `primary-color`, `header-notice`, `bubble-button` 과 같은 JS 옵션. 머리 안내 문구와 말풍선 숨김은 붙은 뒤에도 바꾼다
   6. API 가이드 v3.48.0 § 41, 위젯 붙이기 가이드 § 3-1, § 3-4, § 7, 공개 안내 페이지 반영
 - **결정**: 사용자 2026-11-27. LexFlow 요청 기능을 다 구현한 뒤 답변을 보낸다. 범위는 컨타 lexflow-7434 브리핑. iframe 방식(R1 본문)은 CR-203 이 이 CR 의 버전 주소를 따른다
-- **영향 모듈**: platform-core `ChatController`, 새 `orchestrator/ScreenContextMessages`, `WebStaticConfig`, 테넌트 마이그레이션 V97, 정적 파일 `static/widget/v1.0.0/`. 위젯 `chat-client`, `web-component`, `widget`, `styles`, `frame/window-rect`, `types`, 올리기 도구
+- **영향 모듈**: platform-core `ChatController`, 새 `orchestrator/ScreenContextMessages`, `WebStaticConfig`, 테넌트 마이그레이션 V97, 정적 파일 `static/widget/v1.0.0/`. 위젯 `chat-client`, `web-component`, `widget`, `styles`, `frame/window-rect`, `types`, 올리기 도구. iframe 방식 `frame/frame-protocol`(속성 목록), `frame-host/element`, `frame-host/host-window`(말풍선 여백과 숨김)
 - **영향도**: Medium (따라가는 주소와 기존 속성은 그대로다. 새 위젯은 화면 자료를 새 칸으로 보내 모델이 받는 글이 바뀐다. 시스템 메시지를 직접 보내는 소비앱은 그대로다)
 - **영향 범위**: CR-058(위젯), CR-175(위젯 캐시 규칙), CR-178(질문마다 붙는 지시), CR-194(함께 보는 대화 안내), CR-198(떠 있는 창 자리), CR-203(iframe 전용 페이지가 버전 폴더를 따른다)
-- **영향 설계서**: T1-1 v7.27(PRD-664 ~ 669, PRD-001, PRD-002), T1-3 v5.29(BIZ-303 ~ 306), T1-7 v3.37(CR-202 묶음), T1-10 v1.13(버전 고정 주소, 따라가는 주소, 변경 안내 문서, 화면 자료, 참고 자료 구획, 말풍선, 머리 안내 문구, 주 색), T3-1 v4.29(프롬프트 틀 두 행), T3-2 v7.33(대화 요청 칸, 버전 폴더), T3-3 v3.24, T3-4 v3.23(속성 다섯 개), T3-5 v4.31(TC-CHT-175 ~ 180, 183), API 가이드 v3.48.0 § 41, 위젯 붙이기 가이드, 새 버전 안내 가이드, 시험항목 IT-30-001 ~ 007
+- **영향 설계서**: T1-1 v7.27(PRD-664 ~ 669, PRD-001, PRD-002), T1-3 v5.29(BIZ-303 ~ 306), T1-7 v3.37(CR-202 묶음), T1-10 v1.13(버전 고정 주소, 따라가는 주소, 변경 안내 문서, 화면 자료, 참고 자료 구획, 말풍선, 머리 안내 문구, 주 색), T3-1 v4.29(프롬프트 틀 두 행), T3-2 v7.33(대화 요청 칸, 버전 폴더), T3-3 v3.24, T3-4 v3.23(속성 다섯 개), T3-5 v4.31(TC-CHT-175 ~ 180, 183, 184), API 가이드 v3.48.0 § 41, 위젯 붙이기 가이드, 새 버전 안내 가이드, 시험항목 IT-30-001 ~ 009
 - **영향 없음 확인**: T1-5, T1-6(상태 전환, 이벤트 없음), T2-1, T2-2(새 라이브러리와 구현 규약 없음. 올리기 도구는 node 내장 crypto 만 쓴다)
 - **상태**: 진행중 (2026-11-28 구현, 로컬 서버와 브라우저 확인. 화면 자료 전달 결함 수정 결정, v1.0.0 고정, 59 반영 대기)
