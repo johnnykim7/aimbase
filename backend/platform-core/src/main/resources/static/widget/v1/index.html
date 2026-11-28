@@ -52,17 +52,19 @@
   <table>
     <tr><th>URL</th><th>용도</th><th>크기</th></tr>
     <tr><td><code>/widget/v1.0.0/aimbase-chat.umd.global.js</code></td>
-        <td>버전 고정 주소. 올린 뒤 바뀌지 않습니다. 같은 폴더에 esm, 조각, 타입 정의가 있습니다</td><td>~17 KB</td></tr>
+        <td>버전 고정 주소. 올린 뒤 바뀌지 않습니다. 같은 폴더에 esm, 조각, 타입 정의, iframe 방식 파일이 있습니다</td><td>~1 KB 로더</td></tr>
+    <tr><td><code>/widget/v1.0.0/aimbase-chat-frame.js</code></td>
+        <td>iframe 방식 버전 고정 주소. 전용 페이지도 같은 버전 폴더에서 읽습니다</td><td>~15 KB</td></tr>
     <tr><td><code>/widget/v1.0.0/manifest.json</code></td>
-        <td>그 버전의 파일 이름, 크기, 무결성 값(sha384)</td><td>~10 KB</td></tr>
+        <td>그 버전의 파일 이름, 크기, 무결성 값(sha384)</td><td>~19 KB</td></tr>
     <tr><td><code>/widget/v1/aimbase-chat.umd.global.js</code></td>
-        <td>&lt;script&gt; 로드용 (전역 <code>window.AimbaseChat</code>)</td><td>~17 KB</td></tr>
+        <td>&lt;script&gt; 로드용 (전역 <code>window.AimbaseChat</code>). 본체는 같은 폴더에서 나중에 읽습니다</td><td>~1 KB 로더</td></tr>
     <tr><td><code>/widget/v1/aimbase-chat.esm.js</code></td>
-        <td>번들러 import (Vite/webpack 등)</td><td>~25 KB</td></tr>
+        <td>번들러 import (Vite/webpack 등). 조각 파일을 함께 읽습니다</td><td>~1 KB 진입 파일</td></tr>
     <tr><td><code>/widget/v1/aimbase-chat.d.ts</code></td>
-        <td>TypeScript 타입 정의</td><td>~4 KB</td></tr>
+        <td>TypeScript 타입 정의</td><td>~30 KB</td></tr>
     <tr><td><code>/widget/v1/aimbase-chat-frame.js</code></td>
-        <td>iframe 방식 연결 스크립트 (<code>&lt;aimbase-chat-frame&gt;</code>, 한 파일)</td><td>~14 KB</td></tr>
+        <td>iframe 방식 연결 스크립트 (<code>&lt;aimbase-chat-frame&gt;</code>, 한 파일)</td><td>~15 KB</td></tr>
     <tr><td><code>/widget/v1/frame.html</code></td>
         <td>iframe 방식 채팅창 전용 페이지. 연결 스크립트가 끼웁니다</td><td>~1 KB</td></tr>
     <tr><td><code>/widget/v1/sample-bff/server.js</code></td>
