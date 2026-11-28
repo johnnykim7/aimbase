@@ -72,3 +72,33 @@ describe("TC-CHT-174 화면 좌표 끌기", () => {
     });
   });
 });
+
+describe("TC-CHT-184 iframe 상자 말풍선 여백과 숨김", () => {
+  const offset = { right: 40, bottom: 100 };
+
+  it("여백을 주면 닫힌 말풍선 상자는 그 여백 자리, 처음 창은 오른쪽 40 아래 170", () => {
+    expect(hostBox(layout({ state: closed, bubbleOffset: offset }))).toEqual({
+      kind: "bubble",
+      rect: { left: 1280 - 40 - 56, top: 800 - 100 - 56, width: 56, height: 56 },
+    });
+    expect(hostBox(layout({ bubbleOffset: offset }))).toEqual({
+      kind: "floating",
+      rect: { left: 1280 - 40 - 400, top: 800 - 170 - 600, width: 400, height: 600 },
+    });
+  });
+
+  it("기억한 자리가 있으면 여백보다 기억이 먼저다", () => {
+    const remembered = { left: 100, top: 100, width: 420, height: 500 };
+    expect(hostBox(layout({ bubbleOffset: offset, floating: remembered }))).toEqual({ kind: "floating", rect: remembered });
+  });
+
+  it("말풍선을 숨기면 닫혀 있을 때 상자가 없고 열면 떠 있는 창이다", () => {
+    expect(hostBox(layout({ state: closed, bubbleHidden: true }))).toEqual({ kind: "hidden" });
+    expect(hostBox(layout({ bubbleHidden: true })).kind).toBe("floating");
+  });
+
+  it("panel 과 inline 은 여백과 숨김을 쓰지 않는다", () => {
+    expect(hostBox(layout({ display: "panel", bubbleOffset: offset, bubbleHidden: true }))).toEqual({ kind: "side", width: 420 });
+    expect(hostBox(layout({ display: "inline", bubbleOffset: offset, bubbleHidden: true }))).toEqual({ kind: "inline" });
+  });
+});

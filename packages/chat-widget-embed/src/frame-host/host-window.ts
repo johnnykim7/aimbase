@@ -6,6 +6,7 @@ import type { DisplayMode } from "../types";
 import type { DragPhase, FrameState } from "../frame/frame-protocol";
 import { DOCK_PANE_WIDTH_PX } from "../frame/panes";
 import { RESIZE_HANDLE_CSS } from "../frame/resize-handle-css";
+import { bubbleOffset, floatingAnchor, type BubbleOffset } from "../frame/widget-look";
 import {
   EDGES,
   FLOAT_MIN_WIDTH_PX,
@@ -30,7 +31,6 @@ import {
 
 /** 버블 단추. 위젯 CSS 의 .bubble-btn 과 같다 */
 export const BUBBLE_SIZE_PX = 56;
-export const BUBBLE_OFFSET_PX = 20;
 
 export type HostBox =
   | { kind: "hidden" }
@@ -47,12 +47,16 @@ export interface HostLayout {
   /** 기억한 떠 있는 창(칸을 뺀 대화 창). 없으면 처음 자리 */
   floating: Rect | null;
   sideWidth: number | null;
+  /** 말풍선 여백(CR-202). 없으면 오른쪽 20, 아래 20 */
+  bubbleOffset?: BubbleOffset;
+  /** bubble-button="off". 닫혀 있을 때 상자를 두지 않는다 */
+  bubbleHidden?: boolean;
 }
 
-export function bubbleRect(vp: Viewport): Rect {
+export function bubbleRect(vp: Viewport, offset: BubbleOffset = bubbleOffset()): Rect {
   return {
-    left: vp.width - BUBBLE_OFFSET_PX - BUBBLE_SIZE_PX,
-    top: vp.height - BUBBLE_OFFSET_PX - BUBBLE_SIZE_PX,
+    left: vp.width - offset.right - BUBBLE_SIZE_PX,
+    top: vp.height - offset.bottom - BUBBLE_SIZE_PX,
     width: BUBBLE_SIZE_PX,
     height: BUBBLE_SIZE_PX,
   };
@@ -65,11 +69,14 @@ export function floatingMinWidth(docked: boolean): number {
 /** display 와 상태로 상자를 정한다. 크게 보기는 CSS 가 가장자리 28px 안쪽을 채운다. */
 export function hostBox(l: HostLayout): HostBox {
   const { display, state, viewport: vp } = l;
-  if (display === "bubble" && !state.open) return { kind: "bubble", rect: bubbleRect(vp) };
+  const offset = l.bubbleOffset ?? bubbleOffset();
+  if (display === "bubble" && !state.open) {
+    return l.bubbleHidden ? { kind: "hidden" } : { kind: "bubble", rect: bubbleRect(vp, offset) };
+  }
   if (!state.open) return { kind: "hidden" };
   if (state.expanded) return { kind: "expanded" };
   if (display === "bubble") {
-    const base = l.floating ?? defaultFloatingRect(vp);
+    const base = l.floating ?? defaultFloatingRect(vp, floatingAnchor(offset));
     const placed = state.docked ? widenForDock(base, DOCK_PANE_WIDTH_PX) : base;
     return { kind: "floating", rect: fitFloating(placed, vp, floatingMinWidth(state.docked)) };
   }
@@ -136,6 +143,8 @@ export class HostWindow {
     private readonly display: DisplayMode,
     iframe: HTMLIFrameElement,
     onBackdrop: () => void,
+    private readonly offset: BubbleOffset,
+    private bubbleHidden: boolean,
   ) {
     this.floating = display === "bubble" ? readFloatingRect(this.store) : null;
     this.sideWidth = display === "panel" ? readSideWidth(this.store) : null;
@@ -170,6 +179,13 @@ export class HostWindow {
     if (!this.move && !this.resizing) this.apply();
   }
 
+  /** bubble-button 은 붙은 뒤 바꿔도 바로 따른다(CR-202) */
+  setBubbleHidden(hidden: boolean): void {
+    if (this.bubbleHidden === hidden) return;
+    this.bubbleHidden = hidden;
+    if (!this.move && !this.resizing) this.apply();
+  }
+
   /** 전용 페이지 머리줄 끌기(CR-203). 떠 있는 창만 옮긴다 */
   drag(phase: DragPhase, x: number, y: number): void {
     if (phase === "start") {
@@ -200,6 +216,8 @@ export class HostWindow {
       viewport: viewport(),
       floating: this.floating,
       sideWidth: this.sideWidth,
+      bubbleOffset: this.offset,
+      bubbleHidden: this.bubbleHidden,
     });
     this.shown = b;
     this.box.className = `box ${b.kind}`;

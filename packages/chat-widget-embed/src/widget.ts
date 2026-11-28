@@ -393,8 +393,11 @@ export function createWidget(initialOptions: WidgetOptions): WidgetHandle {
     bubbleBtn.innerHTML = icon("chat", 24);
     bubbleBtn.setAttribute("aria-label", T.openChat);
     bubbleBtn.addEventListener("click", () => setOpen(true));
-    bubbleBtn.style.right = `${offset.right}px`;
-    bubbleBtn.style.bottom = `${offset.bottom}px`;
+    // 전용 페이지 안에서는 말풍선이 상자를 꽉 채우고 여백은 붙이는 앱 화면의 상자가 따른다(CR-203).
+    if (!framed) {
+      bubbleBtn.style.right = `${offset.right}px`;
+      bubbleBtn.style.bottom = `${offset.bottom}px`;
+    }
     bubbleBtn.hidden = options.bubbleButton === false;
     root.appendChild(bubbleBtn);
   }

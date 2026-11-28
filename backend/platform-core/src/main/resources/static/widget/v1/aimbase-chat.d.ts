@@ -296,6 +296,7 @@ declare class AimbaseChatElement extends HTMLElement {
     ragSourceId: string | null;
     /** CR-203: 전용 페이지(frame.html)가 넣는다. 붙이는 앱은 쓰지 않는다 */
     frameBridge: FrameBridge | null;
+    constructor();
     static get observedAttributes(): string[];
     /**
      * CR-194 계약 6-1: 붙이는 앱은 화면을 옮겨도 위젯 요소 하나를 그대로 두고 속성만 바꾼다. 화면 키가 바뀌면 그 화면의

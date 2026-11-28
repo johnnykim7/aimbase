@@ -17,6 +17,7 @@ import {
   type FrameState,
 } from "../frame/frame-protocol";
 import { fetchWidgetToken, plainToken } from "../frame/token-endpoint";
+import { bubbleOffset } from "../frame/widget-look";
 import { HOST_CSS, HostWindow, viewport } from "./host-window";
 
 /** 전용 페이지가 쓰는 브라우저 기능. 음성 입력, 이 화면 캡처, 복사, 크게 보기 */
@@ -84,7 +85,19 @@ export class AimbaseChatFrameElement extends HTMLElement {
     iframe.src = src.href;
     iframe.allow = FRAME_ALLOW;
     this.iframe = iframe;
-    this.hostWindow = new HostWindow(shadow, display, iframe, () => this.post({ type: "expand", expanded: false }));
+    // 말풍선 여백과 숨김은 이 화면의 상자가 따른다. 주 색과 머리 안내 문구는 전용 페이지 안 채팅창이 따른다(CR-202).
+    const offset = bubbleOffset({
+      right: this.getAttribute("bubble-offset-right"),
+      bottom: this.getAttribute("bubble-offset-bottom"),
+    });
+    this.hostWindow = new HostWindow(
+      shadow,
+      display,
+      iframe,
+      () => this.post({ type: "expand", expanded: false }),
+      offset,
+      this.getAttribute("bubble-button") === "off",
+    );
     window.addEventListener("message", this.onMessage);
     window.addEventListener("resize", this.onResize);
   }
@@ -102,6 +115,7 @@ export class AimbaseChatFrameElement extends HTMLElement {
 
   attributeChangedCallback(name: string, oldValue: string | null, newValue: string | null): void {
     if (!this.iframe || oldValue === newValue || MOUNT_ONLY.has(name)) return;
+    if (name === "bubble-button") this.hostWindow?.setBubbleHidden(newValue === "off");
     this.post({ type: "attr", name, value: newValue });
   }
 
