@@ -24,16 +24,18 @@ if (existsSync(target)) {
 execFileSync("npm", ["run", "build"], { cwd: pkgDir, stdio: "inherit" });
 
 const dist = join(pkgDir, "dist");
-// /widget/v1/ 로 옮기는 묶음(build.gradle.kts copyWidgetBundle)과 같다: 맨 위 js 전부와 타입 파일
+// /widget/v1/ 로 옮기는 묶음(build.gradle.kts copyWidgetBundle)과 같다: 맨 위 js 전부와 타입 파일.
+// iframe 방식 연결 스크립트는 같은 폴더의 전용 페이지를 끼우므로(CR-203) 그 페이지도 담는다. 빌드 결과가 아니라 /widget/v1/ 에 둔 글이다.
 const copies = readdirSync(dist)
   .filter((n) => n.endsWith(".js") && statSync(join(dist, n)).isFile())
-  .map((n) => [n, n]);
-copies.push(["index.d.ts", "aimbase-chat.d.ts"]);
+  .map((n) => [join(dist, n), n]);
+copies.push([join(dist, "index.d.ts"), "aimbase-chat.d.ts"]);
+copies.push([join(staticWidgetDir, "v1", "frame.html"), "frame.html"]);
 
 mkdirSync(target, { recursive: true });
 const files = [];
 for (const [from, to] of copies.sort((a, b) => a[1].localeCompare(b[1]))) {
-  copyFileSync(join(dist, from), join(target, to));
+  copyFileSync(from, join(target, to));
   const body = readFileSync(join(target, to));
   files.push({ name: to, bytes: body.length, sha384: createHash("sha384").update(body).digest("base64") });
 }

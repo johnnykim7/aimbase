@@ -70,7 +70,7 @@
 | `/widget/v1.0.0/manifest.json` | 그 폴더의 파일 목록, 크기, sha384(base64) | 1년 |
 
 - 폴더 자리: `backend/platform-core/src/main/resources/static/widget/v<번호>/`. git 에 올린다. 빌드의 `/widget/v1/` 맞추기는 이 폴더를 건드리지 않는다
-- 폴더에 넣는 것: 빌드가 만든 맨 위 js 전부와 `aimbase-chat.d.ts`(지금 `/widget/v1/` 로 옮기는 것과 같은 묶음), `manifest.json`. 안내 html, 예제 폴더는 넣지 않는다
+- 폴더에 넣는 것: 빌드가 만든 맨 위 js 전부와 `aimbase-chat.d.ts`(지금 `/widget/v1/` 로 옮기는 것과 같은 묶음), iframe 방식 전용 페이지 `frame.html`(CR-203, 연결 스크립트가 같은 폴더의 것을 끼운다), `manifest.json`. 안내 html, 예제 폴더는 넣지 않는다
 - 버전 번호는 채팅창 패키지 `package.json` 의 `version` 이다. 이 CR 에서 `0.2.0` 을 `1.0.0` 으로 올린다
 
 ### 3.2 올리기 도구
@@ -79,7 +79,7 @@
 
 1. 빌드한다(`tsup`)
 2. 버전 폴더가 이미 있으면 멈추고 「이미 있는 버전입니다. package.json 의 version 을 올리세요」 를 내고 끝난다. 덮어쓰지 않는다
-3. `dist` 의 맨 위 js 와 `index.d.ts`(`aimbase-chat.d.ts` 로)를 버전 폴더로 복사한다
+3. `dist` 의 맨 위 js 와 `index.d.ts`(`aimbase-chat.d.ts` 로), `/widget/v1/frame.html` 을 버전 폴더로 복사한다. `frame.html` 은 빌드 결과가 아니라 `/widget/v1/` 에 둔 글이다
 4. `manifest.json` 을 쓴다: `version`, `created_at`(+09:00 붙인 시각), `files`(이름, `bytes`, `sha384`)
 
 버전 폴더는 단위시험이 지킨다(TC-CHT-177). 폴더마다 `manifest.json` 이 있고, 폴더의 파일과 목록이 같고, 파일마다 sha384 가 같아야 한다. 손으로 고치면 시험이 깨진다.
