@@ -33,6 +33,7 @@ import {
 import { Menu } from "./frame/menu";
 import { Panes } from "./frame/panes";
 import { WindowDrag } from "./frame/window-drag";
+import { FrameHeaderDrag } from "./frame/frame-drag";
 import { FIRST_SEND_WAIT_MS, StartupGate } from "./frame/startup-gate";
 import { LatestLoad } from "./frame/latest-load";
 import { isolateHost } from "./frame/host-isolation";
@@ -248,11 +249,26 @@ function newVersion(): AnswerVersion {
   };
 }
 
+/** 화면 자료 함수가 실패하거나 Promise 로 거절되면 자료 없이 보낸다. 질문까지 막지 않는다. */
+async function resolveContext(
+  provider: WidgetOptions["contextProvider"],
+): Promise<Record<string, unknown> | undefined> {
+  if (!provider) return undefined;
+  try {
+    return (await provider()) ?? undefined;
+  } catch (e) {
+    console.warn("[aimbase-chat] contextProvider failed", e);
+    return undefined;
+  }
+}
+
 export function createWidget(initialOptions: WidgetOptions): WidgetHandle {
   // CR-194: update 로 바꾸는 칸이 있어 붙이는 앱이 준 객체를 고치지 않도록 사본을 쓴다.
   const options: WidgetOptions = { ...initialOptions };
   const display: DisplayMode = options.display ?? "bubble";
   const theme = options.theme?.mode ?? "auto";
+  /** CR-203: 전용 페이지 안이면 창을 꽉 채우고 자리와 크기는 부모 화면에 맡긴다 */
+  const framed = options.frame ?? null;
 
   // CR-177: 첫 화면부터 그 언어로 그린다. 사용자가 고른 값, 붙이는 앱이 준 값, 한국어 순이다.
   let locale: Locale = readStoredLocale() ?? normalizeLocale(options.locale) ?? DEFAULT_LOCALE;
@@ -261,6 +277,7 @@ export function createWidget(initialOptions: WidgetOptions): WidgetHandle {
   const host = document.createElement("div");
   host.setAttribute("data-aimbase-widget", "true");
   host.setAttribute("data-display", display);
+  if (framed) host.setAttribute("data-framed", "");
   if (theme === "dark") host.setAttribute("data-theme", "dark");
   if (theme === "light") host.setAttribute("data-theme", "light");
   isolateHost(host);
@@ -280,10 +297,10 @@ export function createWidget(initialOptions: WidgetOptions): WidgetHandle {
       ? (document.querySelector(options.target) as HTMLElement | null)
       : options.target ?? null;
 
-  if ((display === "inline" || display === "panel") && !mountTarget) {
+  if (!framed && (display === "inline" || display === "panel") && !mountTarget) {
     throw new Error(`display='${display}' requires options.target`);
   }
-  (mountTarget ?? document.body).appendChild(host);
+  (framed ? document.body : mountTarget ?? document.body).appendChild(host);
 
   const shadow = host.attachShadow({ mode: "open" });
   const style = document.createElement("style");
@@ -328,8 +345,12 @@ export function createWidget(initialOptions: WidgetOptions): WidgetHandle {
   let titleFromServer = false;
   let titleIsDefault = true;
   let expanded = false;
+  /** 왼쪽 칸을 붙여 창이 넓어져 있다(CR-194). 전용 페이지는 이것을 부모 화면에 알린다(CR-203) */
+  let docked = false;
   /** 떠 있는 위젯과 옆 칸 위젯만 만든다(CR-198). 틀이 다 그려진 뒤 붙인다 */
   let windowDrag: WindowDrag | null = null;
+  /** CR-203: 전용 페이지 안 떠 있는 창의 머리줄 끌기 */
+  let frameDrag: FrameHeaderDrag | null = null;
   let pinned = true;
   let fontSize: FontSize = "medium";
   let workflowRuns = new Map<string, { stepEl: HTMLDivElement; steps: Map<string, HTMLElement> }>();
@@ -497,7 +518,12 @@ export function createWidget(initialOptions: WidgetOptions): WidgetHandle {
     header,
     setExpanded: (v) => setExpanded(v),
     canDock: () => display === "bubble" && !expanded,
-    dockChanged: (v) => windowDrag?.setDocked(v),
+    viewportWidth: framed?.viewportWidth ? () => framed.viewportWidth!() : undefined,
+    dockChanged: (v) => {
+      docked = v;
+      windowDrag?.setDocked(v);
+      reportFrame();
+    },
     closeLabel: () => T.close,
     iconButton: (html, label) => htmlButton(html, label),
     leftToggleIcon: icon("panelLeft"),
@@ -507,7 +533,10 @@ export function createWidget(initialOptions: WidgetOptions): WidgetHandle {
   afterExpand = () => panes.refresh();
 
   // 칸 안 위젯은 붙이는 앱의 칸 크기를 따르므로 옮기거나 크기를 바꾸지 않는다(CR-198).
-  if (display === "bubble" || display === "panel") {
+  // 전용 페이지 안에서는 부모 화면이 상자를 옮기고 크기를 바꾼다(CR-203).
+  if (framed) {
+    if (display === "bubble") frameDrag = new FrameHeaderDrag(header, framed.drag.bind(framed), () => open && !expanded);
+  } else if (display === "bubble" || display === "panel") {
     windowDrag = new WindowDrag({
       mode: display === "bubble" ? "floating" : "side",
       root,
@@ -521,6 +550,9 @@ export function createWidget(initialOptions: WidgetOptions): WidgetHandle {
 
   const toast = el("div", "toast");
   panel.appendChild(toast);
+
+  framed?.attach?.({ setExpanded: (v) => setExpanded(v), viewportChanged: () => panes.refresh() });
+  reportFrame();
 
   // CR-060: 녹음 오버레이
   const recordingOverlay = el("div", "recording-overlay hidden");
@@ -549,6 +581,7 @@ export function createWidget(initialOptions: WidgetOptions): WidgetHandle {
     panel.classList.toggle("hidden", !v);
     if (!v) setExpanded(false);
     windowDrag?.setOpen(v);
+    reportFrame();
     events.emit("panelToggle", { open: v });
   }
 
@@ -561,6 +594,15 @@ export function createWidget(initialOptions: WidgetOptions): WidgetHandle {
     // 붙여 둔 자리를 먼저 떼야 판이 크게 보기 폭이 되고, 그 폭으로 칸을 붙일지 다시 정한다.
     windowDrag?.setExpanded(v);
     afterExpand();
+    reportFrame();
+  }
+
+  /** CR-203: 부모 화면이 상자를 그 상태에 맞추게 알린다. 닫힌 떠 있는 창은 버블 단추만 상자를 채운다 */
+  function reportFrame(): void {
+    if (!framed) return;
+    bubbleBtn?.classList.toggle("off", open);
+    panel.classList.toggle("movable", display === "bubble" && open && !expanded);
+    framed.stateChanged({ open, expanded, docked });
   }
 
   function applyFontSize(size: FontSize): void {
@@ -1571,6 +1613,7 @@ export function createWidget(initialOptions: WidgetOptions): WidgetHandle {
     events.emit("answerStart", answerView(turn, version));
 
     try {
+      const context = await resolveContext(options.contextProvider);
       await chat.sendMessage(
         {
           baseUrl: options.baseUrl,
@@ -1581,7 +1624,7 @@ export function createWidget(initialOptions: WidgetOptions): WidgetHandle {
           connectionId: options.connectionId,
           connectionGroupId: options.connectionGroupId,
           actionsEnabled: options.actionsEnabled,
-          context: options.contextProvider?.(),
+          context,
           attachments: turn.attachments,
           rewindFromSeq,
           // 끔도 보낸다. Claude CLI 연결은 아무것도 안 보내면 생각하므로 단추를 끈 뜻이 전해지지 않는다.
@@ -2604,6 +2647,7 @@ export function createWidget(initialOptions: WidgetOptions): WidgetHandle {
       events.clear();
       panes.destroy();
       windowDrag?.destroy();
+      frameDrag?.destroy();
       cancelRecording();
       if (busy) void chat.abort(options.baseUrl, sessionId);
       tokens.destroy();

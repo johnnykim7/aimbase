@@ -1,6 +1,6 @@
 # T1-7. Sprint 구조도
 
-> 설계 버전: 3.36 | 최종 수정: 2026-11-28 | 관련 CR: CR-006, CR-007, CR-011, CR-015, CR-016, CR-017, CR-026, CR-031, CR-032, CR-035, CR-037, CR-038, CR-147, CR-161, CR-164, CR-165, CR-166, CR-167, CR-169, CR-170, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-193, CR-194, CR-198, CR-196, CR-206, CR-205, CR-204, CR-202
+> 설계 버전: 3.37 | 최종 수정: 2026-11-29 | 관련 CR: CR-006, CR-007, CR-011, CR-015, CR-016, CR-017, CR-026, CR-031, CR-032, CR-035, CR-037, CR-038, CR-147, CR-161, CR-164, CR-165, CR-166, CR-167, CR-169, CR-170, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-193, CR-194, CR-198, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202
 
 > **프로젝트**: Aimbase
 > **작성일**: 2026-03-10 (역설계)
@@ -828,7 +828,7 @@ flowchart LR
 | PRD-377, BIZ-195 | `CodeCheckRunner`, 검사 반복 회차 흐름(코드 대조, 판정, 지적 합치기), 저장 검증 | 위 BE | 단위시험 TC-ECK-001 ~ 014, 시험항목 IT-23-001 ~ 004, 007 | BE | 설계중 |
 | PRD-377 | 편집 속성 패널 「코드 대조」 칸, 실행 상세 반복 이력의 코드 대조 표시 | 위 BE | 시험항목 IT-23-005, 006 | FE | 설계중 |
 
-### CR-202: 위젯 버전 고정 주소와 화면 자료, 말풍선 속성 (BE, 위젯) [v3.36, CR-202]
+### CR-202: 위젯 버전 고정 주소와 화면 자료, 말풍선 속성 (BE, 위젯) [v3.37, CR-202]
 
 설계 상세: [CR-202_채팅창_묶음_버전_고정_주소_화면_자료_참고_구획_속성_추가_LexFlo.md](CR-202_채팅창_묶음_버전_고정_주소_화면_자료_참고_구획_속성_추가_LexFlo.md) 10절. LexFlow 검토 회신 R1(차선), R4, R5.
 
@@ -924,6 +924,24 @@ flowchart LR
 | PRD-650, BIZ-296 | `POST /api/v1/conversations/purge`(관리자 권한, 위젯 403, 값 검증, dry_run), 감사 기록 | 위 서비스 | 단위시험 TC-CHT-162, 시험항목 IT-29-007, 008 | BE | 설계중 |
 | PRD-651, BIZ-295 | `ConversationPurgeScheduler`(1시간, 테넌트 순회, 삭제 표시 지난 대화와 행과 파일), 런타임 설정 `chat.purge.retention-days`, `chat.purge.batch-limit` | 위 서비스 | 단위시험 TC-CHT-166, 시험항목 IT-29-009 | BE | 설계중(결정 대기) |
 | 문서 | API 가이드 39절, 운용 가이드 설정 키와 보관 기간, LexFlow 안내 `[알림]` | 위 전부 | 가이드 대조 | 문서 | 설계중 |
+
+---
+
+### CR-203: 채팅창 iframe 방식 (위젯 + BE) [v3.36, CR-203]
+
+설계 상세: [CR-203_채팅창_iframe_방식_LexFlow_R1.md](CR-203_채팅창_iframe_방식_LexFlow_R1.md) 8절. CR-202 가 버전 고정 주소를 정하면 전용 페이지 주소를 그 체계에 맞춘다.
+
+| 기능ID | 작업내용 | 의존관계 | 검증기준 | 담당 | 상태 |
+|--------|---------|---------|---------|------|------|
+| PRD-660, PRD-661 | 위젯 `src/frame/frame-protocol.ts` 메시지 봉투, 검사, 토큰 origin claim 해독 | CR-177 위젯 틀 | 단위시험 TC-CHT-170 ~ 172 | 위젯 | 설계중 |
+| PRD-660 | 위젯 끼운 틀 모드(`widget.ts`, `styles.ts`, `web-component.ts`), `ContextProvider` 비동기, 전용 페이지 스크립트 `src/frame-page/`, `frame.html`, tsup 과 gradle 복사 | 위 규약 | 로컬 확인(전용 페이지 바로 열기 안내, 끼워서 대화) | 위젯 | 설계중 |
+| PRD-661 | 연결 스크립트 `src/frame-host/` 요소, iframe 상자, 가림막 끌기, 잡는 자리, 기억 | 위 규약, CR-198 `window-rect.ts` | 단위시험 TC-CHT-173, 174. 로컬 확인(끌기, 크기, 기억, panel, inline) | 위젯 | 설계중 |
+| PRD-662 | api `WidgetFrameHeaderWriter`, `SecurityConfig` 머리글 | | 단위시험 TC-FRM-004 ~ 006 | BE | 설계중 |
+| PRD-663 | api `JwtAuthenticationFilter` 같은 출처 판정 | | 단위시험 TC-FRM-001 ~ 003 | BE | 설계중 |
+| - | 위젯 붙이기 가이드 두 방식, API 가이드 17절, 운용 가이드 허용 주소, `index.html` | 위 전부 | 가이드 변경 이력 | 위젯 | 설계중 |
+| (레포 간) | LexFlow 안내서와 답변 문서에 요소 이름, 속성, 주소, 두 방식 차이 반영 | 59 반영 뒤 | 컨타 lexflow-7434 에 [알림] | lexflow | 대기 |
+
+---
 
 ## Sprint 분리 원칙
 
