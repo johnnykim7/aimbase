@@ -69,6 +69,29 @@ describe("TC-CHT-156 화면 안으로 맞추기", () => {
   });
 });
 
+describe("TC-CHT-180 떠 있는 창 처음 자리", () => {
+  it("여백을 주지 않으면 지금처럼 오른쪽 20px, 아래 90px", () => {
+    expect(defaultFloatingRect(DESK)).toEqual(defaultFloatingRect(DESK, { right: 20, bottom: 90 }));
+  });
+
+  it("말풍선 여백 오른쪽 40, 아래 100 이면 창은 오른쪽 40, 아래 170", () => {
+    expect(fitFloating(defaultFloatingRect(DESK, { right: 40, bottom: 170 }), DESK))
+      .toEqual({ left: 840, top: 30, width: 400, height: 600 });
+  });
+
+  it("기억한 자리가 있으면 그 자리다(여백은 처음 자리에만 쓴다)", () => {
+    const store = memoryStore({ [FLOAT_RECT_STORAGE_KEY]: JSON.stringify({ left: 100, top: 50, width: 500, height: 600 }) });
+    expect(readFloatingRect(store)).toEqual({ left: 100, top: 50, width: 500, height: 600 });
+  });
+
+  it("좁은 화면에서 오른쪽 여백이 화면보다 커도 창은 화면 안으로 맞춘다", () => {
+    const r = fitFloating(defaultFloatingRect(PHONE, { right: 400, bottom: 90 }), PHONE);
+    expect(r.left).toBe(8);
+    expect(r.width).toBe(344);
+    expect(r.top).toBeGreaterThanOrEqual(8);
+  });
+});
+
 describe("TC-CHT-157 끌기와 크기 바꾸기", () => {
   const start = { left: 400, top: 100, width: 400, height: 600 };
 

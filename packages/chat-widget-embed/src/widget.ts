@@ -36,6 +36,7 @@ import { WindowDrag } from "./frame/window-drag";
 import { FIRST_SEND_WAIT_MS, StartupGate } from "./frame/startup-gate";
 import { LatestLoad } from "./frame/latest-load";
 import { isolateHost } from "./frame/host-isolation";
+import { bubbleOffset, floatingAnchor, headerNoticeText, normalizeCssColor, primaryColorCss } from "./frame/widget-look";
 import { icon } from "./icons";
 import { createMarked, renderRichInto } from "./rich-render";
 import { CORE } from "./strings";
@@ -290,6 +291,18 @@ export function createWidget(initialOptions: WidgetOptions): WidgetHandle {
   shadow.appendChild(style);
   const featureStyles = document.createElement("style");
   shadow.appendChild(featureStyles);
+  // CR-202: 붙이는 앱이 준 주 색. 색이 아니면 테마 색을 그대로 쓴다
+  if (options.primaryColor) {
+    const probe = document.createElement("canvas").getContext("2d");
+    const color = probe ? normalizeCssColor(options.primaryColor, probe) : null;
+    if (color) {
+      const primaryStyle = document.createElement("style");
+      primaryStyle.textContent = primaryColorCss(color, options.theme?.cssVars);
+      shadow.appendChild(primaryStyle);
+    } else {
+      console.error("[aimbase-chat] primary-color must be a CSS color");
+    }
+  }
   if (options.theme?.cssVars) {
     const overrides = Object.entries(options.theme.cssVars)
       .map(([k, v]) => `${k}: ${v};`)
@@ -353,11 +366,15 @@ export function createWidget(initialOptions: WidgetOptions): WidgetHandle {
 
   // ── 틀 ─────────────────────────
   let bubbleBtn: HTMLButtonElement | null = null;
+  const offset = bubbleOffset(options.bubbleOffset);
   if (display === "bubble") {
     bubbleBtn = el("button", "bubble-btn");
     bubbleBtn.innerHTML = icon("chat", 24);
     bubbleBtn.setAttribute("aria-label", T.openChat);
     bubbleBtn.addEventListener("click", () => setOpen(true));
+    bubbleBtn.style.right = `${offset.right}px`;
+    bubbleBtn.style.bottom = `${offset.bottom}px`;
+    bubbleBtn.hidden = options.bubbleButton === false;
     root.appendChild(bubbleBtn);
   }
 
@@ -398,6 +415,7 @@ export function createWidget(initialOptions: WidgetOptions): WidgetHandle {
   const headerNoteEl = el("div", "hd-note");
   headerNoteEl.hidden = true;
   main.appendChild(headerNoteEl);
+  renderHeaderNotice();
 
   // 대화 칸
   const stack = el("div", "stack");
@@ -490,7 +508,13 @@ export function createWidget(initialOptions: WidgetOptions): WidgetHandle {
 
   // 칸 안 위젯은 붙이는 앱의 칸 크기를 따르므로 옮기거나 크기를 바꾸지 않는다(CR-198).
   if (display === "bubble" || display === "panel") {
-    windowDrag = new WindowDrag({ mode: display === "bubble" ? "floating" : "side", root, panel, header });
+    windowDrag = new WindowDrag({
+      mode: display === "bubble" ? "floating" : "side",
+      root,
+      panel,
+      header,
+      floatingAnchor: floatingAnchor(offset),
+    });
     windowDrag.setExpanded(expanded);
     windowDrag.setOpen(open);
   }
@@ -628,7 +652,9 @@ export function createWidget(initialOptions: WidgetOptions): WidgetHandle {
   }
 
   function renderHeaderNotice(): void {
-    const text = headerNotice ? guarded("header notice", headerNotice) : undefined;
+    const text = headerNoticeText(options.headerNotice, locale, () =>
+      headerNotice ? guarded("header notice", headerNotice) : undefined,
+    );
     headerNoteEl.textContent = text ?? "";
     headerNoteEl.hidden = !text;
   }
@@ -2542,6 +2568,15 @@ export function createWidget(initialOptions: WidgetOptions): WidgetHandle {
     }
     if ("historyList" in patch && patch.historyList !== undefined) {
       options.historyList = patch.historyList;
+    }
+    // CR-202: 머리 안내 문구와 말풍선 숨김은 그 자리에서 바꾼다. 창이 열려 있는지는 그대로 둔다
+    if ("headerNotice" in patch) {
+      options.headerNotice = patch.headerNotice ?? undefined;
+      renderHeaderNotice();
+    }
+    if ("bubbleButton" in patch && patch.bubbleButton !== undefined) {
+      options.bubbleButton = patch.bubbleButton;
+      if (bubbleBtn) bubbleBtn.hidden = !patch.bubbleButton;
     }
     events.emit("optionsChange", undefined);
   }

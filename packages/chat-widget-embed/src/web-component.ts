@@ -1,5 +1,6 @@
 import { createWidget } from "./widget";
 import { LOCALES, type Locale, type LocalizedList, type LocalizedText } from "./frame/i18n";
+import { bubbleOffsetPx } from "./frame/widget-look";
 import type { FontSize, WidgetHandle, WidgetOptions } from "./types";
 
 const FONT_SIZES: FontSize[] = ["small", "medium", "large"];
@@ -30,7 +31,7 @@ function parseSuggestions(raw: string | null): LocalizedList | undefined {
   return undefined;
 }
 
-/** empty-title, empty-subtitle 은 글 그대로이거나, { 로 시작하면 화면 언어마다 글을 둔 JSON 객체다. */
+/** empty-title, empty-subtitle, header-notice 는 글 그대로이거나, { 로 시작하면 화면 언어마다 글을 둔 JSON 객체다. */
 function parseLocalizedText(raw: string | null): LocalizedText | undefined {
   if (raw === null) return undefined;
   if (!raw.trimStart().startsWith("{")) return raw;
@@ -84,6 +85,11 @@ export class AimbaseChatElement extends HTMLElement {
       "allow-approval",
       "screen-key",
       "history-list",
+      "bubble-offset-right",
+      "bubble-offset-bottom",
+      "primary-color",
+      "header-notice",
+      "bubble-button",
     ];
   }
 
@@ -91,6 +97,7 @@ export class AimbaseChatElement extends HTMLElement {
    * CR-194 계약 6-1: 붙이는 앱은 화면을 옮겨도 위젯 요소 하나를 그대로 두고 속성만 바꾼다. 화면 키가 바뀌면 그 화면의
    * 토큰과 대화로 위젯을 다시 띄운다(응답 멈춤, 토큰 다시 받기, 위젯 설정 다시 읽기). 열려 있던 창은 연 채로 둔다.
    * 연결, 계정 묶음, 대화 목록 끄기, 첫 화면 안내 줄은 그 자리에서 바꾼다. 그 밖의 속성은 지금처럼 붙을 때만 읽는다.
+   * CR-202: 머리 안내 문구와 말풍선 숨김도 그 자리에서 바꾼다. 말풍선 여백과 주 색은 붙을 때만 읽는다.
    */
   attributeChangedCallback(name: string, oldValue: string | null, newValue: string | null): void {
     if (!this.handle || oldValue === newValue) return;
@@ -115,6 +122,12 @@ export class AimbaseChatElement extends HTMLElement {
         break;
       case "empty-subtitle":
         this.handle.update({ emptySubtitle: parseLocalizedText(newValue) ?? null });
+        break;
+      case "header-notice":
+        this.handle.update({ headerNotice: parseLocalizedText(newValue) ?? null });
+        break;
+      case "bubble-button":
+        this.handle.update({ bubbleButton: newValue !== "off" });
         break;
     }
   }
@@ -177,6 +190,13 @@ export class AimbaseChatElement extends HTMLElement {
       fontSize: fontSizeAttr && FONT_SIZES.includes(fontSizeAttr) ? fontSizeAttr : undefined,
       screenKey: this.getAttribute("screen-key") || undefined,
       historyList: this.getAttribute("history-list") === "off" ? false : undefined,
+      bubbleOffset: {
+        right: bubbleOffsetPx(this.getAttribute("bubble-offset-right")),
+        bottom: bubbleOffsetPx(this.getAttribute("bubble-offset-bottom")),
+      },
+      primaryColor: this.getAttribute("primary-color") || undefined,
+      headerNotice: parseLocalizedText(this.getAttribute("header-notice")),
+      bubbleButton: this.getAttribute("bubble-button") === "off" ? false : undefined,
       on: {
         // 붙이는 앱이 새 대화 번호를 따라가도록 엘리먼트 이벤트로 알린다.
         onNewConversation: (detail) =>

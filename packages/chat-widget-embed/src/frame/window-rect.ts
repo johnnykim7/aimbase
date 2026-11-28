@@ -51,12 +51,16 @@ function maxHeight(vp: Viewport): number {
   return Math.max(0, vp.height - 2 * EDGE_GAP_PX);
 }
 
-export function defaultFloatingRect(vp: Viewport): Rect {
+/** anchor 는 창 오른쪽, 아래 여백이다. 붙이는 앱이 말풍선 여백을 주면 그 여백을 따른다(CR-202) */
+export function defaultFloatingRect(
+  vp: Viewport,
+  anchor: { right: number; bottom: number } = { right: FLOAT_DEFAULT_RIGHT_PX, bottom: FLOAT_DEFAULT_BOTTOM_PX },
+): Rect {
   const width = FLOAT_DEFAULT_WIDTH_PX;
   const height = Math.min(FLOAT_DEFAULT_HEIGHT_PX, vp.height * FLOAT_DEFAULT_MAX_HEIGHT_RATIO);
   return {
-    left: vp.width - FLOAT_DEFAULT_RIGHT_PX - width,
-    top: vp.height - FLOAT_DEFAULT_BOTTOM_PX - height,
+    left: vp.width - anchor.right - width,
+    top: vp.height - anchor.bottom - height,
     width,
     height,
   };

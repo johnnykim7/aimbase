@@ -58,6 +58,7 @@ button { font: inherit; color: inherit; }
   z-index: 9998;
 }
 .bubble-btn:hover { background: var(--aimbase-primary-hover); }
+.bubble-btn[hidden] { display: none; }
 
 .panel {
   position: relative;
@@ -114,7 +115,7 @@ button { font: inherit; color: inherit; }
 /* CR-194: 메뉴 화면은 떠 있는 창에서 대화 목록을 대화 옆에 붙인다. 판을 목록 폭만큼 넓히는 일은 window-drag.ts 가 한다(CR-198) */
 .panel.dock .lp { width: ${DOCK_PANE_WIDTH_PX}px; }
 /* CR-194: 머리줄 아래 회색 띠 한 줄 */
-.hd-note { flex-shrink: 0; padding: 6px 14px; font-size: .85em; color: var(--aimbase-muted); background: var(--aimbase-assistant-bg); border-bottom: 1px solid var(--aimbase-border); }
+.hd-note { flex-shrink: 0; padding: 6px 14px; overflow-wrap: anywhere; font-size: .85em; color: var(--aimbase-muted); background: var(--aimbase-assistant-bg); border-bottom: 1px solid var(--aimbase-border); }
 .notice .notice-act { margin-left: 8px; }
 .lp-scrim { display: none; position: absolute; inset: 0; background: rgba(24,24,27,.24); z-index: 45; }
 .lp-scrim.on { display: block; }

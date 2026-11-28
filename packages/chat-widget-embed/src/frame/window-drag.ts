@@ -38,6 +38,8 @@ export interface WindowDragHost {
   root: HTMLElement;
   panel: HTMLElement;
   header: HTMLElement;
+  /** 떠 있는 창을 기억한 자리 없이 열 때의 오른쪽, 아래 여백(CR-202). 없으면 오른쪽 20px, 아래 90px */
+  floatingAnchor?: { right: number; bottom: number };
 }
 
 function viewport(): Viewport {
@@ -126,7 +128,7 @@ export class WindowDrag {
     }
     const vp = viewport();
     if (this.host.mode === "floating") {
-      const base = this.floating ?? defaultFloatingRect(vp);
+      const base = this.floating ?? defaultFloatingRect(vp, this.host.floatingAnchor);
       this.show(fitFloating(this.docked ? widenForDock(base, DOCK_PANE_WIDTH_PX) : base, vp, this.minWidth()));
     } else {
       this.showSide(fitSideWidth(this.sideWidth ?? SIDE_DEFAULT_WIDTH_PX, vp));

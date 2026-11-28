@@ -148,6 +148,17 @@ interface WidgetOptions {
     screenKey?: string;
     /** CR-194: false 면 대화 목록과 목록 단추를 숨긴다. 기본 true */
     historyList?: boolean;
+    /** CR-202: 떠 있는 위젯 말풍선의 오른쪽, 아래 여백(px). 0 이상, 기본 20. 기억한 창 자리가 없으면 창도 이 여백에 맞춰 연다 */
+    bubbleOffset?: {
+        right?: number;
+        bottom?: number;
+    };
+    /** CR-202: 주 색(CSS 색). 어두운 테마에도 같다. theme.cssVars 에 같은 변수가 있으면 그 값이 이긴다 */
+    primaryColor?: string;
+    /** CR-202: 머리줄 아래 안내 문구. 기능 틀 안내(함께 보는 대화)보다 먼저다. 언어별 값({ ko, en })도 받는다 */
+    headerNotice?: LocalizedText;
+    /** CR-202: false 면 말풍선을 숨긴다. 창은 open(), close() 로 연다. 기본 true */
+    bubbleButton?: boolean;
     /** 위젯 안에서 승인과 거절 단추를 둘지. 기본 true(CR-185). false 면 붙이는 앱이 onApprovalRequired 로 자기 결재 화면을 쓴다 */
     allowApproval?: boolean;
     theme?: {
@@ -197,6 +208,10 @@ interface WidgetUpdate {
     connectionGroupId?: string | null;
     historyList?: boolean;
     emptySubtitle?: LocalizedText | null;
+    /** CR-202: null 이면 기능 틀 안내로 돌아간다 */
+    headerNotice?: LocalizedText | null;
+    /** CR-202 */
+    bubbleButton?: boolean;
 }
 interface WidgetHandle {
     open(): void;
@@ -253,6 +268,7 @@ declare class AimbaseChatElement extends HTMLElement {
      * CR-194 계약 6-1: 붙이는 앱은 화면을 옮겨도 위젯 요소 하나를 그대로 두고 속성만 바꾼다. 화면 키가 바뀌면 그 화면의
      * 토큰과 대화로 위젯을 다시 띄운다(응답 멈춤, 토큰 다시 받기, 위젯 설정 다시 읽기). 열려 있던 창은 연 채로 둔다.
      * 연결, 계정 묶음, 대화 목록 끄기, 첫 화면 안내 줄은 그 자리에서 바꾼다. 그 밖의 속성은 지금처럼 붙을 때만 읽는다.
+     * CR-202: 머리 안내 문구와 말풍선 숨김도 그 자리에서 바꾼다. 말풍선 여백과 주 색은 붙을 때만 읽는다.
      */
     attributeChangedCallback(name: string, oldValue: string | null, newValue: string | null): void;
     connectedCallback(): void;
