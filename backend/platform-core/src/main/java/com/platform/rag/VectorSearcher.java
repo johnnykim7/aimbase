@@ -80,13 +80,19 @@ public class VectorSearcher {
             List<Map<String, Object>> results = result.get("results") instanceof List
                     ? (List<Map<String, Object>>) result.get("results") : List.of();
 
+            // 계층 검색의 점수는 자식 청크의 코사인 유사도라 벡터 유사도로도 쓴다
             return results.stream()
-                    .map(r -> new RetrievedChunk(
-                            extractChunkId(r),
-                            (String) r.getOrDefault("content", ""),
-                            r.containsKey("score") ? ((Number) r.get("score")).doubleValue() : 0.0,
-                            r.get("metadata") instanceof Map ? (Map<String, Object>) r.get("metadata") : Map.of(),
-                            sourceId))
+                    .map(r -> {
+                        Double cosine = r.get("score") instanceof Number n ? n.doubleValue() : null;
+                        return new RetrievedChunk(
+                                extractChunkId(r),
+                                (String) r.getOrDefault("content", ""),
+                                cosine != null ? cosine : 0.0,
+                                r.get("metadata") instanceof Map ? (Map<String, Object>) r.get("metadata") : Map.of(),
+                                sourceId,
+                                null,
+                                cosine);
+                    })
                     .toList();
         }
 
@@ -106,7 +112,8 @@ public class VectorSearcher {
                             ? ((Number) meta.get("_score")).doubleValue() : 0.0;
                     return new RetrievedChunk(
                             entity.getId() != null ? entity.getId().toString() : null,
-                            entity.getContent(), score, meta, entity.getSourceId());
+                            entity.getContent(), score, meta, entity.getSourceId(),
+                            entity.getDocumentId(), score);
                 })
                 .toList();
     }

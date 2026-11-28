@@ -127,13 +127,7 @@ public class RAGService {
                     .toList();
         }
 
-        // 유사도 임계값 필터링
-        BigDecimal threshold = similarityThreshold;
-        if (threshold.compareTo(BigDecimal.ZERO) > 0) {
-            chunks = chunks.stream()
-                    .filter(c -> BigDecimal.valueOf(c.score()).compareTo(threshold) >= 0)
-                    .toList();
-        }
+        chunks = filterBySimilarity(chunks, similarityThreshold);
 
         if (chunks.isEmpty()) {
             log.debug("No relevant chunks found for query='{}' in sourceId='{}'", query, sourceId);
@@ -169,8 +163,7 @@ public class RAGService {
             RetrievedChunk chunk = chunks.get(i);
             sb.append("[").append(i + 1).append("] ")
               .append(chunk.content())
-              .append("\n(출처: ").append(chunk.sourceId())
-              .append(String.format(", 유사도: %.3f)", chunk.score()))
+              .append(sourceLine(chunk))
               .append("\n\n");
         }
 
@@ -242,12 +235,7 @@ public class RAGService {
                 ? vectorSearcher.searchParentChild(query, sourceId, k)
                 : vectorSearcher.search(query, sourceId, k);
 
-        if (threshold.compareTo(java.math.BigDecimal.ZERO) > 0) {
-            java.math.BigDecimal t = threshold;
-            chunks = chunks.stream()
-                    .filter(c -> java.math.BigDecimal.valueOf(c.score()).compareTo(t) >= 0)
-                    .toList();
-        }
+        chunks = filterBySimilarity(chunks, threshold);
 
         // 2) 문서명 단일 조회 (sourceId → name). 존재하지 않으면 sourceId 자체를 fallback.
         String safeSourceId = sourceId != null ? sourceId : "";
@@ -274,8 +262,7 @@ public class RAGService {
                 RetrievedChunk c = chunks.get(i);
                 sb.append("[").append(i + 1).append("] ")
                   .append(c.content())
-                  .append("\n(출처: ").append(c.sourceId())
-                  .append(String.format(", 유사도: %.3f)", c.score()))
+                  .append(sourceLine(c))
                   .append("\n\n");
             }
         }
@@ -298,6 +285,37 @@ public class RAGService {
         }
 
         return Map.of("context", context, "citations", citations);
+    }
+
+    /** 모델에게 주는 청크의 출처 줄. 「유사도」 칸에는 벡터 유사도를 싣는다. 청크의 {@code score} 는
+     * 재정렬 점수일 수 있어 유사도가 아니다(CR-207). 벡터 유사도를 모르는 청크는 유사도 칸을 뺀다. */
+    private static String sourceLine(RetrievedChunk c) {
+        if (c.vectorScore() == null) return "\n(출처: " + c.sourceId() + ")";
+        return "\n(출처: " + c.sourceId() + String.format(", 유사도: %.3f)", c.vectorScore());
+    }
+
+    /**
+     * 검색 설정의 유사도 문턱(POL-011)으로 청크를 거른다.
+     *
+     * <p>문턱은 코사인 유사도 척도의 값이라 청크의 벡터 유사도와 견준다. 청크의 {@code score} 는
+     * 순서를 정하는 점수이고 경로마다 척도가 다르다(재정렬 점수는 범위가 없고, 재정렬이 실패하면
+     * 남는 하이브리드 합산 점수는 0.02 를 넘지 못한다). 그 점수와 견주면 문턱 0.7 에서 청크가 모두
+     * 빠졌다(CR-207). 벡터 유사도를 모르는 청크는 문턱을 넘었는지 알 수 없어 뺀다.</p>
+     */
+    private static List<RetrievedChunk> filterBySimilarity(List<RetrievedChunk> chunks, BigDecimal threshold) {
+        if (threshold == null || threshold.compareTo(BigDecimal.ZERO) <= 0) {
+            return chunks;
+        }
+        List<RetrievedChunk> kept = chunks.stream()
+                .filter(c -> c.vectorScore() != null
+                        && BigDecimal.valueOf(c.vectorScore()).compareTo(threshold) >= 0)
+                .toList();
+        long unknown = chunks.stream().filter(c -> c.vectorScore() == null).count();
+        if (unknown > 0) {
+            log.warn("Dropped {} chunk(s) without vector similarity under similarity threshold {}",
+                    unknown, threshold);
+        }
+        return kept;
     }
 
     private static String preview(String content, int max) {

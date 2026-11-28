@@ -51,6 +51,8 @@ class VectorSearcherTest {
         assertThat(results).hasSize(1);
         assertThat(results.get(0).content()).isEqualTo("부모 컨텐츠");
         assertThat(results.get(0).score()).isEqualTo(0.9);
+        // TC-RAG-015 (CR-207): 계층 검색 점수는 코사인 유사도라 문턱 비교용 벡터 유사도로도 실린다
+        assertThat(results.get(0).vectorScore()).isEqualTo(0.9);
         verify(mcpRagClient).parentChildSearch("질문", "src-1", 5);
     }
 
@@ -78,6 +80,7 @@ class VectorSearcherTest {
         assertThat(results).hasSize(1);
         assertThat(results.get(0).content()).isEqualTo("부모 컨텐츠 Java");
         assertThat(results.get(0).score()).isEqualTo(0.85);
+        assertThat(results.get(0).vectorScore()).isEqualTo(0.85);
         verify(embeddingRepository).findSimilarWithParent("src-1", queryVector, 5);
     }
 

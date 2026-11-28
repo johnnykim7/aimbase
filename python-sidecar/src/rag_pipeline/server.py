@@ -10,6 +10,8 @@ Tools: ingest_document, ingest_file, search_hybrid, embed_texts, chunk_document,
 """
 
 import base64
+import functools
+import inspect
 import json
 import logging
 
@@ -23,8 +25,38 @@ logger = logging.getLogger(__name__)
 
 mcp = FastMCP("Aimbase RAG Pipeline")
 
+TENANT_DB_ARG = "tenant_db"
 
-@mcp.tool()
+
+def tenant_tool(fn):
+    """Register fn as an MCP tool that accepts the tenant_db argument.
+
+    The backend adds tenant_db to every call of this server (CR-142), and
+    FastMCP rejects an argument the tool does not declare, so a tool without
+    it failed on every tenant request (CR-207). A tool that declares tenant_db
+    binds it itself; for any other tool the wrapper binds it around the call,
+    so a tool that later reads the database still uses the tenant's database.
+    """
+    signature = inspect.signature(fn)
+    if TENANT_DB_ARG in signature.parameters:
+        return mcp.tool()(fn)
+
+    @functools.wraps(fn)
+    def wrapper(*args, tenant_db: str = "", **kwargs):
+        with _tenant_db(tenant_db):
+            return fn(*args, **kwargs)
+
+    tenant_param = inspect.Parameter(
+        TENANT_DB_ARG, inspect.Parameter.KEYWORD_ONLY, default="", annotation=str
+    )
+    wrapper.__signature__ = signature.replace(
+        parameters=[*signature.parameters.values(), tenant_param]
+    )
+    wrapper.__annotations__ = {**fn.__annotations__, TENANT_DB_ARG: str}
+    return mcp.tool()(wrapper)
+
+
+@tenant_tool
 def chunk_document(
     content: str,
     strategy: str = "semantic",
@@ -47,7 +79,7 @@ def chunk_document(
     return json.dumps({"chunks": chunks}, ensure_ascii=False)
 
 
-@mcp.tool()
+@tenant_tool
 def embed_texts(
     texts: list[str],
     model: str = "",
@@ -68,7 +100,7 @@ def embed_texts(
         return json.dumps(result, ensure_ascii=False)
 
 
-@mcp.tool()
+@tenant_tool
 def search_hybrid(
     query: str,
     source_id: str,
@@ -97,7 +129,7 @@ def search_hybrid(
         return json.dumps({"query": query, "results": results}, ensure_ascii=False)
 
 
-@mcp.tool()
+@tenant_tool
 def rerank_results(
     query: str,
     documents: str,
@@ -121,7 +153,7 @@ def rerank_results(
     return json.dumps({"results": results}, ensure_ascii=False)
 
 
-@mcp.tool()
+@tenant_tool
 def ingest_document(
     source_id: str,
     content: str,
@@ -157,7 +189,7 @@ def ingest_document(
         return json.dumps(result, ensure_ascii=False)
 
 
-@mcp.tool()
+@tenant_tool
 def ingest_file(
     source_id: str,
     file_path: str,
@@ -194,7 +226,7 @@ def ingest_file(
         return json.dumps(result, ensure_ascii=False)
 
 
-@mcp.tool()
+@tenant_tool
 def transform_query(
     query: str,
     strategy: str = "multi_query",
@@ -224,7 +256,7 @@ def transform_query(
     return json.dumps(result, ensure_ascii=False)
 
 
-@mcp.tool()
+@tenant_tool
 def finetune_embeddings(
     base_model: str = "",
     training_data: str = "[]",
@@ -255,7 +287,7 @@ def finetune_embeddings(
     return json.dumps(result, ensure_ascii=False)
 
 
-@mcp.tool()
+@tenant_tool
 def parse_document(
     file_content: str = "",
     file_type: str = "",
@@ -285,7 +317,7 @@ def parse_document(
     return json.dumps(result, ensure_ascii=False)
 
 
-@mcp.tool()
+@tenant_tool
 def compress_context(
     query: str,
     documents: str,
@@ -308,7 +340,7 @@ def compress_context(
     return json.dumps(result, ensure_ascii=False)
 
 
-@mcp.tool()
+@tenant_tool
 def self_rag_search(
     query: str,
     source_id: str,
@@ -339,7 +371,7 @@ def self_rag_search(
     return json.dumps(result, ensure_ascii=False, default=str)
 
 
-@mcp.tool()
+@tenant_tool
 def embed_multimodal(
     items: str,
     model: str = "",
@@ -361,7 +393,7 @@ def embed_multimodal(
     return json.dumps(result, ensure_ascii=False)
 
 
-@mcp.tool()
+@tenant_tool
 def scrape_url(
     url: str,
     mode: str = "basic",
@@ -391,7 +423,7 @@ def scrape_url(
     return json.dumps(result, ensure_ascii=False)
 
 
-@mcp.tool()
+@tenant_tool
 def evaluate_rag(
     source_id: str,
     test_set: str = "[]",
@@ -423,7 +455,7 @@ def evaluate_rag(
         return json.dumps(result, ensure_ascii=False)
 
 
-@mcp.tool()
+@tenant_tool
 def advanced_parse(
     file_content: str,
     file_type: str = "",
@@ -446,7 +478,7 @@ def advanced_parse(
     return json.dumps(result, ensure_ascii=False)
 
 
-@mcp.tool()
+@tenant_tool
 def cache_lookup(
     query: str,
     source_id: str,
@@ -469,7 +501,7 @@ def cache_lookup(
         return json.dumps(result, ensure_ascii=False)
 
 
-@mcp.tool()
+@tenant_tool
 def cache_store(
     query: str,
     source_id: str,
@@ -495,7 +527,7 @@ def cache_store(
         return json.dumps(result, ensure_ascii=False)
 
 
-@mcp.tool()
+@tenant_tool
 def contextual_chunk(
     content: str,
     document_context: str = "",
@@ -518,7 +550,7 @@ def contextual_chunk(
     return json.dumps(result, ensure_ascii=False)
 
 
-@mcp.tool()
+@tenant_tool
 def parent_child_search(
     query: str,
     source_id: str,
@@ -542,7 +574,7 @@ def parent_child_search(
         return json.dumps(result, ensure_ascii=False)
 
 
-@mcp.tool()
+@tenant_tool
 def generate_document(
     code: str,
     output_format: str = "pptx",
@@ -567,7 +599,7 @@ def generate_document(
     return json.dumps(result, ensure_ascii=False)
 
 
-@mcp.tool()
+@tenant_tool
 def list_document_formats() -> str:
     """List supported document generation formats and their availability (CR-018).
 
@@ -580,7 +612,7 @@ def list_document_formats() -> str:
     return json.dumps(result, ensure_ascii=False)
 
 
-@mcp.tool()
+@tenant_tool
 def save_document_template(
     name: str,
     format: str,
@@ -618,7 +650,7 @@ def save_document_template(
         return json.dumps(result, ensure_ascii=False)
 
 
-@mcp.tool()
+@tenant_tool
 def list_document_templates(
     format: str = "",
     template_type: str = "",
@@ -637,7 +669,7 @@ def list_document_templates(
         return json.dumps(result, ensure_ascii=False)
 
 
-@mcp.tool()
+@tenant_tool
 def get_document_template(template_id: str, tenant_db: str = "") -> str:
     """Get document template details including code (CR-018).
 
@@ -651,7 +683,7 @@ def get_document_template(template_id: str, tenant_db: str = "") -> str:
         return json.dumps(result, ensure_ascii=False)
 
 
-@mcp.tool()
+@tenant_tool
 def delete_document_template(template_id: str, tenant_db: str = "") -> str:
     """Delete a document template (CR-018).
 
@@ -665,7 +697,7 @@ def delete_document_template(template_id: str, tenant_db: str = "") -> str:
         return json.dumps(result, ensure_ascii=False)
 
 
-@mcp.tool()
+@tenant_tool
 def render_document_template(
     template_id: str,
     variables: str = "{}",
@@ -703,7 +735,7 @@ def render_document_template(
         return json.dumps(result, ensure_ascii=False, default=str)
 
 
-@mcp.tool()
+@tenant_tool
 def upload_file_template(
     name: str,
     format: str,
@@ -739,7 +771,7 @@ def upload_file_template(
     # ── CR-013: Document Intelligence (스키마 기반 문서 생성) ─────
 
 
-@mcp.tool()
+@tenant_tool
 def generate_document_from_schema(
     schema: str,
     output_format: str = "pptx",
@@ -793,7 +825,7 @@ def generate_document_from_schema(
     return json.dumps(result, ensure_ascii=False)
 
 
-@mcp.tool()
+@tenant_tool
 def validate_document_schema(schema: str) -> str:
     """Validate a document schema before generation (CR-013).
 
@@ -814,7 +846,7 @@ def validate_document_schema(schema: str) -> str:
     return json.dumps(result, ensure_ascii=False)
 
 
-@mcp.tool()
+@tenant_tool
 def list_document_themes() -> str:
     """List available document themes/presets (CR-013).
 
@@ -830,7 +862,7 @@ def list_document_themes() -> str:
 # ── CR-019: 플랫폼 공통 Tool ─────────────────────────────────
 
 
-@mcp.tool()
+@tenant_tool
 def read_pptx(
     file_base64: str,
     output_mode: str = "json",
@@ -848,7 +880,7 @@ def read_pptx(
     return json.dumps(result, ensure_ascii=False, default=str)
 
 
-@mcp.tool()
+@tenant_tool
 def read_docx(
     file_base64: str,
     output_mode: str = "json",
@@ -866,7 +898,7 @@ def read_docx(
     return json.dumps(result, ensure_ascii=False, default=str)
 
 
-@mcp.tool()
+@tenant_tool
 def read_excel(
     file_base64: str,
     sheet_name: str = "",
@@ -884,7 +916,7 @@ def read_excel(
     return json.dumps(result, ensure_ascii=False, default=str)
 
 
-@mcp.tool()
+@tenant_tool
 def read_pdf(
     file_base64: str,
     extract_images: bool = False,
@@ -912,7 +944,7 @@ def read_pdf(
     return json.dumps(result, ensure_ascii=False, default=str)
 
 
-@mcp.tool()
+@tenant_tool
 def ocr_image(
     file_base64: str,
     languages: str = "kor+eng",
@@ -947,7 +979,7 @@ def _read_pdf_bytes(file_path: str, file_base64: str) -> bytes:
     return base64.b64decode(file_base64)
 
 
-@mcp.tool()
+@tenant_tool
 def pdf_page_count(file_base64: str = "", file_path: str = "") -> str:
     """Count total pages of a PDF without rendering (CR-095 page guard).
 
@@ -973,7 +1005,7 @@ def pdf_page_count(file_base64: str = "", file_path: str = "") -> str:
     return json.dumps({"success": True, "page_count": count})
 
 
-@mcp.tool()
+@tenant_tool
 def pdf_to_images(
     file_base64: str = "",
     pages: str = "",
@@ -1012,7 +1044,7 @@ def pdf_to_images(
     return json.dumps(result, ensure_ascii=False, default=str)
 
 
-@mcp.tool()
+@tenant_tool
 def convert_format(
     file_base64: str,
     input_format: str,
@@ -1032,7 +1064,7 @@ def convert_format(
     return json.dumps(result, ensure_ascii=False, default=str)
 
 
-@mcp.tool()
+@tenant_tool
 def run_python(
     code: str,
     timeout: int = 30,
@@ -1050,7 +1082,7 @@ def run_python(
     return json.dumps(result, ensure_ascii=False, default=str)
 
 
-@mcp.tool()
+@tenant_tool
 def render_chart(
     chart_type: str,
     data: str,
@@ -1070,7 +1102,7 @@ def render_chart(
     return json.dumps(result, ensure_ascii=False, default=str)
 
 
-@mcp.tool()
+@tenant_tool
 def web_search(
     query: str,
     max_results: int = 5,
@@ -1086,7 +1118,7 @@ def web_search(
     return json.dumps(result, ensure_ascii=False, default=str)
 
 
-@mcp.tool()
+@tenant_tool
 def web_fetch(
     url: str,
     extract_mode: str = "text",
