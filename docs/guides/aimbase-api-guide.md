@@ -1534,9 +1534,10 @@ curl -X POST $AIMBASE/api/v1/sessions/issue-widget-token \
 
 **비스트림**: `ChatResponse` 바디에 `citations: [...]`, `rag_used: true` 포함. 스트림 `done` 과 같은 조건으로 싣고, 자료를 쓰지 않은 답은 두 칸이 없습니다. CR-208 전 판은 비스트림 본문에서 두 칸이 빠졌습니다.
 
-**응답 캐시** (CR-208, BIZ-307): `session_id` 없이 `stream: false` 로 부른 요청은 모델에 가는 입력이 모두 같으면 저장한 답을 다시 씁니다. 입력에는 연결, 모델, `rag_source_id`, 모델 설정(깊게 생각하기 포함), 도구 설정(`actions_enabled`, `tool_choice`, 도구 필터, `tool_mode`, `system_prompt_override`, 파일 만들기), 요청 `working_directory`, 본문에 넣은 그림, 앞선 메시지, 질문, 서버가 붙인 자료 검색 결과와 화면 맥락이 모두 들어갑니다. 하나라도 다르면 모델을 다시 부릅니다. 비슷한 질문으로 다시 쓰는 것도 질문 밖의 입력이 같을 때만입니다.
+**응답 캐시** (CR-208, BIZ-307): `session_id` 없이 `stream: false` 로 부른 요청은 모델에 가는 입력이 모두 같으면 저장한 답을 다시 씁니다. 입력에는 연결, 모델, `rag_source_id`, 모델 설정(깊게 생각하기 포함), 도구 설정(`actions_enabled`, `tool_choice`, 도구 필터, `tool_mode`, `system_prompt_override`, 파일 만들기), 요청 `working_directory`, 본문에 넣은 그림, 앞선 메시지, 질문, 서버가 붙인 자료 검색 결과(조각의 내용, 순서, 출처. 조각마다 붙는 유사도 숫자는 넣지 않습니다)와 화면 맥락이 모두 들어갑니다. 하나라도 다르면 모델을 다시 부릅니다. 비슷한 질문으로 다시 쓰는 것도 질문 밖의 입력이 같을 때만입니다.
 
 - 캐시 답은 `id` 가 `cache-hit`, `usage` 가 0 이고, `citations` 와 `rag_used` 는 처음 답과 같습니다
+- 말만 조금 다른 질문도 같은 자료에서 같은 조각을 받으면 비슷한 질문으로 캐시 답을 씁니다. 서버의 임베딩이 켜져 있어야 하고, 질문끼리의 유사도가 플랫폼 설정 `chat.response-cache-semantic-threshold`(0.95) 이상이어야 합니다
 - 다시 쓰지 않는 요청: 세션 대화, 스트림, `response_format` 을 정한 요청, 도구를 실행해 만든 답
 - 유지 시간(기본 60분)과 비슷한 질문 기준(기본 0.95)은 Aimbase 운영자가 「런타임 설정」 의 Chat 묶음에서 바꿉니다
 

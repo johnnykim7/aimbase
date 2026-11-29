@@ -1,7 +1,7 @@
 # 영역 33 응답 캐시 열쇠와 출처 시험항목. 근거는 CR-208 문서 1절과 3절, T1-3 BIZ-307, T1-1 PRD-128 이다.
 # 고치기 전에는 세션 없는 비스트림 대화의 캐시 열쇠에 자료가 들어가지 않아, 자료 A 로 받은 답이 자료 B 로 같은 질문을 해도
 # 그대로 나갔다. 캐시 답에는 출처와 rag_used 가 빠졌고, 비스트림 응답은 첫 답에도 출처를 싣지 않았다.
-# 열쇠 구성과 저장 조건은 단위시험 TC-CACHE-001 ~ 010 이 본다. 서버 판정 방식(probe)은 시험준비 단계에서 채운다.
+# 열쇠 구성과 저장 조건은 단위시험 TC-CACHE-001 ~ 013 이 본다. 서버 판정 방식(probe)은 시험준비 단계에서 채운다.
 
 LOCAL = ('Aimbase api 와 사이드카(rag-pipeline)가 돌고 있다. 시험 테넌트에 지식 자료 두 개가 있다. '
          'tb-cache-office-a 에는 「갑 사무소 상담 시간은 평일 오전 9시부터 오후 6시」, '
@@ -86,5 +86,20 @@ dict(id='IT-33-007', flow='캐시 설정', kind='정상', title='런타임 설�
      judge=['가상', '가상', '가상'],
      pair={1: [2], 2: [2], 3: [2]},
      req=['BIZ-307'], src=['CR-208'], pri='Medium'),
+
+dict(id='IT-33-008', flow='비슷한 질문', kind='정상', title='같은 자료로 말만 조금 다른 질문을 하면 캐시 답을 쓰고, 다른 자료나 다른 질문이면 새로 답한다',
+     pre=LOCAL + '. 서버의 질문 임베딩(OpenAI 키)이 켜져 있다',
+     steps='1. rag_source_id tb-cache-office-a 로 「갑 사무소 상담 시간이 어떻게 되나요?」 를 묻는다\n'
+           '2. 1번 응답을 받고 5초 뒤 1번과 같은 시험 시각을 붙여 「갑 사무소 상담 시간은 어떻게 되나요?」 를 같은 자료로 묻는다\n'
+           '3. 2번 질문을 rag_source_id tb-cache-office-b 로 묻는다\n'
+           '4. rag_source_id tb-cache-office-a 로 「갑 사무소 휴무일은 언제인가요?」 를 묻는다',
+     expect='1. 2번 응답 id 가 cache-hit 이다\n'
+            '2. 2번 응답 citations 가 1번 응답 citations 와 같다(source_id, document_id, content_preview 가 같다)\n'
+            '3. 3번 응답 id 가 cache-hit 이 아니다\n'
+            '4. 3번 응답 citations 의 source_id 가 모두 tb-cache-office-b 이다\n'
+            '5. 4번 응답 id 가 cache-hit 이 아니다',
+     judge=['서버', '서버', '서버', '서버', '서버'],
+     pair={1: [2], 2: [1, 2], 3: [3], 4: [3], 5: [4]},
+     req=['BIZ-307', 'PRD-129'], src=['CR-208'], pri='Medium'),
 
 ]
