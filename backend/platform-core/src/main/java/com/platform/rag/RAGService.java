@@ -24,6 +24,13 @@ public class RAGService {
     private static final int DEFAULT_TOP_K = 5;
     private static final BigDecimal DEFAULT_SIMILARITY_THRESHOLD = new BigDecimal("0.0");
 
+    /**
+     * {@link #buildContextWithCitations} 결과에서 응답 캐시 열쇠용 자료 문장의 키(CR-208, BIZ-307).
+     * 모델에게 주는 {@code context} 와 같고 출처 줄의 유사도만 뺐다. 유사도는 질문 문장마다 조금씩 달라
+     * 열쇠에 넣으면 같은 조각을 받은 비슷한 질문끼리도 열쇠가 갈린다.
+     */
+    public static final String CACHE_CONTEXT = "cache_context";
+
     private final VectorSearcher vectorSearcher;
     private final RetrievalConfigRepository retrievalConfigRepository;
     private final MCPRagClient mcpRagClient;
@@ -245,28 +252,24 @@ public class RAGService {
                     .orElse(safeSourceId)
                 : safeSourceId;
 
-        // 3) LLM 시스템 프롬프트용 컨텍스트 문자열 조립
-        StringBuilder sb = new StringBuilder();
+        // 3) LLM 시스템 프롬프트용 컨텍스트 문자열 조립. CR-208: 응답 캐시 열쇠용 문장을 같은 머리말과 조각으로 함께 만든다
+        String context = "";
+        String cacheContext = "";
         if (!chunks.isEmpty()) {
+            StringBuilder header = new StringBuilder();
             String contextTemplate = config != null ? config.getContextTemplate() : null;
             if (contextTemplate != null && !contextTemplate.isBlank()) {
-                sb.append(contextTemplate).append("\n\n");
+                header.append(contextTemplate).append("\n\n");
             } else {
                 String ragDefault = promptTemplateService.getTemplate("rag.default.system");
                 if (ragDefault != null) {
-                    sb.append(ragDefault).append("\n\n");
+                    header.append(ragDefault).append("\n\n");
                 }
             }
-            sb.append("## 참고 문서\n\n");
-            for (int i = 0; i < chunks.size(); i++) {
-                RetrievedChunk c = chunks.get(i);
-                sb.append("[").append(i + 1).append("] ")
-                  .append(c.content())
-                  .append(sourceLine(c))
-                  .append("\n\n");
-            }
+            header.append("## 참고 문서\n\n");
+            context = referenceList(header, chunks, true);
+            cacheContext = referenceList(header, chunks, false);
         }
-        String context = sb.toString().strip();
 
         // 4) citations 메타데이터 (위젯 렌더 입력)
         List<Map<String, Object>> citations = new ArrayList<>();
@@ -284,13 +287,30 @@ public class RAGService {
             citations.add(cit);
         }
 
-        return Map.of("context", context, "citations", citations);
+        return Map.of("context", context, CACHE_CONTEXT, cacheContext, "citations", citations);
+    }
+
+    private static String referenceList(CharSequence header, List<RetrievedChunk> chunks, boolean withSimilarity) {
+        StringBuilder sb = new StringBuilder(header);
+        for (int i = 0; i < chunks.size(); i++) {
+            RetrievedChunk c = chunks.get(i);
+            sb.append("[").append(i + 1).append("] ")
+              .append(c.content())
+              .append(sourceLine(c, withSimilarity))
+              .append("\n\n");
+        }
+        return sb.toString().strip();
+    }
+
+    private static String sourceLine(RetrievedChunk c) {
+        return sourceLine(c, true);
     }
 
     /** 모델에게 주는 청크의 출처 줄. 「유사도」 칸에는 벡터 유사도를 싣는다. 청크의 {@code score} 는
-     * 재정렬 점수일 수 있어 유사도가 아니다(CR-207). 벡터 유사도를 모르는 청크는 유사도 칸을 뺀다. */
-    private static String sourceLine(RetrievedChunk c) {
-        if (c.vectorScore() == null) return "\n(출처: " + c.sourceId() + ")";
+     * 재정렬 점수일 수 있어 유사도가 아니다(CR-207). 벡터 유사도를 모르는 청크와 응답 캐시 열쇠용
+     * 문장(CR-208)은 유사도 칸을 뺀다. */
+    private static String sourceLine(RetrievedChunk c, boolean withSimilarity) {
+        if (!withSimilarity || c.vectorScore() == null) return "\n(출처: " + c.sourceId() + ")";
         return "\n(출처: " + c.sourceId() + String.format(", 유사도: %.3f)", c.vectorScore());
     }
 

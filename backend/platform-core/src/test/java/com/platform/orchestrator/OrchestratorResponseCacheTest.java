@@ -11,6 +11,7 @@ import com.platform.llm.ConnectionAdapterFactory;
 import com.platform.llm.ConnectionGroupSelector;
 import com.platform.llm.adapter.LLMAdapter;
 import com.platform.llm.model.ContentBlock;
+import com.platform.llm.model.LLMRequest;
 import com.platform.llm.model.LLMResponse;
 import com.platform.llm.model.ModelConfig;
 import com.platform.llm.model.ObservedToolEvent;
@@ -68,6 +69,7 @@ class OrchestratorResponseCacheTest {
 
     private static final String CONN = "cli-runner-lexflow";
     private static final String QUESTION = "임대차 계약 해지 사유를 알려 주세요";
+    private static final String PARAPHRASE = "임대차 계약을 해지할 수 있는 사유를 알려 주세요";
     private static final List<Map<String, Object>> CITATIONS =
             List.of(Map.of("document_id", "doc-1", "source_id", "src-a"));
 
@@ -166,6 +168,38 @@ class OrchestratorResponseCacheTest {
         assertThat(keys.getAllValues().get(1).scopeKey()).isNotEqualTo(keys.getAllValues().get(0).scopeKey());
     }
 
+    /** TC-CACHE-012: 같은 조각을 받은 비슷한 질문은 유사도만 달라 범위 열쇠가 같고, 모델에는 유사도가 그대로 간다. */
+    @Test
+    void 같은_조각을_받은_비슷한_질문은_유사도가_달라도_범위_열쇠가_같다() {
+        ragFor(QUESTION, "src-c", "참고 자료: 사무소 C 의 판례", "0.912");
+        ragFor(PARAPHRASE, "src-c", "참고 자료: 사무소 C 의 판례", "0.887");
+
+        engine.chat(request(null, "src-c", QUESTION));
+        engine.chat(request(null, "src-c", PARAPHRASE));
+
+        List<ResponseCacheKey> keys = lookedUpKeys(2);
+        assertThat(keys.get(1).scopeKey()).isEqualTo(keys.get(0).scopeKey());
+        assertThat(keys.get(1).cacheKey()).isNotEqualTo(keys.get(0).cacheKey());
+
+        ArgumentCaptor<LLMRequest> sent = ArgumentCaptor.forClass(LLMRequest.class);
+        verify(adapter, times(2)).chat(sent.capture());
+        assertThat(texts(sent.getAllValues().get(0))).contains("유사도: 0.912");
+        assertThat(texts(sent.getAllValues().get(1))).contains("유사도: 0.887");
+    }
+
+    /** TC-CACHE-012: 같은 자료라도 받은 조각 내용이 다르면 범위 열쇠가 다르다. */
+    @Test
+    void 받은_조각_내용이_다르면_범위_열쇠가_다르다() {
+        ragFor(QUESTION, "src-c", "참고 자료: 사무소 C 의 판례", "0.912");
+        ragFor(PARAPHRASE, "src-c", "참고 자료: 사무소 C 의 상담 안내", "0.912");
+
+        engine.chat(request(null, "src-c", QUESTION));
+        engine.chat(request(null, "src-c", PARAPHRASE));
+
+        List<ResponseCacheKey> keys = lookedUpKeys(2);
+        assertThat(keys.get(1).scopeKey()).isNotEqualTo(keys.get(0).scopeKey());
+    }
+
     @Test
     void 도구를_실행한_답은_저장하지_않는다() {
         when(adapter.chat(any())).thenReturn(CompletableFuture.completedFuture(
@@ -198,9 +232,37 @@ class OrchestratorResponseCacheTest {
     }
 
     private static ChatRequest request(String sessionId, String ragSourceId) {
+        return request(sessionId, ragSourceId, QUESTION);
+    }
+
+    private static ChatRequest request(String sessionId, String ragSourceId, String question) {
         return new ChatRequest(null, sessionId,
-                List.of(UnifiedMessage.ofText(UnifiedMessage.Role.USER, QUESTION)),
+                List.of(UnifiedMessage.ofText(UnifiedMessage.Role.USER, question)),
                 false, false, null, ragSourceId, CONN, null, null, null, null, null);
+    }
+
+    /** 자료 검색 결과. 모델용 문장의 출처 줄에는 유사도가 있고 열쇠용 문장에는 없다. */
+    private void ragFor(String question, String sourceId, String chunk, String similarity) {
+        when(rag.buildContextWithCitations(eq(question), eq(sourceId), anyInt())).thenReturn(Map.of(
+                "context", chunk + "\n(출처: " + sourceId + ", 유사도: " + similarity + ")",
+                RAGService.CACHE_CONTEXT, chunk + "\n(출처: " + sourceId + ")",
+                "citations", List.of(Map.of("document_id", "doc-c", "source_id", sourceId))));
+    }
+
+    private List<ResponseCacheKey> lookedUpKeys(int times) {
+        ArgumentCaptor<ResponseCacheKey> keys = ArgumentCaptor.forClass(ResponseCacheKey.class);
+        verify(responseCache, times(times)).get(keys.capture(), any());
+        return keys.getAllValues();
+    }
+
+    private static String texts(LLMRequest request) {
+        StringBuilder sb = new StringBuilder();
+        for (UnifiedMessage m : request.messages()) {
+            for (ContentBlock b : m.content()) {
+                if (b instanceof ContentBlock.Text t) sb.append(t.text()).append('\n');
+            }
+        }
+        return sb.toString();
     }
 
     private static LLMResponse answer(List<ObservedToolEvent> toolEvents) {

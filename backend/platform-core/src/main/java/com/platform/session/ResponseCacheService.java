@@ -118,14 +118,21 @@ public class ResponseCacheService {
         final ResponseCacheEntity entity = cacheRepository.save(found);
 
         if (key.semanticAllowed() && embeddingService.isAvailable()) {
+            // CR-208: 새 스레드는 요청의 테넌트를 물려받지 않고 트랜잭션도 없다. 그대로 부르면 수정 쿼리가 트랜잭션 없음으로
+            // 거부되고, 테넌트 없이는 master DB 로 간다. 그래서 임베딩이 한 번도 저장되지 않아 비슷한 질문 찾기가 걸린 적이 없었다
+            String tenantId = TenantContext.getTenantId();
             Thread.ofVirtual().start(() -> {
                 try {
                     float[] embedding = embeddingService.embed(question);
                     String embeddingStr = embeddingService.vectorToString(embedding);
-                    cacheRepository.updateEmbedding(entity.getId(), embeddingStr);
+                    TenantContext.setTenantId(tenantId);
+                    transactionTemplate.executeWithoutResult(
+                            status -> cacheRepository.updateEmbedding(entity.getId(), embeddingStr));
                     log.debug("캐시 임베딩 저장: key={}", key.cacheKey().substring(0, 12));
                 } catch (Exception e) {
                     log.debug("캐시 임베딩 저장 실패 (무시): {}", e.getMessage());
+                } finally {
+                    TenantContext.clear();
                 }
             });
         }

@@ -281,6 +281,9 @@ public class OrchestratorEngine {
         // CR-058: buildContextWithCitations 사용 — 위젯 UI에 표시할 citations 메타데이터 동반.
         List<Map<String, Object>> ragCitations = null;
         boolean ragUsed = false;
+        // CR-208: 응답 캐시 열쇠에는 이 자료 메시지 대신 유사도를 뺀 문장을 넣는다(BIZ-307)
+        UnifiedMessage ragMessage = null;
+        String ragCacheContext = null;
         if (request.ragSourceId() != null && !request.ragSourceId().isBlank()) {
             String userQuery = request.messages().stream()
                     .filter(m -> m.role() == UnifiedMessage.Role.USER)
@@ -298,8 +301,9 @@ public class OrchestratorEngine {
                 List<Map<String, Object>> citations =
                         (List<Map<String, Object>>) ragResult.getOrDefault("citations", List.of());
                 if (!ragContext.isBlank()) {
-                    trimmedMessages.add(0,
-                            UnifiedMessage.turnScopedSystem(ragContext));
+                    ragMessage = UnifiedMessage.turnScopedSystem(ragContext);
+                    ragCacheContext = (String) ragResult.getOrDefault(RAGService.CACHE_CONTEXT, ragContext);
+                    trimmedMessages.add(0, ragMessage);
                     ragUsed = true;
                     if (!citations.isEmpty()) {
                         ragCitations = citations;
@@ -358,7 +362,7 @@ public class OrchestratorEngine {
                         request.actionsEnabled(), request.toolChoice(), request.toolFilter(),
                         request.toolModeOverride(), request.systemPromptOverride(),
                         request.dataTools(), request.fileCreate(), request.workingDirectory(), request.turnInstruction()),
-                        trimmedMessages)
+                        cacheKeyMessages(trimmedMessages, ragMessage, ragCacheContext))
                 : null;
         if (cacheKey != null) {
             try {
@@ -1100,6 +1104,21 @@ public class OrchestratorEngine {
     private static boolean cacheable(ChatRequest request, Map<String, Object> resolvedSchema, String lastUserMsg) {
         return request.sessionId() == null && resolvedSchema == null
                 && lastUserMsg != null && !lastUserMsg.isBlank();
+    }
+
+    /**
+     * 응답 캐시 열쇠에 넣을 메시지. 자료 메시지만 유사도를 뺀 문장으로 바꾸고 나머지는 모델에 가는 그대로 둔다(CR-208, BIZ-307).
+     * 유사도는 질문 문장마다 조금씩 달라, 그대로 넣으면 같은 조각을 받은 비슷한 질문끼리도 범위 열쇠가 갈려 비슷한 질문 찾기가 걸리지 않는다.
+     * 자료 메시지 뒤의 단계는 메시지를 끼워 넣기만 하고 자료 메시지를 바꾸지 않아, 붙일 때의 그 객체로 찾는다.
+     */
+    static List<UnifiedMessage> cacheKeyMessages(List<UnifiedMessage> messages, UnifiedMessage ragMessage,
+                                                 String ragCacheContext) {
+        if (ragMessage == null || ragCacheContext == null) return messages;
+        List<UnifiedMessage> out = new ArrayList<>(messages.size());
+        for (UnifiedMessage m : messages) {
+            out.add(m == ragMessage ? UnifiedMessage.turnScopedSystem(ragCacheContext) : m);
+        }
+        return out;
     }
 
     /** 마지막 사용자 메시지 텍스트 추출 (캐시 키용) */

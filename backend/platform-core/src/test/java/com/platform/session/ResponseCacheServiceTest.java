@@ -7,10 +7,12 @@ import com.platform.llm.model.ModelConfig;
 import com.platform.llm.model.UnifiedMessage;
 import com.platform.rag.EmbeddingService;
 import com.platform.repository.ResponseCacheRepository;
+import com.platform.tenant.TenantContext;
 import com.platform.tenant.TenantDataSourceManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.OffsetDateTime;
@@ -18,6 +20,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
@@ -27,6 +33,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.after;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
@@ -45,6 +52,7 @@ class ResponseCacheServiceTest {
     private ResponseCacheRepository repository;
     private EmbeddingService embeddingService;
     private PlatformSettingsService settings;
+    private TransactionTemplate transactions;
     private ResponseCacheService service;
 
     @BeforeEach
@@ -52,8 +60,13 @@ class ResponseCacheServiceTest {
         repository = mock(ResponseCacheRepository.class);
         embeddingService = mock(EmbeddingService.class);
         settings = mock(PlatformSettingsService.class);
+        transactions = mock(TransactionTemplate.class);
         service = new ResponseCacheService(repository, embeddingService,
-                mock(TenantDataSourceManager.class), mock(TransactionTemplate.class), settings);
+                mock(TenantDataSourceManager.class), transactions, settings);
+        doAnswer(inv -> {
+            inv.<Consumer<TransactionStatus>>getArgument(0).accept(null);
+            return null;
+        }).when(transactions).executeWithoutResult(any());
 
         when(settings.getInt(eq(ResponseCacheService.TTL_MINUTES_KEY), anyInt())).thenReturn(60);
         when(settings.getDouble(eq(ResponseCacheService.SEMANTIC_THRESHOLD_KEY), anyDouble())).thenReturn(0.95);
@@ -168,6 +181,34 @@ class ResponseCacheServiceTest {
                 new ResponseCacheService.CachedAnswer("답", null, false), 10);
 
         verify(repository, timeout(2000)).updateEmbedding(any(UUID.class), any());
+    }
+
+    /** TC-CACHE-013: 임베딩은 따로 도는 스레드에서 저장해도 요청의 테넌트 DB 에, 트랜잭션 안에서 적는다. */
+    @Test
+    void 임베딩은_요청의_테넌트와_트랜잭션_안에서_저장한다() throws InterruptedException {
+        when(embeddingService.isAvailable()).thenReturn(true);
+        when(embeddingService.embed(anyString())).thenReturn(new float[]{0.1f});
+        when(embeddingService.vectorToString(any())).thenReturn("[0.1]");
+        AtomicReference<String> tenantAtUpdate = new AtomicReference<>();
+        CountDownLatch updated = new CountDownLatch(1);
+        doAnswer(inv -> {
+            tenantAtUpdate.set(TenantContext.getTenantId());
+            updated.countDown();
+            return null;
+        }).when(repository).updateEmbedding(any(UUID.class), any());
+
+        TenantContext.setTenantId("lexflow");
+        try {
+            service.put(textKey("src-a"), "model", QUESTION,
+                    new ResponseCacheService.CachedAnswer("답", null, false), 10);
+        } finally {
+            TenantContext.clear();
+        }
+
+        assertThat(updated.await(2, TimeUnit.SECONDS)).isTrue();
+        verify(repository).updateEmbedding(any(UUID.class), eq("[0.1]"));
+        verify(transactions).executeWithoutResult(any());
+        assertThat(tenantAtUpdate.get()).isEqualTo("lexflow");
     }
 
     private static ResponseCacheKey textKey(String ragSourceId) {

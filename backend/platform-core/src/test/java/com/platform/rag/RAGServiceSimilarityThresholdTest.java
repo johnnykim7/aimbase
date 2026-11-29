@@ -23,7 +23,7 @@ import static org.mockito.Mockito.when;
 
 /**
  * CR-207: 검색 설정의 유사도 문턱은 청크의 벡터 유사도와 견준다.
- * TC-RAG-012 ~ 014, 016.
+ * TC-RAG-012 ~ 014, 016. CR-208 의 응답 캐시 열쇠용 자료 문장 TC-CACHE-011 도 여기서 본다.
  */
 @ExtendWith(MockitoExtension.class)
 class RAGServiceSimilarityThresholdTest {
@@ -124,5 +124,23 @@ class RAGServiceSimilarityThresholdTest {
                     .doesNotContain("-2.300")
                     .doesNotContain("0.900");
         }
+    }
+
+    /** CR-208 TC-CACHE-011: 응답 캐시 열쇠용 자료 문장은 모델에게 주는 문장에서 유사도만 뺀 것이다. */
+    @Test
+    void tcCache011_cacheContextDropsOnlySimilarity() {
+        useConfig("0");
+        when(vectorSearcher.search("상속 포기 기한", SOURCE, 5)).thenReturn(List.of(
+                chunk("scored", 0.8, 0.74),
+                chunk("unknown", 0.9, null)));
+
+        Map<String, Object> result = ragService.buildContextWithCitations("상속 포기 기한", SOURCE, 0);
+        String context = (String) result.get("context");
+        String cacheContext = (String) result.get(RAGService.CACHE_CONTEXT);
+
+        assertThat(context).contains(", 유사도: 0.740)");
+        assertThat(cacheContext).doesNotContain("유사도")
+                .contains("[1] 내용 scored").contains("[2] 내용 unknown")
+                .isEqualTo(context.replace(", 유사도: 0.740)", ")"));
     }
 }
