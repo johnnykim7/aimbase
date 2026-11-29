@@ -36,7 +36,7 @@ public class WebStaticConfig implements WebMvcConfigurer {
 
     private static final long HASHED_CHUNK_CACHE_DAYS = 365;
 
-    /** CR-202 버전 고정 주소. 주, 부, 수 번호가 다 있어야 하고 따라가는 주소 /widget/v1/ 와 겹치지 않는다. */
+    /** CR-202 버전 고정 주소. 주, 부, 수 번호가 다 있어야 하고 최신 주소 /widget/v1/ 와 겹치지 않는다. */
     private static final String PINNED_VERSION_PATTERN = "/widget/{version:v\\d+\\.\\d+\\.\\d+}/**";
 
     @Override

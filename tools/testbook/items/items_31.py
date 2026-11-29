@@ -70,7 +70,7 @@ dict(id='IT-31-004', flow='화면 자료 참고 구획', kind='경계', title='�
      pair={1: [1], 2: [2], 3: [3], 4: [4], 5: [5]},
      req=['PRD-666', 'BIZ-305'], src=['CR-202'], pri='Medium'),
 
-dict(id='IT-31-005', flow='옛 방식 유지', kind='회귀', title='시스템 메시지를 직접 보내는 소비앱과 따라가는 주소는 그대로 동작한다',
+dict(id='IT-31-005', flow='옛 방식 유지', kind='회귀', title='시스템 메시지를 직접 보내는 소비앱과 최신 주소는 그대로 동작한다',
      pre=CHAT,
      steps='1. screen_context 없이 messages 에 시스템 메시지 「# 현재 화면 컨텍스트 {...}」 와 사용자 질문을 넣어 묻고 대화 기록을 본다\n'
            '2. 견본 화면 스크립트를 /widget/v1/aimbase-chat.umd.global.js 로 바꾸고 contextProvider 를 둔 채 질문한다\n'

@@ -4243,7 +4243,7 @@ data: {"approval_id": "5d0c2a7e-...", "status": "approved", "decided_at": "2026-
 
 | 주소 | 응답 | 캐시 |
 |---|---|---|
-| `GET /widget/v1/**` | 따라가는 주소. 지금과 같다 | 이름 고정 파일 `no-cache`, 해시 조각 1년 `immutable` |
+| `GET /widget/v1/**` | 최신 주소. 지금과 같다 | 이름 고정 파일 `no-cache`, 해시 조각 1년 `immutable` |
 | `GET /widget/v{메이저}.{마이너}.{패치}/**` | 버전 고정 주소. 로더, esm, 조각, `aimbase-chat.d.ts`, `manifest.json` | 모든 파일 1년 `public, immutable` |
 | 없는 버전, 없는 파일 | 404 | - |
 

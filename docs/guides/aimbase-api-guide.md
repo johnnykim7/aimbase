@@ -3629,7 +3629,7 @@ curl -X POST .../api/v1/conversations/purge -H "X-API-Key: $API_KEY" -H "Content
 
 | 주소 | 내용 | 캐시 |
 |---|---|---|
-| `GET /widget/v1/<파일>` | 따라가는 주소. Aimbase 를 배포할 때마다 최신 버전으로 바뀝니다 | 이름 고정 파일 `no-cache`, 해시 조각 1년 |
+| `GET /widget/v1/<파일>` | 최신 주소. Aimbase 를 배포할 때마다 최신 버전으로 바뀝니다 | 이름 고정 파일 `no-cache`, 해시 조각 1년 |
 | `GET /widget/v<메이저>.<마이너>.<패치>/<파일>` | 버전 고정 주소. 올린 뒤 바뀌지 않습니다 | 모든 파일 `max-age=31536000, public, immutable` |
 | `GET /widget/v<버전>/manifest.json` | 그 폴더의 파일 이름, 크기(`bytes`), `sha384`(base64), `version`, `created_at`(+09:00) | 위와 같음 |
 

@@ -207,7 +207,7 @@ async def issue_token():
 ></aimbase-chat>
 ```
 
-따라가는 주소 `/widget/v1/` 는 Aimbase 를 배포할 때마다 바뀝니다. 개발 환경에서 새 버전을 먼저 볼 때 씁니다.
+최신 주소 `/widget/v1/` 는 Aimbase 를 배포할 때마다 바뀝니다. 개발 환경에서 새 버전을 먼저 볼 때 씁니다.
 
 ```html
 <script src="https://aimbase.company.com/widget/v1/aimbase-chat.umd.global.js"></script>
@@ -218,7 +218,7 @@ async def issue_token():
 ></aimbase-chat>
 ```
 
-**장점**: 버전 고정 주소는 검토한 버전만 실행됩니다. 따라가는 주소는 Aimbase 가 배포하면 다음에 열 때 반영됩니다.
+**장점**: 버전 고정 주소는 검토한 버전만 실행됩니다. 최신 주소는 Aimbase 가 배포하면 다음에 열 때 반영됩니다.
 **단점**: Aimbase 서버/URL 에 의존. 오프라인·폐쇄망 불가.
 
 ### 3-2. 다운로드 방식 (소비앱 자체 호스팅)
@@ -448,7 +448,7 @@ JS API (`createWidget` / `<aimbase-chat>.property`) 에서는 추가로:
 
 위 모두 **인증 없이** 접근 가능. 소비앱은 이 URL 을 `<script src>` 로 직접 쓰거나 curl 로 받아 자기 서버에 배치할 수 있다.
 
-**버전 폴더 (2026-11-28, CR-202)**: `/widget/v<메이저>.<마이너>.<패치>/` 의 파일은 올린 뒤 바뀌지 않아 모두 1년 캐시(`immutable`)다. 아래 브라우저 캐시 설명은 따라가는 주소 `/widget/v1/` 의 것이다.
+**버전 폴더 (2026-11-28, CR-202)**: `/widget/v<메이저>.<마이너>.<패치>/` 의 파일은 올린 뒤 바뀌지 않아 모두 1년 캐시(`immutable`)다. 아래 브라우저 캐시 설명은 최신 주소 `/widget/v1/` 의 것이다.
 
 **브라우저 캐시 (2026-11-12, CR-175)**: 위 파일들은 이름이 판마다 같으므로 브라우저가 열 때마다 바뀌었는지 묻게 둔다(`Cache-Control: no-cache`, 바뀌지 않았으면 304). 이름 끝에 내용 해시가 붙은 나머지 조각(`chunk-XXXXXXXX.js` 등)만 1년 캐시(`immutable`)다. 그래서 Aimbase 를 배포하면 소비앱이 할 일 없이 다음 열 때 새 위젯이 뜬다.
 

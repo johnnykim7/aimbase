@@ -84,7 +84,7 @@ class WebStaticConfigTest {
     private static final String IMMUTABLE = "max-age=31536000, public, immutable";
 
     @Test
-    @DisplayName("TC-CHT-177 1 버전 폴더의 로더, esm, 조각, 목록은 1년 캐시하고 따라가는 주소는 그대로다")
+    @DisplayName("TC-CHT-177 1 버전 폴더의 로더, esm, 조각, 목록은 1년 캐시하고 최신 주소는 그대로다")
     void pinnedVersionIsImmutable() throws Exception {
         File dir = new File(STATIC_WIDGET, "v1.0.0");
         String[] hashed = dir.list((d, n) -> n.matches("[^/]+-[A-Z0-9]{8}\\.js"));
