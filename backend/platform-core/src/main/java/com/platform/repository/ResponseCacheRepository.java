@@ -28,23 +28,24 @@ public interface ResponseCacheRepository extends JpaRepository<ResponseCacheEnti
     @Query("SELECT COALESCE(SUM(e.hitCount), 0) FROM ResponseCacheEntity e")
     long sumHitCount();
 
-    /**
-     * PRD-129: Semantic Match — pgvector 코사인 유사도 검색.
-     * 유사도 >= threshold이고 만료되지 않은 캐시 중 가장 유사한 1건 반환.
-     */
     /** PRD-129: 임베딩 벡터 업데이트 */
     @Modifying
     @Query(value = "UPDATE response_cache SET query_embedding = CAST(:embedding AS vector) WHERE id = :id",
             nativeQuery = true)
     void updateEmbedding(UUID id, String embedding);
 
+    /**
+     * PRD-129: Semantic Match. 범위 열쇠가 같고 만료되지 않은 캐시 중 유사도가 문턱 이상인 가장 가까운 1건.
+     * 범위 열쇠가 다르면 자료, 연결, 모델, 앞선 대화가 다른 답이라 견주지 않는다(CR-208, BIZ-307).
+     */
     @Query(value = """
             SELECT * FROM response_cache
-            WHERE query_embedding IS NOT NULL
+            WHERE scope_key = :scopeKey
+              AND query_embedding IS NOT NULL
               AND expires_at > NOW()
               AND 1 - (query_embedding <=> CAST(:embedding AS vector)) >= :threshold
             ORDER BY query_embedding <=> CAST(:embedding AS vector)
             LIMIT 1
             """, nativeQuery = true)
-    Optional<ResponseCacheEntity> findSemanticallySimlar(String embedding, double threshold);
+    Optional<ResponseCacheEntity> findSemanticallySimilar(String embedding, double threshold, String scopeKey);
 }

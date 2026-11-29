@@ -30,6 +30,7 @@ import com.platform.session.CancellationRegistry;
 import com.platform.session.ContextWindowManager;
 import com.platform.session.MemoryAutoExtractService;
 import com.platform.session.MemoryService;
+import com.platform.session.ResponseCacheKey;
 import com.platform.session.ResponseCacheService;
 import com.platform.session.SessionStore;
 import com.platform.tenant.TenantContext;
@@ -275,24 +276,6 @@ public class OrchestratorEngine {
         // CR-045: workspacePath — 세션 메타(workspaceRef) > 요청값 > null 우선순위.
         // 첫 요청이면 세션 메타에 저장. 기존 메타와 다른 값 요청 시 IllegalStateException(BIZ-091) → Controller 409.
         String workspacePath = resolveWorkspace(request, sessionId);
-        // CR-130: 워크플로우가 아닌 채팅 경로도 "실행 내역"에서 보이도록 workflow_id=NULL 인 run 을 만든다.
-        // 이 runId 가 ToolContext 로 흘러야 ToolCallHandler 의 canRecord(runId != null)가 켜지고,
-        // CLI 내부 도구 관찰(observed_tool_events)이 기존 워크플로우 이벤트 적재 로직 그대로 남는다.
-        // CLI 커넥션(도구 루프를 실제로 도는 경로)일 때만 생성 — 일반 LLM 채팅은 남길 궤적이 없다.
-        String effectiveRunId = request.workflowRunId();
-        UUID chatRunId = null;
-        if (effectiveRunId == null && connectionAdapterFactory.isCliConnection(request.connectionId())) {
-            chatRunId = chatRunRecorder.start(sessionId, request.connectionId(), request.model());
-            if (chatRunId != null) effectiveRunId = chatRunId.toString();
-        }
-        // CR-102: workflowRunId/stepId/subagentRunId/connectionId 전파 — 도구 루프 이벤트의 run 타임라인 연결 + 커넥터 표시
-        ToolContext toolContext = new ToolContext(
-                tenantId, null, null, sessionId,
-                effectiveRunId, request.workflowStepId(), request.subagentRunId(),
-                request.connectionId(),
-                request.userId(), PermissionLevel.FULL,
-                ApprovalState.NOT_REQUIRED, workspacePath, false, 0)
-                .withSkillSet(request.skillSet());   // CR-147: 단계가 고정한 스킬과 판
 
         // 3-1. RAG 컨텍스트 주입 (Phase 3: ragSourceId 지정 시)
         // CR-058: buildContextWithCitations 사용 — 위젯 UI에 표시할 citations 메타데이터 동반.
@@ -339,6 +322,8 @@ public class OrchestratorEngine {
         log.debug("Available runtimes: {}", runtimeRegistry.listCapabilities().size());
         LLMAdapter adapter;
         String resolvedModel;
+        // CR-208: 답을 만든 연결. 응답 캐시 열쇠에 넣는다(BIZ-307)
+        String adapterConnectionId = request.connectionId();
         if (request.connectionId() != null && !request.connectionId().isBlank()) {
             adapter = connectionAdapterFactory.getAdapter(request.connectionId());
             resolvedModel = connectionAdapterFactory.resolveModel(request.connectionId(), request.model());
@@ -347,6 +332,7 @@ public class OrchestratorEngine {
             // 소비앱이 인프라 식별자(connection_id, agent_id) 모두 모르고도 CLI 라우팅되도록.
             String defaultCliConn = connectionAdapterFactory.findDefaultCliConnectionForCurrentTenant();
             if (defaultCliConn != null) {
+                adapterConnectionId = defaultCliConn;
                 adapter = connectionAdapterFactory.getAdapter(defaultCliConn);
                 resolvedModel = connectionAdapterFactory.resolveModel(defaultCliConn, request.model());
             } else {
@@ -358,31 +344,63 @@ public class OrchestratorEngine {
         // 4-1. CR-007: 구조화 출력 — 스키마 해석
         Map<String, Object> resolvedSchema = resolveResponseSchema(request.responseFormat());
 
-        // 4-2. PRD-128: 응답 캐시 조회 (세션 없는 단발 요청만 캐시 적용)
+        // CR-030: connection config에서 ModelConfig 구성 (extended_thinking 등). CR-208: 캐시 열쇠에 들어가 조회보다 먼저 만든다
+        ModelConfig modelConfig = ((request.connectionId() != null && !request.connectionId().isBlank())
+                ? connectionAdapterFactory.resolveModelConfig(request.connectionId())
+                : ModelConfig.defaults())
+                .withThinkingOverride(request.thinkingOverride());   // CR-175: 요청 단위 깊게 생각하기
+
+        // 4-2. PRD-128: 응답 캐시 조회. CR-208: 열쇠는 모델에 가는 입력 전부, 캐시 답에도 출처를 싣는다(BIZ-307)
         String lastUserMsg = extractLastUserMessage(request);
-        if (request.sessionId() == null && lastUserMsg != null && !lastUserMsg.isBlank()) {
+        ResponseCacheKey cacheKey = cacheable(request, resolvedSchema, lastUserMsg)
+                ? ResponseCacheKey.of(new ResponseCacheKey.Scope(
+                        tenantId, adapterConnectionId, resolvedModel, request.ragSourceId(), modelConfig,
+                        request.actionsEnabled(), request.toolChoice(), request.toolFilter(),
+                        request.toolModeOverride(), request.systemPromptOverride(),
+                        request.dataTools(), request.fileCreate(), request.workingDirectory(), request.turnInstruction()),
+                        trimmedMessages)
+                : null;
+        if (cacheKey != null) {
             try {
-                var cached = responseCacheService.get(resolvedModel, null, lastUserMsg);
+                var cached = responseCacheService.get(cacheKey, lastUserMsg);
                 if (cached.isPresent()) {
                     log.info("캐시 히트: model={}", resolvedModel);
                     // 세션 저장은 스킵, 캐시 응답 직접 반환
+                    ResponseCacheService.CachedAnswer answer = cached.get();
                     return new ChatResponse(
                             "cache-hit", resolvedModel, sessionId,
-                            List.of(new ContentBlock.Text(cached.get())),
-                            List.of(), new TokenUsage(0, 0), 0.0, null);
+                            List.of(new ContentBlock.Text(answer.text())),
+                            List.of(), new TokenUsage(0, 0), 0.0, null,
+                            answer.citations() != null && !answer.citations().isEmpty() ? answer.citations() : null,
+                            answer.ragUsed() ? Boolean.TRUE : null);
                 }
             } catch (Exception e) {
                 log.debug("캐시 조회 실패 (무시): {}", e.getMessage());
             }
         }
 
+        // CR-130: 워크플로우가 아닌 채팅 경로도 "실행 내역"에서 보이도록 workflow_id=NULL 인 run 을 만든다.
+        // 이 runId 가 ToolContext 로 흘러야 ToolCallHandler 의 canRecord(runId != null)가 켜지고,
+        // CLI 내부 도구 관찰(observed_tool_events)이 기존 워크플로우 이벤트 적재 로직 그대로 남는다.
+        // CLI 커넥션(도구 루프를 실제로 도는 경로)일 때만 생성한다. 일반 LLM 채팅은 남길 궤적이 없다.
+        // CR-208: 캐시 답은 CLI 를 부르지 않으므로 캐시 조회 뒤에 만든다. 앞에 두면 닫히지 않은 run 이 남았다.
+        String effectiveRunId = request.workflowRunId();
+        UUID chatRunId = null;
+        if (effectiveRunId == null && connectionAdapterFactory.isCliConnection(request.connectionId())) {
+            chatRunId = chatRunRecorder.start(sessionId, request.connectionId(), request.model());
+            if (chatRunId != null) effectiveRunId = chatRunId.toString();
+        }
+        // CR-102: workflowRunId/stepId/subagentRunId/connectionId 를 넘겨 도구 루프 이벤트를 run 타임라인과 커넥터 표시에 잇는다
+        ToolContext toolContext = new ToolContext(
+                tenantId, null, null, sessionId,
+                effectiveRunId, request.workflowStepId(), request.subagentRunId(),
+                request.connectionId(),
+                request.userId(), PermissionLevel.FULL,
+                ApprovalState.NOT_REQUIRED, workspacePath, false, 0)
+                .withSkillSet(request.skillSet());   // CR-147: 단계가 고정한 스킬과 판
+
         // 5. LLM 호출 (Phase 2: actionsEnabled=true 시 tool use 루프)
         calledAdapter.set(adapter);
-        // CR-030: connection config에서 ModelConfig 구성 (extended_thinking 등)
-        ModelConfig modelConfig = ((request.connectionId() != null && !request.connectionId().isBlank())
-                ? connectionAdapterFactory.resolveModelConfig(request.connectionId())
-                : ModelConfig.defaults())
-                .withThinkingOverride(request.thinkingOverride());   // CR-175: 요청 단위 깊게 생각하기
 
         LLMResponse llmResponse = null;
         long llmStart = System.currentTimeMillis();
@@ -519,14 +537,17 @@ public class OrchestratorEngine {
         Integer turnSeq = sessionStore.appendTurn(sessionId, turnMessages, turnId, resolvedModel,
                 sessionOwner(request), turnExtras(request, usedToolNames(actionsExecuted, llmResponse)));
 
-        // 7.5 PRD-128: 응답 캐시 저장 (세션 없는 단발 요청만, 유효한 응답만)
-        if (request.sessionId() == null && lastUserMsg != null && !lastUserMsg.isBlank()
-                && llmSuccess && llmResponse.textContent() != null && !llmResponse.textContent().isBlank()) {
+        // 7.5 PRD-128: 응답 캐시 저장. CR-208: 출처를 함께 두고, 도구를 실행한 답은 두지 않는다.
+        // 도구 결과는 그때의 바깥 상태라 같은 입력이어도 답이 같지 않고, 캐시 답이면 도구가 실행되지 않는다(BIZ-307).
+        if (cacheKey != null && llmSuccess
+                && llmResponse.textContent() != null && !llmResponse.textContent().isBlank()
+                && usedToolNames(actionsExecuted, llmResponse).isEmpty()) {
             try {
                 int totalTokens = llmResponse.usage() != null
                         ? llmResponse.usage().inputTokens() + llmResponse.usage().outputTokens() : 0;
-                responseCacheService.put(resolvedModel, null, lastUserMsg,
-                        llmResponse.textContent(), totalTokens);
+                responseCacheService.put(cacheKey, resolvedModel, lastUserMsg,
+                        new ResponseCacheService.CachedAnswer(llmResponse.textContent(), ragCitations, ragUsed),
+                        totalTokens);
             } catch (Exception e) {
                 log.debug("캐시 저장 실패 (무시): {}", e.getMessage());
             }
@@ -1070,6 +1091,15 @@ public class OrchestratorEngine {
             }
         }
         return trimmed;
+    }
+
+    /**
+     * 응답 캐시를 쓰는 요청인지(BIZ-307). 세션 대화는 앞선 대화가 매번 달라 쓰지 않는다.
+     * 응답 형식을 정한 요청은 검증을 거친 구조화 답이 글이 아니라 캐시에 둘 수 없어 쓰지 않는다.
+     */
+    private static boolean cacheable(ChatRequest request, Map<String, Object> resolvedSchema, String lastUserMsg) {
+        return request.sessionId() == null && resolvedSchema == null
+                && lastUserMsg != null && !lastUserMsg.isBlank();
     }
 
     /** 마지막 사용자 메시지 텍스트 추출 (캐시 키용) */

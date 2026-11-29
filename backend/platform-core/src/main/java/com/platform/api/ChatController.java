@@ -445,7 +445,7 @@ public class ChatController {
         return emitter;
     }
 
-    private Map<String, Object> toChatCompletionResponse(ChatResponse response) {
+    Map<String, Object> toChatCompletionResponse(ChatResponse response) {
         // CR-007: content 블록을 타입별로 변환
         List<Map<String, Object>> contentBlocks = new ArrayList<>();
         for (ContentBlock block : response.content()) {
@@ -486,6 +486,13 @@ public class ChatController {
         result.put("usage", usageMap);
         if (response.turnId() != null) result.put("turn_id", response.turnId());
         if (response.turnSeq() != null) result.put("turn_seq", response.turnSeq());
+        // CR-058: 자료를 쓴 답이면 스트림 done 과 같은 조건으로 출처를 싣는다(API 가이드 § 17-4, CR-208)
+        if (response.citations() != null && !response.citations().isEmpty()) {
+            result.put("citations", response.citations());
+        }
+        if (Boolean.TRUE.equals(response.ragUsed())) {
+            result.put("rag_used", true);
+        }
         // CR-132: 비스트리밍 경로도 산출물 목록을 실어 소비앱/위젯이 다운로드할 수 있게 한다.
         List<Map<String, Object>> artifacts = scanArtifacts(response.sessionId());
         if (!artifacts.isEmpty()) {

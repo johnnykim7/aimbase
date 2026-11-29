@@ -87,7 +87,7 @@ class OrchestratorOneShotWorkerTest {
         when(factory.getAdapter(CONN)).thenReturn(adapter);
         when(factory.resolveModel(eq(CONN), any())).thenReturn("claude-cli/sonnet");
         when(factory.resolveModelConfig(CONN)).thenReturn(ModelConfig.defaults());
-        when(responseCache.get(any(), any(), any())).thenReturn(Optional.empty());
+        when(responseCache.get(any(), any())).thenReturn(Optional.empty());
         when(cancellation.register(anyString())).thenReturn(new AtomicBoolean(false));
         when(adapter.getProvider()).thenReturn("claude-cli");
         when(adapter.chat(any())).thenReturn(CompletableFuture.completedFuture(new LLMResponse(
@@ -156,7 +156,7 @@ class OrchestratorOneShotWorkerTest {
 
     @Test
     void 캐시로_답한_요청은_프로세스를_띄우지_않았으니_닫을_것도_없다() {
-        when(responseCache.get(any(), any(), any())).thenReturn(Optional.of("캐시 답"));
+        when(responseCache.get(any(), any())).thenReturn(Optional.of(new ResponseCacheService.CachedAnswer("캐시 답", null, false)));
 
         engine.chat(request(null));
 

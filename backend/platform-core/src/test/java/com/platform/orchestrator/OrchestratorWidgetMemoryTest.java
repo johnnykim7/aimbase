@@ -98,7 +98,7 @@ class OrchestratorWidgetMemoryTest {
         when(factory.getAdapter(CONN)).thenReturn(adapter);
         when(factory.resolveModel(eq(CONN), any())).thenReturn("claude-cli/sonnet");
         when(factory.resolveModelConfig(CONN)).thenReturn(ModelConfig.defaults());
-        when(responseCache.get(any(), any(), any())).thenReturn(Optional.empty());
+        when(responseCache.get(any(), any())).thenReturn(Optional.empty());
         when(cancellation.register(anyString())).thenReturn(cancelled);
         when(adapter.getProvider()).thenReturn("claude-cli");
         when(adapter.chat(any())).thenReturn(CompletableFuture.completedFuture(new LLMResponse(

@@ -1,6 +1,6 @@
 # Aimbase REST API 통합 가이드
 
-> **v3.48.1** | 2026-11-29 | Aimbase v8.18.0 기준
+> **v3.48.2** | 2026-11-29 | Aimbase v8.18.0 기준
 
 Swagger만으로는 알 수 없는 시나리오별 흐름, 파라미터 조합, 주의사항을 다룹니다.
 
@@ -1532,7 +1532,13 @@ curl -X POST $AIMBASE/api/v1/sessions/issue-widget-token \
 
 `score` 는 검색 결과의 정렬 점수입니다. 재순위 점수라 범위가 정해져 있지 않아(음수도 나옵니다) 같은 답의 출처끼리만 견줍니다. 검색 응답의 `score` 와 같습니다(§ 3). 어떤 청크를 붙일지는 검색 설정의 유사도 문턱을 벡터 유사도와 견줘 정합니다(CR-207).
 
-**비스트림**: `ChatResponse` 바디에 `citations: [...]`, `rag_used: true` 포함.
+**비스트림**: `ChatResponse` 바디에 `citations: [...]`, `rag_used: true` 포함. 스트림 `done` 과 같은 조건으로 싣고, 자료를 쓰지 않은 답은 두 칸이 없습니다. CR-208 전 판은 비스트림 본문에서 두 칸이 빠졌습니다.
+
+**응답 캐시** (CR-208, BIZ-307): `session_id` 없이 `stream: false` 로 부른 요청은 모델에 가는 입력이 모두 같으면 저장한 답을 다시 씁니다. 입력에는 연결, 모델, `rag_source_id`, 모델 설정(깊게 생각하기 포함), 도구 설정(`actions_enabled`, `tool_choice`, 도구 필터, `tool_mode`, `system_prompt_override`, 파일 만들기), 요청 `working_directory`, 본문에 넣은 그림, 앞선 메시지, 질문, 서버가 붙인 자료 검색 결과와 화면 맥락이 모두 들어갑니다. 하나라도 다르면 모델을 다시 부릅니다. 비슷한 질문으로 다시 쓰는 것도 질문 밖의 입력이 같을 때만입니다.
+
+- 캐시 답은 `id` 가 `cache-hit`, `usage` 가 0 이고, `citations` 와 `rag_used` 는 처음 답과 같습니다
+- 다시 쓰지 않는 요청: 세션 대화, 스트림, `response_format` 을 정한 요청, 도구를 실행해 만든 답
+- 유지 시간(기본 60분)과 비슷한 질문 기준(기본 0.95)은 Aimbase 운영자가 「런타임 설정」 의 Chat 묶음에서 바꿉니다
 
 **스트림 (`stream=true`)**: 기존 5개 SSE 이벤트(`delta` / `thinking` / `tool_use_start` / `tool_result` / `done`) 중 **`done` payload 가 확장**되었다:
 ```
@@ -3681,6 +3687,7 @@ curl -X POST .../api/v1/conversations/purge -H "X-API-Key: $API_KEY" -H "Content
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.48.2 | 2026-11-29 | **CR-208 비스트림 출처와 응답 캐시** (§ 17-4). 비스트림 응답 본문에 `citations`, `rag_used` 를 싣습니다. 세션 없는 비스트림 요청의 응답 캐시는 모델에 가는 입력이 모두 같을 때만 답을 다시 쓰고, 캐시 답에도 출처를 싣습니다 |
 | v3.48.1 | 2026-11-29 | **CR-207 출처 점수 뜻** (§ 17-4). 출처 `score` 는 검색 결과의 정렬 점수(재순위 점수)라 범위가 정해져 있지 않습니다. 자료를 붙이는 문턱은 벡터 유사도와 견줍니다 |
 | v3.48.0 | 2026-11-28 | **CR-202 위젯 화면 자료 참고 구획과 버전 고정 주소** (§ 17-4, § 41). 대화 요청 `screen_context`(서버가 `data` 를 지시와 나눈 참고 자료로 넣음), 버전 고정 주소 `/widget/v<메이저>.<마이너>.<패치>/` 와 `manifest.json` |
 | v3.47.0 | 2026-11-27 | **CR-204 대화 일괄 완전 삭제** (§ 40). `POST /conversations/purge`, 조건 `user_ref`, `share_key`, `user_ref_prefix`, `share_key_prefix`, `dry_run`, `limit`, 반복 호출 규칙, 오류 `purge_invalid:*`, 보관 기간 표 |
