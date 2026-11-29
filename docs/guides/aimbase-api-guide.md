@@ -1,6 +1,6 @@
 # Aimbase REST API 통합 가이드
 
-> **v3.48.0** | 2026-11-28 | Aimbase v8.18.0 기준
+> **v3.48.1** | 2026-11-29 | Aimbase v8.18.0 기준
 
 Swagger만으로는 알 수 없는 시나리오별 흐름, 파라미터 조합, 주의사항을 다룹니다.
 
@@ -1529,6 +1529,8 @@ curl -X POST $AIMBASE/api/v1/sessions/issue-widget-token \
   "page_number": 4
 }
 ```
+
+`score` 는 검색 결과의 정렬 점수입니다. 재순위 점수라 범위가 정해져 있지 않아(음수도 나옵니다) 같은 답의 출처끼리만 견줍니다. 검색 응답의 `score` 와 같습니다(§ 3). 어떤 청크를 붙일지는 검색 설정의 유사도 문턱을 벡터 유사도와 견줘 정합니다(CR-207).
 
 **비스트림**: `ChatResponse` 바디에 `citations: [...]`, `rag_used: true` 포함.
 
@@ -3679,6 +3681,7 @@ curl -X POST .../api/v1/conversations/purge -H "X-API-Key: $API_KEY" -H "Content
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.48.1 | 2026-11-29 | **CR-207 출처 점수 뜻** (§ 17-4). 출처 `score` 는 검색 결과의 정렬 점수(재순위 점수)라 범위가 정해져 있지 않습니다. 자료를 붙이는 문턱은 벡터 유사도와 견줍니다 |
 | v3.48.0 | 2026-11-28 | **CR-202 위젯 화면 자료 참고 구획과 버전 고정 주소** (§ 17-4, § 41). 대화 요청 `screen_context`(서버가 `data` 를 지시와 나눈 참고 자료로 넣음), 버전 고정 주소 `/widget/v<메이저>.<마이너>.<패치>/` 와 `manifest.json` |
 | v3.47.0 | 2026-11-27 | **CR-204 대화 일괄 완전 삭제** (§ 40). `POST /conversations/purge`, 조건 `user_ref`, `share_key`, `user_ref_prefix`, `share_key_prefix`, `dry_run`, `limit`, 반복 호출 규칙, 오류 `purge_invalid:*`, 보관 기간 표 |
 | v3.46.0 | 2026-11-27 | **CR-206 위젯 지식 자료 토큰 결합** (§ 17-2, § 17-4, § 17-5, § 39). 토큰 발급 칸 `rag_source_ids`, 대화 요청 `rag_source_id` 를 서버가 받음(그 전 판은 버렸음), 허용 자료 밖은 404 `rag_source_not_found`, 지식 자료 API 는 청크 원문 조회 외 위젯 토큰 403 |

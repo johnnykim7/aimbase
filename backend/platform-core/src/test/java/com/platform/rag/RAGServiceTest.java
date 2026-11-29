@@ -36,6 +36,11 @@ class RAGServiceTest {
 
     private RAGService ragService;
 
+    /** 검색 설정 기본 문턱(0.7)이 걸리는 시험용: 순서 점수와 같은 값의 벡터 유사도를 싣는다. */
+    private static RetrievedChunk similar(String content, double cosine) {
+        return new RetrievedChunk(null, content, cosine, Map.of(), "src-1", null, cosine);
+    }
+
     @BeforeEach
     void setUp() {
         ragService = new RAGService(vectorSearcher, retrievalConfigRepository, mcpRagClient,
@@ -49,14 +54,13 @@ class RAGServiceTest {
         when(retrievalConfigRepository.findById("src-1")).thenReturn(Optional.empty());
         when(retrievalConfigRepository.findByIsActiveTrue()).thenReturn(List.of());
         when(vectorSearcher.search(eq("질문"), eq("src-1"), eq(5)))
-                .thenReturn(List.of(
-                        new RetrievedChunk("답변 내용입니다", 0.85, Map.of(), "src-1")));
+                .thenReturn(List.of(similar("답변 내용입니다", 0.85)));
 
         String context = ragService.buildContext("질문", "src-1", 0);
 
         assertThat(context).contains("[1]");
         assertThat(context).contains("답변 내용입니다");
-        assertThat(context).contains("0.850");
+        assertThat(context).contains("유사도: 0.850");
     }
 
     @Test
@@ -90,11 +94,11 @@ class RAGServiceTest {
                         "transformed_queries", List.of("원본 질문", "변형 질문1", "변형 질문2")));
 
         when(vectorSearcher.search(eq("원본 질문"), eq("src-1"), eq(3)))
-                .thenReturn(List.of(new RetrievedChunk("결과1", 0.9, Map.of(), "src-1")));
+                .thenReturn(List.of(similar("결과1", 0.9)));
         when(vectorSearcher.search(eq("변형 질문1"), eq("src-1"), eq(3)))
-                .thenReturn(List.of(new RetrievedChunk("결과2", 0.8, Map.of(), "src-1")));
+                .thenReturn(List.of(similar("결과2", 0.8)));
         when(vectorSearcher.search(eq("변형 질문2"), eq("src-1"), eq(3)))
-                .thenReturn(List.of(new RetrievedChunk("결과3", 0.7, Map.of(), "src-1")));
+                .thenReturn(List.of(similar("결과3", 0.7)));
 
         String context = ragService.buildContext("원본 질문", "src-1", 0);
 
@@ -118,7 +122,7 @@ class RAGServiceTest {
         when(mcpRagClient.transformQuery(any(), any()))
                 .thenThrow(new RuntimeException("MCP error"));
         when(vectorSearcher.search(eq("질문"), eq("src-1"), eq(3)))
-                .thenReturn(List.of(new RetrievedChunk("결과", 0.9, Map.of(), "src-1")));
+                .thenReturn(List.of(similar("결과", 0.9)));
 
         String context = ragService.buildContext("질문", "src-1", 0);
         assertThat(context).contains("결과");
@@ -137,7 +141,7 @@ class RAGServiceTest {
 
         when(retrievalConfigRepository.findById("src-1")).thenReturn(Optional.of(config));
         when(vectorSearcher.searchParentChild(eq("질문"), eq("src-1"), eq(5)))
-                .thenReturn(List.of(new RetrievedChunk("부모 청크 내용", 0.88, Map.of(), "src-1")));
+                .thenReturn(List.of(similar("부모 청크 내용", 0.88)));
 
         String context = ragService.buildContext("질문", "src-1", 0);
 

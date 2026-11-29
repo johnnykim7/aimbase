@@ -1,6 +1,6 @@
 # Aimbase 운용 가이드
 
-> **v3.47.0** | 2026-11-27 | Aimbase v8.18.0 기준
+> **v3.47.1** | 2026-11-29 | Aimbase v8.18.0 기준
 
 Aimbase 플랫폼을 운영하기 위한 관리자 가이드입니다.
 소비앱 연동은 [aimbase-api-guide.md](aimbase-api-guide.md)를 참조하세요.
@@ -1485,6 +1485,10 @@ RAG 검색 파이프라인의 동작을 세부 조정합니다.
 | 수정 | `PUT /retrieval-config/{id}` | 설정 변경 |
 | 삭제 | `DELETE /retrieval-config/{id}` | 설정 제거 |
 
+**유사도 문턱** (`similarityThreshold`, 기본 0.7, CR-207): 질문과 청크의 벡터 유사도(코사인, 0~1)가 이 값 이상인 청크만 대화에 붙입니다. 결과 순서는 재정렬 점수로 정하는데, 그 점수는 범위가 없어 문턱과 견주지 않습니다. 0 이면 거르지 않습니다.
+
+답에 자료가 붙지 않으면 먼저 검색 API(`POST /knowledge-sources/search`) 결과의 `vectorScore` 를 문턱과 견줍니다. 관련 청크의 `vectorScore` 가 문턱보다 낮으면 자료 내용이나 문턱을 봅니다. 사이드카 기록에 `Invalid arguments for tool` 이 있으면 재정렬이 실패하고 있는 것입니다.
+
 ### 3-10. RAG 평가 (Evaluation)
 
 RAG 품질을 RAGAS 메트릭으로 평가하고, LLM 출력을 검증합니다.
@@ -2343,6 +2347,7 @@ psql -U platform -h localhost -p 5432 aimbase_master \
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.47.1 | 2026-11-29 | **CR-207 검색 문턱 척도** (§ 3-9). 검색 설정의 유사도 문턱은 벡터 유사도(코사인)와 견줍니다. 사이드카 재정렬이 테넌트 요청에서 다시 돕니다 |
 | v3.47.0 | 2026-11-27 | **CR-204 대화 일괄 완전 삭제** (Chat 런타임 설정). `chat.purge.retention-days`(30), `chat.purge.batch-limit`(200). 삭제 표시된 대화는 그 일수 뒤 자동 완전 삭제, 소비앱 서버는 `POST /conversations/purge` 로 바로 완전 삭제 |
 | v3.46.0 | 2026-11-27 | **CR-206 사무소별 지식 자료** (§ 2-5). 위젯 토큰에 허용 자료를 싣는 운영 흐름. 위젯 토큰은 지식 자료 API 중 청크 원문 조회만 부른다 |
 | v3.46.0 | 2026-11-27 | **CR-205 채팅 분당 요청 한도** (§ 2-2). 위젯 토큰 요청을 따로 세는 구독 칸 `chatRpmLimit`, 플랜별 초기값 `plan.<플랜>.chat-rpm-limit`, 「구독 관리」 화면의 칸 |
