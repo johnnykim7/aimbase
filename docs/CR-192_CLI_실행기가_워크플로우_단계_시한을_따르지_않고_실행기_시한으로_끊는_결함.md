@@ -5,7 +5,7 @@
 - 발번: 2026-11-14
 - 요청: 입찰대행 플랫폼 CR-174 창 (전체 리뷰 워크플로우 proposal-review)
 - 규모: 중. 서버 api 와 실행기 사이 요청에 칸 하나가 늘고(두 배포물의 약속), 실행기 상한 설정과 업무 규칙(BIZ-310)이 생긴다. 새 API, 화면, 테이블은 없다
-- 상태: 설계중
+- 상태: 구현 완료, 로컬 확인 완료, 59 와 우진비드 배포 대기 (2026-11-30)
 - 변경 이력 등록: Aimbase 창(2026-11-30)
 - 기능 ID: PRD-210(AGENT_CALL 스텝, 변경)
 - 규칙: BIZ-310(AGENT_CALL 단계 시한과 CLI 실행기 턴 시한)
@@ -144,3 +144,22 @@ CR-106 의 이어하기는 작업장 파일을 이어 쓰는 것이고 CLI 대�
 | 7 | T3-3, T3-4 | 영향 없음: 화면을 고치지 않는다 |
 | 8 | T3-5 | TC-TURN-001 ~ 007 |
 | 9 | 운용 가이드 | 실행기 환경변수 `AIMBASE_RUNNER_MAX_TURN_TIMEOUT_SECONDS`, api 환경변수 `ANTHROPIC_CLI_TURN_TIMEOUT_MARGIN_SECONDS`, 단계 시한이 실행기 시한보다 앞선다는 운영 안내 |
+
+## 13. 로컬 확인 (2026-11-30)
+
+이 작업 폴더 사본으로 앱(18192)과 실행기(17192)를 로컬에 띄워 IT-35-001 ~ 006 을 돌렸다. 실행기 턴 시한은 20초, 상한은 120초로 두었다.
+로컬에는 CLI 계정 로그인 파일(`oauth-token.json`, CR-196)이 없어 CLI 대신 같은 입출력 형식으로 답하는 대역 스크립트를 실행기에 물렸다. 대역은 프롬프트의 sleep 초만큼 기다린 뒤 「끝」 으로 답한다. 실제 CLI 와 모델 호출은 5절의 우진비드 서버 확인에서 본다.
+
+| 순번 | 시험항목 | 조건 | 본 것 | 판정 |
+|---|---|---|---|---|
+| 1 | IT-35-001 | `timeout_ms` 90000, sleep 40 | 실행기 기록 「요청 턴 시한 90초, 받은 때부터 셉니다」. 41초 뒤 완료, 단계 결과 「끝」 | 통과 |
+| 2 | IT-35-002 | `timeout_ms` 없음, sleep 40 | 요청 턴 시한 기록 없음. 25초 뒤 실패, error `{"step": "agent", "error": "Step 'agent' failed after 1 attempt(s): AGENT_CALL failed: java.lang.RuntimeException: cli_runner_unreachable:RuntimeException:Runner stream error: turn timeout after 20s"}` | 통과 |
+| 3 | IT-35-003 | `timeout_ms` 30000, 재시도 끔, sleep 60 | 30초 뒤 실패, error `{"step": "agent", "error": "Step 'agent' failed after 1 attempt(s): AGENT_CALL failed: Subagent execution timed out"}`. 실행기도 같은 마감에 `turn timeout after 30s` 로 끊고 일꾼을 닫았다 | 통과 |
+| 4 | IT-35-003 재시도 | 같은 조건, 재시도 1회 | 두 번째 시도를 새 요청으로 받아 30초를 다시 세었다(받은 때 23:37:48, 서버 실패 23:38:18). error 「failed after 2 attempt(s): AGENT_CALL failed: Subagent execution timed out」 | 통과 |
+| 5 | IT-35-004 | `timeout_ms` 600000, sleep 150 | 실행기 경고 「요청 턴 시한 600초가 상한 120초보다 길어 상한으로 줄입니다」. 125초 뒤 실패, error 에 `turn timeout after 120s` | 통과 |
+| 6 | IT-35-005 | 채팅 `POST /api/v1/chat/completions`, sleep 40 | 요청 턴 시한 기록 없음. `turn timeout after 20s` 로 실패(실행기 설정값) | 통과 |
+| 7 | IT-35-006 | 실행기 실시간 응답 시한 30000ms, 서버 HTTP 시한 30초, `timeout_ms` 90000, sleep 50 | 실행기 기동 기록 「실행기 실시간 응답 시한 450000ms (설정 30000ms, 줄 서기 300초, MCP 연결 30초, 턴 시한 상한 120초)」. 50초 뒤 완료, 단계 결과 「끝」 | 통과 |
+
+- 실행기가 끊은 실패(2, 5번)는 마감보다 5초쯤 늦게 서버에 닿는다. 시한 실패 뒤 일꾼을 닫으며 CLI 가 스스로 끝나기를 5초까지 기다리기 때문이고(CR-109 `ClaudeCliWorker.close`), 이 CR 전과 같다
+- 실행기가 끊은 실패에는 앞에 `cli_runner_unreachable:` 이 붙는다. 실행기에 닿은 뒤의 실패도 이 말머리를 쓰는 것은 CR-082 부터의 모양이고 이 CR 은 바꾸지 않았다. 실패 종류를 이 말머리만 보고 가르면 시한 실패가 연결 실패로 갈리므로 CR-210 창에 알린다
+- 로컬 DB 에 확인용 테넌트 `cr192_local` 과 그 관리자 계정이 남아 있다
