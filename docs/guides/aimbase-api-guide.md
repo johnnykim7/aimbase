@@ -1,6 +1,6 @@
 # Aimbase REST API 통합 가이드
 
-> **v3.48.3** | 2026-11-30 | Aimbase v8.18.0 기준
+> **v3.49.0** | 2026-11-30 | Aimbase v8.18.0 기준
 
 Swagger만으로는 알 수 없는 시나리오별 흐름, 파라미터 조합, 주의사항을 다룹니다.
 
@@ -358,6 +358,8 @@ curl -X POST /api/v1/workflows \
 
 > **`LLM_CALL`이 Claude CLI 커넥터(`adapter=anthropic-cli`)를 가리킬 때의 라우팅 (CR-103)** — 어느 PC/서버의 agent(Runner)로 보낼지는 다음 순서로 결정된다: ① 요청 헤더 `X-Aimbase-Agent-Id`, ② **커넥터 `config.agent_name`**, ③ 위젯 토큰의 `user_ref` 클레임(CR-075, 커넥터에 `agent_name` 이 없을 때만), ④ 모두 없으면 400(`cli_routing_missing`). 서버 실행기를 지정한 커넥터는 위젯 토큰에 `user_ref` 가 있어도 그 실행기로 간다(CR-178). 워크플로우는 헤더/토큰 없이 실행되므로 보통 ②번 — 커넥터 `config.agent_name`에 라우팅 대상 agent 이름을 박아두면 소비앱이 agent-id를 몰라도 자동 라우팅된다. 대상 agent가 미등록/오프라인이면 `cli_agent_offline`로 스텝 실패한다.
 
+> **Codex CLI 커넥터 (`adapter=codex-cli`, CR-210)**: ChatGPT 구독 계정으로 로그인한 Codex CLI 를 같은 실행기에서 돌린다. `LLM_CALL`, `AGENT_CALL` 의 `connection_id` 에 그 연결을 넣으면 된다. 실행기 고르는 순서는 Claude CLI 커넥터와 같다(`config.agent_name`). 도구는 서버 MCP 도구(AIMBASE 방식)만 쓰고, 그림과 문서 첨부는 받지 않는다. `model` 을 비우면 Codex 계정의 기본 모델이다
+
 **ROUTER 스텝 (N-way 동적 라우팅, CR-084)** — `CONDITION`의 true/false 2갈래를 일반화. `routes` 배열을 정의 순서대로 평가해 `when` 표현식이 참인 첫 route의 `to`로 분기, 모두 실패 시 `default:true` route 사용:
 
 ```json
@@ -553,7 +555,7 @@ curl -X POST /api/v1/workflows/{id}/run \
  "completed_at": "2026-11-09T10:12:03.004Z", "duration_ms": 14403000}
 ```
 
-- `status` 는 run 상태 그대로(§ 4-6). `error` 는 run 의 error, 없으면 null. 승인 거절은 `reason` 이 `Human approval rejected`, 승인 시한 초과는 `approval_timeout`
+- `status` 는 run 상태 그대로(§ 4-6). `error` 는 run 의 error, 없으면 null. 승인 거절은 `reason` 이 `Human approval rejected`, 승인 시한 초과는 `approval_timeout`. `error` 의 칸은 § 4-6 「실패 결과 `error`」
 - 2xx 가 아니면 설정 횟수(기본 3번, 5초 간격)까지 다시 보냅니다. 같은 `run_id` 회신이 두 번 올 수 있으니 받는 쪽이 한 번만 처리합니다
 - 자식 run(SUB_WORKFLOW)은 회신하지 않습니다
 
@@ -629,6 +631,22 @@ run **단건** 조회 2종 — `GET /api/v1/workflows/{id}/runs/{runId}` 과 `GE
 | `failed` + `error.reason = approval_timeout` | HUMAN_INPUT 승인 시한 초과 (CR-174). `error.detail` 에 시한 시각 |
 | `pending_approval` | HUMAN_INPUT 승인 대기 |
 | `cancelled` | 중지됨 (사용자 요청) |
+
+**실패 결과 `error` (CR-210)**: run 조회, 실행 끝 회신(`_callback`), 실행 SSE `done` 의 `error` 는 같은 객체입니다.
+
+| 칸 | 언제 | 뜻 |
+|---|---|---|
+| `message` | 늘 | 사람이 읽을 사유 |
+| `kind` | 실패 종류가 있을 때만 | `USAGE_LIMIT`: CLI 계정(Claude, Codex) 사용 한도. `TIMEOUT`: AGENT_CALL 단계 `timeout_ms` 초과나 실행기 턴 시한. 재시도가 있으면 마지막 시도의 종류 |
+| `step`, `error` | 단계가 예외로 실패 | 단계 id, `message` 와 같은 글(예전부터 있던 칸) |
+| `reason` 과 그 칸 | 사유 코드로 끝남 | 승인 거절, 승인 시한 초과, 하위 워크플로우 사람 입력, 단계 예산 초과. `kind` 는 없다 |
+
+```json
+{"step": "review_proposal", "message": "Step 'review_proposal' failed after 1 attempt(s): AGENT_CALL failed: turn timeout after 600s",
+ "error": "Step 'review_proposal' failed after 1 attempt(s): AGENT_CALL failed: turn timeout after 600s", "kind": "TIMEOUT"}
+```
+
+- `kind` 가 없으면 그 밖의 실패입니다. 새 종류가 더해질 수 있으니 모르는 값은 「그 밖」 으로 다루세요
 
 ### 4-7. 실행 중지 [CR-105]
 
@@ -3690,6 +3708,7 @@ curl -X POST .../api/v1/conversations/purge -H "X-API-Key: $API_KEY" -H "Content
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.49.0 | 2026-11-30 | **CR-210 Codex CLI 커넥터와 실패 종류** (§ 4-1, § 4-4, § 4-6). 연결 종류 `codex-cli` 로 ChatGPT 구독 Codex CLI 를 실행기에서 돌린다. run 실패 결과 `error` 에 `message`(늘), `kind`(`USAGE_LIMIT`, `TIMEOUT`)를 싣는다 |
 | v3.48.3 | 2026-11-30 | **CR-192 AGENT_CALL 단계 시한** (§ 12-5). `timeout_ms` 를 적은 AGENT_CALL 은 Claude CLI 실행기도 그 시간까지 작업을 이어 가고, 실행기 상한(기본 3600초)에서 끊긴다 |
 | v3.48.2 | 2026-11-29 | **CR-208 비스트림 출처와 응답 캐시** (§ 17-4). 비스트림 응답 본문에 `citations`, `rag_used` 를 싣습니다. 세션 없는 비스트림 요청의 응답 캐시는 모델에 가는 입력이 모두 같을 때만 답을 다시 쓰고, 캐시 답에도 출처를 싣습니다 |
 | v3.48.1 | 2026-11-29 | **CR-207 출처 점수 뜻** (§ 17-4). 출처 `score` 는 검색 결과의 정렬 점수(재순위 점수)라 범위가 정해져 있지 않습니다. 자료를 붙이는 문턱은 벡터 유사도와 견줍니다 |

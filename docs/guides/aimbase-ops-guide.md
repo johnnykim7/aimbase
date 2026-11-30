@@ -1,6 +1,6 @@
 # Aimbase 운용 가이드
 
-> **v3.48.0** | 2026-11-30 | Aimbase v8.18.0 기준
+> **v3.49.0** | 2026-11-30 | Aimbase v8.18.0 기준
 
 Aimbase 플랫폼을 운영하기 위한 관리자 가이드입니다.
 소비앱 연동은 [aimbase-api-guide.md](aimbase-api-guide.md)를 참조하세요.
@@ -472,6 +472,17 @@ Claude Code 스킬 묶음(`.skill`, `.zip`)을 그대로 올려 모든 테넌트
 3. master `global_config` 의 `llm.anthropic-cli.enabled-tenants` 에 그 테넌트를 더한다(`*` 이면 그대로). CLI 연결 시험과 연결을 고르지 않은 채팅이 이 목록을 본다
 4. 그 테넌트에 CLI 연결을 만든다(`adapter=anthropic-cli`, `config.agent_name` 은 실행기 이름, `config.runner_api_key` 는 `RUNNER_API_KEY` 와 같은 값)
 5. 그 서비스만 올린다(`docker compose build <서비스>` 뒤 `docker compose up -d --no-deps <서비스>`). `./deploy.sh agents` 는 다른 실행기와 api 까지 다시 만든다
+
+**실행기에 Codex CLI 계정을 붙일 때** (CR-210):
+1. 실행기 이미지에 Codex CLI 가 들어 있는지 본다(`docker exec <실행기 컨테이너> codex --version`). 판은 이미지의 `CODEX_VERSION` 으로 고정이다
+2. 실행기 서비스에 Codex 계정 볼륨(`/home/appuser/.codex-accounts`)이 달려 있어야 로그인이 재기동 뒤에도 남는다
+3. 사람이 한 번 로그인한다: `docker exec -it <실행기 컨테이너> env CODEX_HOME=/home/appuser/.codex-accounts/<계정> codex login --device-auth` 를 치고, 나온 주소를 브라우저로 열어 ChatGPT 계정으로 들어간 뒤 코드를 넣는다
+4. 그 테넌트에 Codex CLI 연결을 만든다(`adapter=codex-cli`, `config.agent_name` 은 실행기 이름, `config.config_dir` 은 3 의 계정 폴더, `config.runner_api_key` 는 Claude CLI 연결과 같은 값). API 키는 넣지 않는다
+5. 워크플로우 단계의 `connection_id` 를 그 연결로 바꾼다. 재기동은 필요 없다
+
+- Codex 는 실행기 안에서 읽기 전용으로 돌고 셸, 웹 검색, 파일 쓰기가 꺼져 있다. 도구는 연결의 `exposed_tools` 안의 서버 MCP 도구만 쓴다
+- 실행기 설정: `AIMBASE_RUNNER_CODEX_BINARY`(기본 `codex`), `AIMBASE_RUNNER_CODEX_MAX_PROCESSES`(동시 Codex 프로세스 상한, 기본 0 은 상한 없음), `AIMBASE_RUNNER_CODEX_DISABLED_FEATURES`(끌 기능 목록, 비우면 기본 목록). 턴 시한은 Claude 와 같은 `AIMBASE_RUNNER_TURN_TIMEOUT_SECONDS` 다
+- 구독 사용 한도에 걸리면 실행 결과가 failed, `error.kind = USAGE_LIMIT` 이고 실행기 기록에 Codex 원문이 남는다. 로그인이 풀렸으면 3 을 다시 한다
 
 ### 2-10. 운영 3PL 서버의 회사용 Aimbase [CR-162]
 
@@ -2351,6 +2362,7 @@ psql -U platform -h localhost -p 5432 aimbase_master \
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.49.0 | 2026-11-30 | **CR-210 실행기 Codex CLI 계정** (§ 2-9). Codex 계정 로그인, Codex CLI 연결 만들기, 실행기 Codex 설정, 사용 한도 확인 |
 | v3.48.0 | 2026-11-30 | **CR-192 단계 시한과 실행기 턴 시한** (시나리오 장기 AGENT_CALL turn timeout 정렬). 실행기 `AIMBASE_RUNNER_MAX_TURN_TIMEOUT_SECONDS`(3600), api `ANTHROPIC_CLI_TURN_TIMEOUT_MARGIN_SECONDS`(60). AGENT_CALL 단계 `timeout_ms` 가 실행기 턴 시한이 된다 |
 | v3.47.1 | 2026-11-29 | **CR-207 검색 문턱 척도** (§ 3-9). 검색 설정의 유사도 문턱은 벡터 유사도(코사인)와 견줍니다. 사이드카 재정렬이 테넌트 요청에서 다시 돕니다 |
 | v3.47.0 | 2026-11-27 | **CR-204 대화 일괄 완전 삭제** (Chat 런타임 설정). `chat.purge.retention-days`(30), `chat.purge.batch-limit`(200). 삭제 표시된 대화는 그 일수 뒤 자동 완전 삭제, 소비앱 서버는 `POST /conversations/purge` 로 바로 완전 삭제 |

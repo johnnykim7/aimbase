@@ -1,6 +1,6 @@
 # T3-2. API 설계서
 
-> 설계 버전: 7.34 | 최종 수정: 2026-11-30 | 관련 CR: CR-009, CR-010, CR-011, CR-012, CR-014, CR-015, CR-016, CR-017, CR-018, CR-019, CR-021, CR-025, CR-029, CR-031, CR-032, CR-033, CR-035, CR-036, CR-038, CR-147, CR-149, CR-150, CR-154, CR-156, CR-161, CR-164, CR-165, CR-166, CR-167, CR-168, CR-169, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-194, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192
+> 설계 버전: 7.35 | 최종 수정: 2026-11-30 | 관련 CR: CR-009, CR-010, CR-011, CR-012, CR-014, CR-015, CR-016, CR-017, CR-018, CR-019, CR-021, CR-025, CR-029, CR-031, CR-032, CR-033, CR-035, CR-036, CR-038, CR-147, CR-149, CR-150, CR-154, CR-156, CR-161, CR-164, CR-165, CR-166, CR-167, CR-168, CR-169, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-194, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192, CR-210
 > DEF-001 반영: 모든 POST/PUT 엔드포인트에 요청 스키마(필수/선택 필드, 타입, 예시) 명시
 
 > **프로젝트**: Aimbase
@@ -325,6 +325,20 @@
 ### 실행기 대화 요청의 턴 시한 (CR-192)
 
 실행기 `/v1/chat`, `/v1/chat/stream` 본문에 `turn_timeout_ms`(정수, 밀리초, 선택)를 둔다(BIZ-310). 서버는 AGENT_CALL 단계에 `timeout_ms` 가 있을 때만 그 값을 싣는다. 실행기는 요청을 받은 때부터 그 시간이 지나면 그 턴을 끊고 `turn timeout after <초>s` 로 실패한다(`/v1/chat` 은 CR-161 오류 본문, `/v1/chat/stream` 은 `{"type":"error","message":...}`). 값이 없거나 0 이하면 실행기 설정 `aimbase.runner.turn-timeout-seconds` 를 쓰고, 상한 `aimbase.runner.max-turn-timeout-seconds` 보다 길면 상한으로 줄인다. 이 칸을 모르는 옛 실행기는 무시하고 자기 설정값을 쓴다. 서버는 이 칸을 실은 요청만 `http-timeout-seconds` 와 (턴 시한 + `turn-timeout-margin-seconds`) 가운데 긴 쪽만큼 실행기 응답을 기다린다.
+
+### 실행기 대화 요청의 `engine` (CR-210, PRD-670)
+
+실행기 `/v1/chat`, `/v1/chat/stream` 본문에 `engine`(선택)을 둔다.
+
+| 값 | 띄우는 CLI | 비고 |
+|---|---|---|
+| 없음, `claude` | Claude CLI | 지금 그대로 |
+| `codex` | Codex CLI | 연결 종류 `codex-cli`. `config_dir` 은 Codex 설정 폴더(`CODEX_HOME`), `model` 이 비면 Codex 계정의 기본 모델. `tool_mode` 는 AIMBASE 만, 첨부(그림, 문서)는 받지 않는다(BIZ-308) |
+| 그 밖 | - | 400 `{"error": "unknown engine: <값>"}` |
+
+- 비실시간 응답 본문과 실시간 `done` 사건에 `engine` 을 싣는다. 서버 api 는 `codex` 로 보낸 요청에 `codex` 가 돌아오지 않으면(옛 실행기) 실패로 돌린다
+- Codex 의 실패는 `{"error": "<Codex 원문>"}`, 사용 한도는 위 표 2 의 `cli_account_limited:resets_at=:type=usage_limit:`(재개 시각 비움), 턴 시한은 `turn timeout after <초>s` 다
+- 취소(`/v1/cancel`), 멈춤(`/v1/interrupt`)은 run 번호로 두 CLI 를 함께 찾는다. 요청 칸은 그대로다
 
 ### 검증 규칙
 - members 내 모든 connection_id는 동일 adapter 타입이어야 함 (크로스 프로바이더 불가)
@@ -3076,9 +3090,25 @@ cap 32000
  "completed_at": "2026-11-09T10:12:03.004Z", "duration_ms": 14403000}
 ```
 
-- `status` 는 run 상태 그대로. `error` 는 run 의 error(없으면 null). 승인 거절은 `reason = Human approval rejected`, 시한 초과는 `approval_timeout`
+- `status` 는 run 상태 그대로. `error` 는 run 의 error(없으면 null). 승인 거절은 `reason = Human approval rejected`, 시한 초과는 `approval_timeout`. `error` 칸은 아래 「워크플로우 run 실패 결과 `error`」 를 따른다(CR-210)
 - 2xx 가 아니면 `aimbase.workflow.callback.retry-max-attempts`(기본 3) 번까지 `retry-delay-ms`(기본 5000) 간격으로 다시 보낸다. 끝내 실패하면 run 이벤트 `CALLBACK_FAILED` 만 남긴다
 - 기록의 auth 머리글은 `***` 로 가린다(BIZ-132)
+
+### 워크플로우 run 실패 결과 `error` (CR-210, PRD-671, BIZ-309)
+
+run 조회(`GET /api/v1/workflows/runs/{runId}` 등), 실행 끝 콜백, 실행 SSE `done` 의 `error` 는 같은 객체다.
+
+| 칸 | 언제 | 뜻 |
+|---|---|---|
+| `message` | 늘 | 사람이 읽을 사유 |
+| `kind` | 실패 종류가 있을 때 | `USAGE_LIMIT`(CLI 계정 사용 한도, 실패 사유에 `cli_account_limited:`), `TIMEOUT`(AGENT_CALL 단계 `timeout_ms` 초과나 실행기 턴 시한 `turn timeout after`). 그 밖의 실패는 칸이 없다. 재시도가 있으면 마지막 시도의 종류 |
+| `step`, `error` | 예외로 끝난 실패 | 단계 id(단계 실패일 때), `message` 와 같은 글(기존 칸) |
+| `reason` 과 그 칸들 | 사유 코드로 끝난 실패 | 사람 승인 거절(`reason`, `detail`), 승인 시한 초과(`approval_timeout`), 하위 워크플로우 사람 입력, 단계 예산 초과(`budget`, `lastStep`). `kind` 는 없다 |
+
+```json
+{"step": "review_proposal", "error": "Step 'review_proposal' failed after 1 attempt(s): AGENT_CALL failed: turn timeout after 600s",
+ "message": "Step 'review_proposal' failed after 1 attempt(s): AGENT_CALL failed: turn timeout after 600s", "kind": "TIMEOUT"}
+```
 
 ### HUMAN_INPUT 단계 `timeoutMs` 와 승인 시한 [PRD-364]
 

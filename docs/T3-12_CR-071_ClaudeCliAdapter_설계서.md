@@ -5,7 +5,7 @@
 - **작성일**: 2026-04-27
 - **상태**: 📝 설계 작성 (검토 대기)
 - **원본 요구사항**: `docs/origins/원본_요구사항_CR071_ClaudeCliAdapter_3경로통일_20260427.md`
-- **관련 CR**: CR-041 (Agent Registry), CR-042 (aimbase-agent), CR-044 (CLI 두뇌 + Aimbase 손발), CR-050 (ClaudeCliLlmAdapter), CR-067 (ToolResultRenderer), CR-068 (어댑터 동등화), CR-069 (CommandBuilder + ToolMode), CR-070 (ClaudeCodeTool 스트리밍), CR-175 (조각 전달과 응답 중지 `/v1/interrupt`)
+- **관련 CR**: CR-041 (Agent Registry), CR-042 (aimbase-agent), CR-044 (CLI 두뇌 + Aimbase 손발), CR-050 (ClaudeCliLlmAdapter), CR-067 (ToolResultRenderer), CR-068 (어댑터 동등화), CR-069 (CommandBuilder + ToolMode), CR-070 (ClaudeCodeTool 스트리밍), CR-175 (조각 전달과 응답 중지 `/v1/interrupt`), CR-210 (Codex CLI 어댑터)
 
 ---
 
@@ -24,7 +24,7 @@ Aimbase에 분산되어 있는 **Claude 호출 3경로**를 **LLMAdapter 단일 
 | `ClaudeCliWorker` (CR-050 기존) | Runner 내부 | CLI 자식 프로세스 1개를 다루는 워커 |
 | `ClaudeCliCommandBuilder` (CR-069 기존) | Runner 내부 | CLI 명령 빌더 (ToolMode 스위치 포함) |
 
-API/CLI 어댑터 대칭: `AnthropicAdapter`(REST API) vs `ClaudeCliAdapter`(CLI). Codex/Gemini 등은 향후 별도 어댑터로 추가.
+API/CLI 어댑터 대칭: `AnthropicAdapter`(REST API) vs `ClaudeCliAdapter`(CLI). Codex 는 CR-210 에서 `CodexCliAdapter`(연결 종류 `codex-cli`)로 더했다. 같은 실행기를 쓰고 요청 `engine: "codex"` 로 실행기 안 Codex 일꾼을 고른다. Gemini 등은 향후 별도 어댑터로 추가.
 
 > ⚠️ **용어 주의** — `ClaudeCliLlmAdapter`(CR-050 기존)와 `ClaudeCodeTool`(CR-044 기존)은 **이번 CR에서 즉시 삭제**한다(아직 운영 중이 아님). 단계적 deprecation 없이 단일 경로로 전환.
 > - **삭제**: `ClaudeCliLlmAdapter`, `ClaudeCodeTool` 및 관련 클래스/테스트
@@ -595,7 +595,8 @@ aimbase-agent가 시작 시 Aimbase 서버에 등록 (CR-041 `AgentRegistryServi
 - 라우팅 자동화 (로컬 토큰 자동 주입, IP 보조 매칭, 로컬 디스커버리)
 - 자체 소비자앱 SDK 자동 헤더 주입
 - mTLS/JWT 보안 강화
-- OpenAI Codex / Google Gemini CLI 어댑터
+- ~~OpenAI Codex CLI 어댑터~~ (CR-210 에서 더함)
+- Google Gemini CLI 어댑터
 - ~~ClaudeCodeTool 클래스 실제 삭제~~ → 본 CR에서 즉시 삭제로 변경
 - ~~ClaudeCliLlmAdapter 클래스 실제 삭제~~ → 본 CR에서 즉시 삭제로 변경
 
