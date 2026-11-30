@@ -22,6 +22,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
@@ -106,12 +107,12 @@ class ClaudeCliAdapterTest {
                 List.of(), new TokenUsage(0, 0),
                 LLMResponse.FinishReason.END, 1L, 0.0);
         when(client.chat(eq(endpoint), any(), eq("AIMBASE"), eq("/path/.claude"),
-                any(), eq("runner-key-xyz"), anyBoolean(), any())).thenReturn(expected);
+                any(), eq("runner-key-xyz"), anyBoolean(), any(), isNull())).thenReturn(expected);
 
         LLMResponse resp = adapter.chat(sampleRequest()).get();
         assertThat(resp.textContent()).isEqualTo("ok");
         verify(client, times(1)).chat(eq(endpoint), any(), eq("AIMBASE"),
-                eq("/path/.claude"), any(), eq("runner-key-xyz"), anyBoolean(), any());
+                eq("/path/.claude"), any(), eq("runner-key-xyz"), anyBoolean(), any(), isNull());
     }
 
     @Test
@@ -131,12 +132,12 @@ class ClaudeCliAdapterTest {
                 List.of(new ContentBlock.Text("ok")),
                 List.of(), new TokenUsage(0, 0),
                 LLMResponse.FinishReason.END, 0L, 0.0);
-        when(client.chat(any(), any(), any(), any(), any(), any(), anyBoolean(), any())).thenReturn(expected);
+        when(client.chat(any(), any(), any(), any(), any(), any(), anyBoolean(), any(), isNull())).thenReturn(expected);
 
         adapter.chat(noModel).get();
 
         org.mockito.ArgumentCaptor<LLMRequest> captor = org.mockito.ArgumentCaptor.forClass(LLMRequest.class);
-        verify(client).chat(any(), captor.capture(), any(), any(), any(), any(), anyBoolean(), any());
+        verify(client).chat(any(), captor.capture(), any(), any(), any(), any(), anyBoolean(), any(), isNull());
         assertThat(captor.getValue().model()).isEqualTo("claude-sonnet-4-5");
     }
 
@@ -162,7 +163,7 @@ class ClaudeCliAdapterTest {
 
         verify(client, times(1)).chatStream(
                 eq(endpoint), any(), eq("AIMBASE"), eq("/path/.claude"),
-                any(), eq("runner-key-xyz"), any(), anyBoolean(), any());
+                any(), eq("runner-key-xyz"), any(), anyBoolean(), any(), isNull());
     }
 
     @Test
@@ -176,7 +177,7 @@ class ClaudeCliAdapterTest {
             adapter.interrupt("run-1");
             adapter.interrupt("run-other");
             return null;
-        }).when(client).chatStream(any(), any(), any(), any(), any(), any(), any(), anyBoolean(), any());
+        }).when(client).chatStream(any(), any(), any(), any(), any(), any(), any(), anyBoolean(), any(), isNull());
 
         adapter.chatStream(sampleRequest(), chunk -> {});
         adapter.interrupt("run-1");
@@ -200,7 +201,7 @@ class ClaudeCliAdapterTest {
                 List.of(new ContentBlock.Text("ok")),
                 List.of(), new TokenUsage(0, 0),
                 LLMResponse.FinishReason.END, 1L, 0.0);
-        when(client.chat(eq(endpoint), any(), any(), any(), any(), any(), anyBoolean(), any())).thenReturn(expected);
+        when(client.chat(eq(endpoint), any(), any(), any(), any(), any(), anyBoolean(), any(), isNull())).thenReturn(expected);
 
         LLMResponse resp = adapter.chat(sampleRequest()).get();
         assertThat(resp.textContent()).isEqualTo("ok");
@@ -248,7 +249,7 @@ class ClaudeCliAdapterTest {
                 List.of(new ContentBlock.Text("ok")),
                 List.of(), new TokenUsage(0, 0),
                 LLMResponse.FinishReason.END, 1L, 0.0);
-        when(client.chat(eq(endpoint), any(), any(), any(), any(), any(), anyBoolean(), any())).thenReturn(expected);
+        when(client.chat(eq(endpoint), any(), any(), any(), any(), any(), anyBoolean(), any(), isNull())).thenReturn(expected);
 
         adapter.chat(sampleRequest()).get();
 
@@ -280,7 +281,7 @@ class ClaudeCliAdapterTest {
                 List.of(new ContentBlock.Text("ok")),
                 List.of(), new TokenUsage(0, 0),
                 LLMResponse.FinishReason.END, 1L, 0.0);
-        when(client.chat(eq(endpoint), any(), any(), any(), any(), any(), anyBoolean(), any())).thenReturn(expected);
+        when(client.chat(eq(endpoint), any(), any(), any(), any(), any(), anyBoolean(), any(), isNull())).thenReturn(expected);
 
         LLMResponse resp = wf.chat(sampleRequest()).get();
         assertThat(resp.textContent()).isEqualTo("ok");
@@ -303,7 +304,7 @@ class ClaudeCliAdapterTest {
                 List.of(new ContentBlock.Text("ok")),
                 List.of(), new TokenUsage(0, 0),
                 LLMResponse.FinishReason.END, 1L, 0.0);
-        when(client.chat(eq(endpoint), any(), any(), any(), any(), any(), anyBoolean(), any())).thenReturn(expected);
+        when(client.chat(eq(endpoint), any(), any(), any(), any(), any(), anyBoolean(), any(), isNull())).thenReturn(expected);
 
         wf.chat(sampleRequest()).get();
 
@@ -334,7 +335,7 @@ class ClaudeCliAdapterTest {
         AgentEndpoint endpoint = new AgentEndpoint("agent-1", "http://host:8290", "hash");
         when(agentRegistry.resolveActiveRunner("agent-1")).thenReturn(Optional.of(endpoint));
         // runner 호출이 HTTP timeout 으로 실패 → classifyRunnerFailure = AGENT_TIMEOUT
-        when(client.chat(eq(endpoint), any(), any(), any(), any(), any(), anyBoolean(), any()))
+        when(client.chat(eq(endpoint), any(), any(), any(), any(), any(), anyBoolean(), any(), isNull()))
                 .thenThrow(new RuntimeException("call failed", new java.net.http.HttpTimeoutException("timed out")));
 
         var future = adapter.chat(sampleRequest());
@@ -353,7 +354,7 @@ class ClaudeCliAdapterTest {
         RequestContext.setAgentId("agent-1");
         AgentEndpoint endpoint = new AgentEndpoint("agent-1", "http://host:8290", "hash");
         when(agentRegistry.resolveActiveRunner("agent-1")).thenReturn(Optional.of(endpoint));
-        when(client.chat(eq(endpoint), any(), any(), any(), any(), any(), anyBoolean(), any()))
+        when(client.chat(eq(endpoint), any(), any(), any(), any(), any(), anyBoolean(), any(), isNull()))
                 .thenThrow(new RuntimeException("connect failed", new java.net.ConnectException("refused")));
 
         var future = adapter.chat(sampleRequest());
@@ -372,7 +373,7 @@ class ClaudeCliAdapterTest {
         when(agentRegistry.resolveActiveRunner("agent-1")).thenReturn(Optional.of(endpoint));
         org.mockito.Mockito.doThrow(
                         new RuntimeException("stream failed", new java.net.http.HttpTimeoutException("timed out")))
-                .when(client).chatStream(eq(endpoint), any(), any(), any(), any(), any(), any(), anyBoolean(), any());
+                .when(client).chatStream(eq(endpoint), any(), any(), any(), any(), any(), any(), anyBoolean(), any(), isNull());
 
         assertThatThrownBy(() -> adapter.chatStream(sampleRequest(), c -> {}))
                 .isInstanceOf(RuntimeException.class)

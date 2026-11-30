@@ -442,10 +442,10 @@ public class WorkflowEngine {
 
         if (!approved) {
             run.setStatus("failed");
-            run.setError(Map.of(
+            run.setError(WorkflowRunError.ofReason(Map.of(
                     "reason", "Human approval rejected",
                     "detail", reason != null ? reason : ""
-            ));
+            ), reason != null && !reason.isBlank() ? "Human approval rejected: " + reason : "Human approval rejected"));
             run.setCompletedAt(OffsetDateTime.now());
             WorkflowRunEntity rejected = workflowRunRepository.save(run);
             // CR-164: 거절도 run 의 끝이라 종료 신호를 받는 쪽(실행 구독, 개발 작업)이 알아야 한다
@@ -582,7 +582,8 @@ public class WorkflowEngine {
                 .anyMatch(s -> s.type() == WorkflowStep.StepType.HUMAN_INPUT);
         if (hasHumanInput) {
             savedChild.setStatus("failed");
-            savedChild.setError(Map.of("reason", "sub_workflow_human_input_unsupported"));
+            savedChild.setError(WorkflowRunError.ofReason(Map.of("reason", "sub_workflow_human_input_unsupported"),
+                    "Sub workflow contains a HUMAN_INPUT step, which synchronous child execution does not support"));
             savedChild.setCompletedAt(OffsetDateTime.now());
             workflowRunRepository.saveAndFlush(savedChild);
             throw new IllegalStateException(
@@ -619,7 +620,7 @@ public class WorkflowEngine {
 
         } catch (Exception e) {
             savedChild.setStatus("failed");
-            savedChild.setError(Map.of("error", e.getMessage()));
+            savedChild.setError(WorkflowRunError.of(null, e));
             savedChild.setCompletedAt(OffsetDateTime.now());
             workflowRunRepository.saveAndFlush(savedChild);
             if (eventPublisher != null) {
@@ -845,7 +846,7 @@ public class WorkflowEngine {
                     log.error("Run '{}': step '{}' failed permanently: {}", run.getId(), step.id(), e.getMessage());
                     long failedAtMs = System.currentTimeMillis();
                     run.setStatus("failed");
-                    run.setError(Map.of("step", step.id(), "error", e.getMessage()));
+                    run.setError(WorkflowRunError.of(step.id(), e));
                     run.setCompletedAt(OffsetDateTime.now());
                     workflowRunRepository.saveAndFlush(run);
                     platformMetrics.recordWorkflowExecution("failed");
@@ -888,7 +889,7 @@ public class WorkflowEngine {
         } catch (Exception e) {
             log.error("Run '{}' encountered unexpected error: {}", run.getId(), e.getMessage(), e);
             run.setStatus("failed");
-            run.setError(Map.of("error", e.getMessage()));
+            run.setError(WorkflowRunError.of(null, e));
             run.setCompletedAt(OffsetDateTime.now());
             workflowRunRepository.saveAndFlush(run);
             if (eventPublisher != null) {
@@ -1238,10 +1239,10 @@ public class WorkflowEngine {
                     log.warn("Cyclic run '{}': step budget {} exceeded at step '{}'",
                             run.getId(), budget, stepId);
                     run.setStatus("failed");
-                    run.setError(Map.of(
+                    run.setError(WorkflowRunError.ofReason(Map.of(
                             "reason", "step_budget_exceeded",
                             "budget", budget,
-                            "lastStep", stepId));
+                            "lastStep", stepId), "Step budget " + budget + " exceeded at step '" + stepId + "'"));
                     run.setCompletedAt(OffsetDateTime.now());
                     workflowRunRepository.saveAndFlush(run);
                     platformMetrics.recordWorkflowExecution("failed");
@@ -1303,7 +1304,7 @@ public class WorkflowEngine {
                     log.error("Cyclic run '{}': step '{}' failed: {}", run.getId(), step.id(), e.getMessage());
                     long failedAtMs = System.currentTimeMillis();
                     run.setStatus("failed");
-                    run.setError(Map.of("step", step.id(), "error", e.getMessage()));
+                    run.setError(WorkflowRunError.of(step.id(), e));
                     run.setCompletedAt(OffsetDateTime.now());
                     workflowRunRepository.saveAndFlush(run);
                     platformMetrics.recordWorkflowExecution("failed");
@@ -1357,7 +1358,7 @@ public class WorkflowEngine {
         } catch (Exception e) {
             log.error("Cyclic run '{}' unexpected error: {}", run.getId(), e.getMessage(), e);
             run.setStatus("failed");
-            run.setError(Map.of("error", e.getMessage()));
+            run.setError(WorkflowRunError.of(null, e));
             run.setCompletedAt(OffsetDateTime.now());
             workflowRunRepository.saveAndFlush(run);
             if (eventPublisher != null) {

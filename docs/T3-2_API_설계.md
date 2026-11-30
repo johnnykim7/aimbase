@@ -333,11 +333,12 @@
 | 값 | 띄우는 CLI | 비고 |
 |---|---|---|
 | 없음, `claude` | Claude CLI | 지금 그대로 |
-| `codex` | Codex CLI | 연결 종류 `codex-cli`. `config_dir` 은 Codex 설정 폴더(`CODEX_HOME`), `model` 이 비면 Codex 계정의 기본 모델. `tool_mode` 는 AIMBASE 만, 첨부(그림, 문서)는 받지 않는다(BIZ-308) |
+| `codex` | Codex CLI | 연결 종류 `codex-cli`. `config_dir` 은 Codex 설정 폴더(`CODEX_HOME`), 실행기 요청의 `model` 이 비면 Codex 계정의 기본 모델이다(서버 api 의 Codex 연결은 모델을 반드시 적어 늘 싣는다). `tool_mode` 는 AIMBASE 만, 첨부(그림, 문서)는 받지 않는다(BIZ-308) |
 | 그 밖 | - | 400 `{"error": "unknown engine: <값>"}` |
 
-- 비실시간 응답 본문과 실시간 `done` 사건에 `engine` 을 싣는다. 서버 api 는 `codex` 로 보낸 요청에 `codex` 가 돌아오지 않으면(옛 실행기) 실패로 돌린다
+- 비실시간 응답 본문과 스트림 끝 사건(`type: result`)에 `engine` 을 싣는다. 서버 api 는 `codex` 로 보낸 요청에 `codex` 가 돌아오지 않으면(옛 실행기) 실패로 돌린다
 - Codex 의 실패는 `{"error": "<Codex 원문>"}`, 사용 한도는 위 표 2 의 `cli_account_limited:resets_at=:type=usage_limit:`(재개 시각 비움), 턴 시한은 `turn timeout after <초>s` 다
+- 턴 시한은 Claude 일꾼과 같다. `turn_timeout_ms`(CR-192)를 실었으면 받은 때부터 세고 상한으로 줄이는 것도 같다
 - 취소(`/v1/cancel`), 멈춤(`/v1/interrupt`)은 run 번호로 두 CLI 를 함께 찾는다. 요청 칸은 그대로다
 
 ### 검증 규칙

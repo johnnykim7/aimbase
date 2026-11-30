@@ -4,6 +4,8 @@ import com.platform.runner.claudecli.ClaudeAccountToken;
 import com.platform.runner.claudecli.ClaudeCliAdapterConfig;
 import com.platform.runner.claudecli.ClaudeCliWorker;
 import com.platform.runner.claudecli.ClaudeCliWorkerPool;
+import com.platform.runner.codexcli.CodexCliWorker;
+import com.platform.runner.codexcli.CodexCliWorkerPool;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -81,9 +83,28 @@ public class RunnerAutoConfiguration {
         };
     }
 
+    /**
+     * CR-210: Codex 일꾼 묶음. MCP 설정은 Claude 일꾼과 같은 것을 쓰고, 턴 시한, MCP 연결과 도구 호출 상한,
+     * 줄 서기 상한, 정리 주기도 Claude 일꾼과 같은 실행기 설정 한 자리에서 받는다(CR-192 가 요청별 시한을 실으면 여기서 함께 바뀐다).
+     */
+    @Bean(destroyMethod = "shutdown")
+    public CodexCliWorkerPool codexCliWorkerPool(RunnerProperties props, ClaudeCliAdapterConfig adapterConfig) {
+        CodexCliWorker.Config config = new CodexCliWorker.Config(
+                props.getCodexBinary(),
+                adapterConfig.resolveMcpConfigJson(),
+                Duration.ofSeconds(props.getTurnTimeoutSeconds()),
+                props.resolveCodexDisabledFeatures(),
+                Duration.ofSeconds(props.getMcpConnectTimeoutSeconds()),
+                Duration.ofSeconds(props.getMcpToolTimeoutSeconds()));
+        return new CodexCliWorkerPool(config, props.getCodexMaxProcesses(),
+                Duration.ofSeconds(props.getProcessQueueTimeoutSeconds()),
+                Duration.ofSeconds(props.getReaperIntervalSeconds()),
+                Duration.ofSeconds(props.getReaperIdleThresholdSeconds()));
+    }
+
     @Bean
-    public RunnerService runnerService(ClaudeCliWorkerPool pool, RunnerProperties props) {
-        return new RunnerService(pool, props.getDefaultModel(), props.getMaxTurnTimeoutSeconds());
+    public RunnerService runnerService(ClaudeCliWorkerPool pool, CodexCliWorkerPool codexPool, RunnerProperties props) {
+        return new RunnerService(pool, codexPool, props.getDefaultModel(), props.getMaxTurnTimeoutSeconds());
     }
 
     /** CR-192: 실행기 실시간 응답 시한을 받을 수 있는 가장 긴 요청보다 짧지 않게 맞춘다(BIZ-310). */

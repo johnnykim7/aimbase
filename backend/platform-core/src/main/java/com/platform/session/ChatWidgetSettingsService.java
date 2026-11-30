@@ -217,11 +217,11 @@ public class ChatWidgetSettingsService {
 
     /**
      * CR-181 BIZ-203: CR-182 원본 없이 만들어진 파일(pptx 등)을 대화로 고칠 수 있는지.
-     * 모델이 작업 폴더의 파일을 직접 고쳐야 하므로 실행기(CLI) 연결만 된다. 어댑터 선택과 같은 순서로 본다.
+     * 모델이 작업 폴더의 파일을 직접 고쳐야 하므로 작업 폴더에 쓰는 실행기 연결(Claude CLI)만 된다(CR-210). 어댑터 선택과 같은 순서로 본다.
      */
     public boolean binaryDocumentEditSupported(String connectionId) {
         String connId = effectiveConnection(connectionId);
-        return connId != null && connectionAdapterFactory.isCliConnection(connId);
+        return connId != null && connectionAdapterFactory.writesWorkspaceFiles(connId);
     }
 
     /**

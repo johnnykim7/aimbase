@@ -101,7 +101,10 @@ public class AgentCallStepExecutor implements StepExecutor {
         // 그대로 두면 result map 만 채우고 정상 return → status=completed 가짜 성공.
         if (result.status() == SubagentResult.Status.FAILED || result.status() == SubagentResult.Status.TIMEOUT) {
             String reason = result.error() != null ? result.error() : result.status().name();
-            throw new RuntimeException("AGENT_CALL failed: " + reason);
+            // CR-210 BIZ-309: 단계 시한, 실행기 턴 시한, CLI 한도를 실패 종류로 run 에 올린다.
+            throw new com.platform.workflow.WorkflowStepFailure("AGENT_CALL failed: " + reason,
+                    com.platform.workflow.WorkflowRunError.kindOfAgentFailure(
+                            result.status() == SubagentResult.Status.TIMEOUT, reason));
         }
         return toResultMap(result, startMs);
     }

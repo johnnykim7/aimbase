@@ -961,9 +961,9 @@ flowchart LR
 
 | 기능ID | 작업내용 | 의존관계 | 검증기준 | 담당 | 상태 |
 |--------|---------|---------|---------|------|------|
-| PRD-670, BIZ-308 | cli-runner `codexcli` 꾸러미: 명령 만들기(봉인, MCP 칸, 환경 변수 머리글, 기록 가림), JSON 줄 읽기(답, 도구 관찰, 토큰, 실패, 사용 한도 머리), 일꾼(첫 턴과 이어하기, 시한, 멈춤), 일꾼 묶음(run 별 대화, 프로세스 상한, 취소, 정리) | CR-161, CR-154, CR-104 | 단위시험 TC-CODEX-001 ~ 008, 010 | 실행기 | 설계중 |
+| PRD-670, BIZ-308 | cli-runner `codexcli` 꾸러미: 명령 만들기(봉인, MCP 칸, 환경 변수 머리글, 머리글 값은 명령에 쓰지 않음), JSON 줄 읽기(답, 도구 관찰, 토큰, 실패, 사용 한도 머리), 일꾼(첫 턴과 이어하기, 시한, 멈춤), 일꾼 묶음(run 별 대화, 프로세스 상한, 취소, 정리) | CR-161, CR-154, CR-104 | 단위시험 TC-CODEX-001 ~ 008, 010 | 실행기 | 설계중 |
 | PRD-670 | aimbase-agent 실행기: 요청 `engine`, 응답 `engine`, `RunnerService` 일꾼 고르기, 취소와 멈춤과 접두어 취소를 두 묶음에, 설정 `codex-binary`, `codex-max-processes`, `codex-disabled-features`, 턴 시한을 한 자리에서 두 일꾼에 | 위 꾸러미 | 단위시험 TC-CODEX-009 | 실행기 | 설계중 |
-| PRD-670 | api 연결 종류 `codex-cli`(정규화, API 키 불필요, 연결 시험, CLI 연결 판정), `CodexCliAdapter`, 실행기 요청 `engine` 과 응답 확인, 엔진의 CLI 판정 네 곳을 어댑터 종류로 | 위 실행기 | 단위시험 TC-CODEX-011, 012, 시험항목 IT-34-001, 006, 008, 013 | BE | 설계중 |
+| PRD-670 | api 연결 종류 `codex-cli`(정규화, API 키 불필요, 연결 시험, CLI 연결 판정), `CodexCliAdapter`, 실행기 요청 `engine` 과 응답 확인, 엔진의 CLI 판정 네 곳을 어댑터 종류로 | 위 실행기 | 단위시험 TC-CODEX-011, 012, 013, 시험항목 IT-34-001, 006, 008, 013 | BE | 설계중 |
 | PRD-671, BIZ-309 | `WorkflowErrorKind`, run `error` 도우미, AGENT_CALL 실패 종류, `WorkflowEngine` 여덟 곳 | | 단위시험 TC-WFERR-001, 002, 시험항목 IT-34-003, 004, 005 | BE | 설계중 |
 | PRD-670 | 연결 화면 「Codex CLI」 어댑터, 칸 보이고 숨기기, 표시 이름 | 위 api | 시험항목 IT-34-009 | FE | 설계중 |
 | PRD-670 | 실행기 이미지 Codex CLI 판 고정 설치, 우진비드 compose Codex 계정 볼륨, 운용 가이드 로그인 절차 | 위 실행기 | 59, 우진비드 실행기에서 `codex --version` 과 로그인 상태 | 인프라 | 설계중 |

@@ -30,6 +30,10 @@ public class RunnerChatResponse {
     @JsonProperty("finish_reason")
     private String finishReason;
 
+    /** CR-210: 답한 일꾼(claude, codex). 이 칸을 모르는 옛 실행기에 Codex 요청이 가면 서버 api 가 실패로 돌린다. */
+    @JsonProperty("engine")
+    private String engine;
+
     /** CR-102: CLI 내부 도구 루프 관찰 (가시화 전용 — tool_calls 와 달리 루프 재진입 안 함) */
     @JsonProperty("observed_tool_events")
     private List<Map<String, Object>> observedToolEvents;
@@ -46,6 +50,8 @@ public class RunnerChatResponse {
     public void setUsage(Map<String, Object> usage) { this.usage = usage; }
     public String getFinishReason() { return finishReason; }
     public void setFinishReason(String finishReason) { this.finishReason = finishReason; }
+    public String getEngine() { return engine; }
+    public void setEngine(String engine) { this.engine = engine; }
     public List<Map<String, Object>> getObservedToolEvents() { return observedToolEvents; }
     public void setObservedToolEvents(List<Map<String, Object>> observedToolEvents) { this.observedToolEvents = observedToolEvents; }
 }

@@ -57,6 +57,9 @@ public class RunnerController {
     private static final Logger log = LoggerFactory.getLogger(RunnerController.class);
     private static final ObjectMapper MAPPER = new ObjectMapper();
     public static final String RUNNER_API_KEY_HEADER = "X-Api-Key";
+    /** CR-210: 요청 engine 값. 없으면 claude. */
+    static final String ENGINE_CLAUDE = "claude";
+    static final String ENGINE_CODEX = "codex";
 
     private final RunnerService service;
     private final RunnerProperties props;
@@ -111,16 +114,22 @@ public class RunnerController {
                                    @RequestBody RunnerChatRequest req) {
         verifyApiKey(apiKey);
         validate(req);
+        String engine = parseEngine(req.getEngine());
 
-        LLMRequest llmRequest = toLlmRequest(req);
+        LLMRequest llmRequest = toLlmRequest(req, engine);
         // CR-192: 턴 시한은 요청을 받은 이때부터 센다(BIZ-310)
         TurnTimeout turnTimeout = service.turnTimeoutFor(llmRequest);
         ClaudeCliCommandBuilder.ToolMode toolMode = parseToolMode(req.getToolMode());
 
-        LLMResponse resp = service.chat(llmRequest, toolMode, req.getConfigDir(),
-                req.getSystemPromptOverride(), req.getAllowedTools(),
-                Boolean.TRUE.equals(req.getDisallowSubagent()), req.getThinking(), turnTimeout); // CR-117, CR-175
-        return toResponse(req.getRunId(), resp);
+        LLMResponse resp = ENGINE_CODEX.equals(engine)
+                ? service.chatCodex(llmRequest, toolMode, req.getConfigDir(), req.getSystemPromptOverride(),
+                        req.getAllowedTools(), null, null, turnTimeout)
+                : service.chat(llmRequest, toolMode, req.getConfigDir(),
+                        req.getSystemPromptOverride(), req.getAllowedTools(),
+                        Boolean.TRUE.equals(req.getDisallowSubagent()), req.getThinking(), turnTimeout); // CR-117, CR-175
+        RunnerChatResponse out = toResponse(req.getRunId(), resp);
+        out.setEngine(engine);
+        return out;
     }
 
     @PostMapping(value = "/chat/stream", consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -129,22 +138,21 @@ public class RunnerController {
             @RequestBody RunnerChatRequest req) {
         verifyApiKey(apiKey);
         validate(req);
+        String engine = parseEngine(req.getEngine());
 
-        LLMRequest llmRequest = toLlmRequest(req);
+        LLMRequest llmRequest = toLlmRequest(req, engine);
         // CR-192: 턴 시한은 요청을 받은 이때부터 센다. 응답을 흘리는 작업이 줄 서 기다린 시간도 그 안에 든다(BIZ-310)
         TurnTimeout turnTimeout = service.turnTimeoutFor(llmRequest);
         ClaudeCliCommandBuilder.ToolMode toolMode = parseToolMode(req.getToolMode());
 
         StreamingResponseBody body = (OutputStream out) -> {
             try {
-                LLMResponse resp = service.chatStream(
-                        llmRequest, toolMode, req.getConfigDir(), req.getSystemPromptOverride(),
-                        delta -> emitNdjsonUnchecked(out, Map.of(
-                                "type", "delta",
-                                "delta", delta != null ? delta : "")),
-                        req.getAllowedTools(),
-                        // CR-108: CLI 내부 도구 관찰을 turn 도중 NDJSON 중간 이벤트로 흘림 (실시간 가시화).
-                        // output=null → tool_use(시작), output 채워짐 → tool_result(완료).
+                java.util.function.Consumer<String> deltaConsumer = delta -> emitNdjsonUnchecked(out, Map.of(
+                        "type", "delta",
+                        "delta", delta != null ? delta : ""));
+                // CR-108: CLI 내부 도구 관찰을 turn 도중 NDJSON 중간 이벤트로 흘림 (실시간 가시화).
+                // output=null 이면 tool_use(시작), output 이 있으면 tool_result(완료).
+                java.util.function.Consumer<com.platform.llm.model.LLMStreamChunk.ObservedTool> observeConsumer =
                         observed -> {
                             Map<String, Object> ev = new LinkedHashMap<>();
                             ev.put("type", observed.output() == null ? "tool_use" : "tool_result");
@@ -154,15 +162,22 @@ public class RunnerController {
                             if (observed.output() != null) ev.put("output", observed.output());
                             if (observed.durationMs() != null) ev.put("duration_ms", observed.durationMs());
                             emitNdjsonUnchecked(out, ev);
-                        },
-                        Boolean.TRUE.equals(req.getDisallowSubagent()), // CR-117
-                        req.getThinking(),
-                        // CR-175: CLI 생각 블록을 답 글과 따로 흘려 위젯 생각 접기로 보낸다.
-                        thought -> emitNdjsonUnchecked(out, Map.of("type", "thinking", "delta", thought)),
-                        turnTimeout);
+                        };
+                LLMResponse resp = ENGINE_CODEX.equals(engine)
+                        ? service.chatCodex(llmRequest, toolMode, req.getConfigDir(), req.getSystemPromptOverride(),
+                                req.getAllowedTools(), deltaConsumer, observeConsumer, turnTimeout)
+                        : service.chatStream(
+                                llmRequest, toolMode, req.getConfigDir(), req.getSystemPromptOverride(),
+                                deltaConsumer, req.getAllowedTools(), observeConsumer,
+                                Boolean.TRUE.equals(req.getDisallowSubagent()), // CR-117
+                                req.getThinking(),
+                                // CR-175: CLI 생각 블록을 답 글과 따로 흘려 위젯 생각 접기로 보낸다.
+                                thought -> emitNdjsonUnchecked(out, Map.of("type", "thinking", "delta", thought)),
+                                turnTimeout);
                 Map<String, Object> done = new LinkedHashMap<>();
                 done.put("type", "result");
                 done.put("run_id", req.getRunId());
+                done.put("engine", engine);
                 if (resp.usage() != null) {
                     Map<String, Object> u = new LinkedHashMap<>();
                     u.put("input_tokens", resp.usage().inputTokens());
@@ -258,13 +273,22 @@ public class RunnerController {
         }
     }
 
-    private LLMRequest toLlmRequest(RunnerChatRequest req) {
+    /** CR-210: 없거나 claude 면 claude, codex 면 codex. 그 밖의 값은 400. */
+    static String parseEngine(String raw) {
+        if (raw == null || raw.isBlank()) return ENGINE_CLAUDE;
+        String engine = raw.trim().toLowerCase(java.util.Locale.ROOT);
+        if (ENGINE_CLAUDE.equals(engine) || ENGINE_CODEX.equals(engine)) return engine;
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "unknown engine: " + raw);
+    }
+
+    private LLMRequest toLlmRequest(RunnerChatRequest req, String engine) {
         List<UnifiedMessage> messages = RunnerService.mapMessages(req.getMessages());
         ModelConfig config = req.getMaxTokens() != null
                 ? new ModelConfig(null, req.getMaxTokens(), null, null, null, null, null)
                 : ModelConfig.defaults();
+        // CR-210: Codex 는 모델이 비면 Codex 계정의 기본 모델로 돈다. 실행기 기본 모델은 Claude 모델이라 넣지 않는다.
         String model = (req.getModel() != null && !req.getModel().isBlank())
-                ? req.getModel() : props.getDefaultModel();
+                ? req.getModel() : (ENGINE_CODEX.equals(engine) ? null : props.getDefaultModel());
         // CR-107 후속: working_directory → CLI cwd 전파 (Worker.pb.directory).
         org.slf4j.LoggerFactory.getLogger(RunnerController.class)
                 .info("[CR107-DEBUG] toLlmRequest: runId={}, working_directory(received)={}",

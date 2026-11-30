@@ -244,7 +244,7 @@ public class DocumentEditService {
     boolean binaryEditSupported(String connectionId, String connectionGroupId) {
         if (connectionGroupId != null && !connectionGroupId.isBlank()) {
             List<String> members = connectionGroupSelector.memberConnectionIds(connectionGroupId);
-            return !members.isEmpty() && members.stream().allMatch(connectionAdapterFactory::isCliConnection);
+            return !members.isEmpty() && members.stream().allMatch(connectionAdapterFactory::writesWorkspaceFiles);
         }
         return widgetSettings.binaryDocumentEditSupported(connectionId);
     }

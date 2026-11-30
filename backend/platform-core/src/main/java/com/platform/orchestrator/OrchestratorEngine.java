@@ -414,7 +414,7 @@ public class OrchestratorEngine {
         // CR-183: 대화 요청이면 계산 도구를 붙인다. API 는 도구를 끈 대화여도 데이터 파일이 있으면
         // 계산 도구 하나만 실은 도구 루프를 탄다. CLI 는 러너가 계산 도구 통로를 붙인다(BIZ-222).
         // CR-182: 파일 만들기도 같은 식이다. CLI 는 고리 없이 계산 도구와 같은 실행기 통로에 싣고, 그 밖은 고리로 준다.
-        boolean cliAdapter = com.platform.llm.adapter.ClaudeCliAdapter.PROVIDER.equals(adapter.getProvider());
+        boolean cliAdapter = com.platform.llm.adapter.ClaudeCliAdapter.runsToolsInRunner(adapter.getProvider());
         com.platform.tool.ToolFilterContext toolFilter = chatFeatures.attachDataTools(request, sessionId);
         boolean dataQueryOnly = !request.actionsEnabled() && !cliAdapter
                 && ChatFeatureSupport.attachesDataQuery(toolFilter);
@@ -454,7 +454,7 @@ public class OrchestratorEngine {
                         // CR-082: CLI adapter 는 fallback chain 우회 — 다른 provider 로 떨어지면
                         // 소비앱이 401/403 같은 정체불명 에러를 받게 되어 진단 불가.
                         // 실패 사유는 ClaudeCliAdapter 가 명확히 전달한다 (AGENT_OFFLINE / RUNNER_UNREACHABLE 등).
-                        if (com.platform.llm.adapter.ClaudeCliAdapter.PROVIDER.equals(adapter.getProvider())) {
+                        if (com.platform.llm.adapter.ClaudeCliAdapter.runsToolsInRunner(adapter.getProvider())) {
                             llmResponse = adapter.chat(llmRequest).get();
                         } else {
                             // PRD-122: Fallback Chain — 모델 레벨 폴백 (비-CLI provider 만)
@@ -769,7 +769,7 @@ public class OrchestratorEngine {
         LLMResponse finalResponse;
         boolean streamSuccess = false;
         // CR-183, CR-182: 계산 도구와 파일 만들기 붙이기. 판단은 비스트리밍 경로와 같다(BIZ-222, BIZ-210).
-        boolean streamCliAdapter = com.platform.llm.adapter.ClaudeCliAdapter.PROVIDER.equals(adapter.getProvider());
+        boolean streamCliAdapter = com.platform.llm.adapter.ClaudeCliAdapter.runsToolsInRunner(adapter.getProvider());
         com.platform.tool.ToolFilterContext streamToolFilter =
                 chatFeatures.attachDataTools(request, sessionId);
         boolean streamDataQueryOnly = !request.actionsEnabled() && !streamCliAdapter
@@ -1208,13 +1208,13 @@ public class OrchestratorEngine {
 
     /**
      * CR-187: 파일 위치 안내를 붙일 대화. 대화 파일 카드는 세션 작업 폴더의 out/ 을 훑어 만들므로(ArtifactService)
-     * 그 폴더가 있는 실행기 연결의 대화에만 붙인다. 워크플로우 단계와 서브에이전트는 자기 프롬프트가 산출 위치를 정하고
+     * 모델이 그 폴더에 쓰는 실행기 연결(Claude CLI, CR-210)의 대화에만 붙인다. 워크플로우 단계와 서브에이전트는 자기 프롬프트가 산출 위치를 정하고
      * 대화 파일 카드를 쓰지 않아 붙이지 않는다. 파일 만들기 도구(CR-182)는 스스로 out/ 에 쓰므로 그 설정과는 무관하다.
      */
     private boolean artifactGuideApplies(ChatRequest request, String workspacePath) {
         if (workspacePath == null || workspacePath.isBlank()) return false;
         if (request.workflowRunId() != null || request.subagentRunId() != null) return false;
-        return connectionAdapterFactory.isCliConnection(request.connectionId());
+        return connectionAdapterFactory.writesWorkspaceFiles(request.connectionId());
     }
 
     /**

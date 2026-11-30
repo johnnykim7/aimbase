@@ -82,6 +82,15 @@ public class RunnerProperties {
      */
     private String sealedNativeTools;
 
+    /** CR-210: Codex CLI 바이너리 경로 (없으면 PATH 의 'codex'). */
+    private String codexBinary = "codex";
+    /** CR-210: 실행기 전체 Codex 프로세스 상한. 0 이면 두지 않는다. 넘는 턴은 process-queue-timeout-seconds 동안 기다린다. */
+    private int codexMaxProcesses = 0;
+    /**
+     * CR-210: Codex 에서 끌 기능 목록(CSV). 비면 {@code CodexCliCommand.DEFAULT_DISABLED_FEATURES}.
+     * 모르는 이름이면 Codex 가 시작하지 않으므로 실행기 이미지의 Codex 판(CODEX_VERSION)과 함께 바꾼다.
+     */
+    private String codexDisabledFeatures;
     /** CR-121: 좀비 reaper sweep 주기(초). 0 이하면 reaper 비활성. 기본 300s(5분). */
     private int reaperIntervalSeconds = 300;
     /** CR-121: idle 임계(초) — 마지막 turn 활동 후 이 시간 넘게 놀고 있는 워커를 회수. 기본 900s(15분). */
@@ -157,6 +166,23 @@ public class RunnerProperties {
     public java.util.List<String> resolveSealedNativeTools() {
         if (sealedNativeTools == null || sealedNativeTools.isBlank()) return null;
         java.util.List<String> parsed = java.util.Arrays.stream(sealedNativeTools.split(","))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .toList();
+        return parsed.isEmpty() ? null : parsed;
+    }
+
+    public String getCodexBinary() { return codexBinary; }
+    public void setCodexBinary(String codexBinary) { this.codexBinary = codexBinary; }
+    public int getCodexMaxProcesses() { return codexMaxProcesses; }
+    public void setCodexMaxProcesses(int codexMaxProcesses) { this.codexMaxProcesses = codexMaxProcesses; }
+    public String getCodexDisabledFeatures() { return codexDisabledFeatures; }
+    public void setCodexDisabledFeatures(String codexDisabledFeatures) { this.codexDisabledFeatures = codexDisabledFeatures; }
+
+    /** CR-210: 끌 기능 CSV 를 목록으로. 비었으면 null 이라 기본 목록을 쓴다. */
+    public java.util.List<String> resolveCodexDisabledFeatures() {
+        if (codexDisabledFeatures == null || codexDisabledFeatures.isBlank()) return null;
+        java.util.List<String> parsed = java.util.Arrays.stream(codexDisabledFeatures.split(","))
                 .map(String::trim)
                 .filter(s -> !s.isEmpty())
                 .toList();

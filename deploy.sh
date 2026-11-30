@@ -132,6 +132,11 @@ deploy_tts() {
   echo "[tts] 완료: $REMOTE/tts-sidecar/"
 }
 
+# CR-210: Codex 계정 폴더가 서버에 없으면 docker 가 root 소유로 만들어 실행기 사용자가 로그인 파일을 쓰지 못한다.
+# 실행기를 다시 만들기 전에 컨테이너 안에서 실행기 사용자 소유로 맞춘다. 이미 맞으면 바뀌는 것이 없다.
+CODEX_ACCOUNTS_OWNER="docker compose run --rm --no-deps --user 0 --entrypoint sh"
+CODEX_ACCOUNTS_CHOWN="chown appuser:appuser /home/appuser/.codex-accounts"
+
 deploy_agent() {
   echo "━━━ Agent(Runner) 빌드 ━━━"
   cd backend
@@ -144,7 +149,9 @@ deploy_agent() {
   scp_send "$AGENT_JAR" "$SERVER:$REMOTE/backend/aimbase-agent/build/libs/$(basename "$AGENT_JAR")"
   scp_send backend/aimbase-agent/Dockerfile "$SERVER:$REMOTE/backend/aimbase-agent/Dockerfile"
   scp_send docker-compose.prod.yml "$SERVER:$REMOTE/docker-compose.yml"
-  ssh_run "cd $REMOTE && docker compose build aimbase-agent && docker compose up -d --force-recreate aimbase-agent"
+  ssh_run "cd $REMOTE && docker compose build aimbase-agent"
+  ssh_run "cd $REMOTE && $CODEX_ACCOUNTS_OWNER aimbase-agent -c '$CODEX_ACCOUNTS_CHOWN'"
+  ssh_run "cd $REMOTE && docker compose up -d --force-recreate aimbase-agent"
   echo "✅ Agent 완료 → $REMOTE/backend/aimbase-agent/build/libs/"
 }
 
@@ -169,7 +176,9 @@ deploy_agents() {
   # 따라서 build 를 서비스별로 전부 돌려야 한다. 1개만 빌드하면 나머지는 옛 이미지로
   # 재기동되어 새 jar 가 반영되지 않는다(CR-124 transport 불일치가 이 경로로 발생).
   echo "━━━ 러너 전체 재빌드/재기동: $AGENT_SERVICES ━━━"
-  ssh_run "cd $REMOTE && docker compose build $AGENT_SERVICES && docker compose up -d --force-recreate $AGENT_SERVICES"
+  ssh_run "cd $REMOTE && docker compose build $AGENT_SERVICES"
+  ssh_run "cd $REMOTE && $CODEX_ACCOUNTS_OWNER aimbase-agent -c '$CODEX_ACCOUNTS_CHOWN'"
+  ssh_run "cd $REMOTE && docker compose up -d --force-recreate $AGENT_SERVICES"
   echo "✅ Agent 전체 완료 → $AGENT_SERVICES"
 }
 
@@ -325,7 +334,9 @@ deploy_wjbid_agent() {
   wjbid_sync_compose
   wjbid_keep_image aimbase-aimbase-agent aimbase-agent
   echo "[wjbid-agent] 이미지 빌드와 러너 재시작"
-  wjbid_run "cd $WJBID_REMOTE && docker compose build aimbase-agent && docker compose up -d --force-recreate aimbase-agent"
+  wjbid_run "cd $WJBID_REMOTE && docker compose build aimbase-agent"
+  wjbid_run "cd $WJBID_REMOTE && $CODEX_ACCOUNTS_OWNER aimbase-agent -c '$CODEX_ACCOUNTS_CHOWN'"
+  wjbid_run "cd $WJBID_REMOTE && docker compose up -d --force-recreate aimbase-agent"
   wjbid_wait_healthy aimbase-agent
   wjbid_prune_images aimbase-aimbase-agent
 }

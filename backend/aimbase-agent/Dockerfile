@@ -41,10 +41,18 @@ RUN apt-get update && apt-get install -y python3 python3-pip fonts-nanum && \
 ARG CLAUDE_CODE_VERSION=2.1.325
 RUN npm install -g @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}
 
+# CR-210: Codex CLI 일꾼(GPT 검토관). 끄는 기능 이름이 판마다 달라 판을 고정한다.
+#   판을 올릴 때는 aimbase.runner.codex-disabled-features 의 이름이 새 판에 있는지 로컬에서 먼저 본다(모르는 이름이면 Codex 가 시작하지 않는다).
+ARG CODEX_VERSION=0.169.0
+RUN npm install -g @openai/codex@${CODEX_VERSION}
+
 RUN groupadd -r appuser && useradd -r -g appuser -m appuser
 
 # Claude 계정 디렉토리 (CLAUDE_CONFIG_DIR / config_dir — api 와 동일 볼륨 공유)
 RUN mkdir -p /home/appuser/.claude-accounts && chown appuser:appuser /home/appuser/.claude-accounts
+
+# CR-210: Codex 계정 디렉토리 (커넥션 config_dir 이 가리키는 CODEX_HOME, 볼륨으로 붙인다)
+RUN mkdir -p /home/appuser/.codex-accounts && chown appuser:appuser /home/appuser/.codex-accounts
 
 # AIMBASE/HYBRID tool-mode 시 CLI 가 자식 프로세스로 띄우는 MCP jar = 자기 자신
 COPY aimbase-agent/build/libs/*.jar app.jar

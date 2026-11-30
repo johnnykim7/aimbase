@@ -333,8 +333,8 @@ class DocumentEditServiceTest {
     @Test
     void binaryEditSupported_groupNeedsAllRunnerMembers() {
         when(connectionGroupSelector.memberConnectionIds("g1")).thenReturn(List.of("a", "b"));
-        when(connectionAdapterFactory.isCliConnection("a")).thenReturn(true);
-        when(connectionAdapterFactory.isCliConnection("b")).thenReturn(false);
+        when(connectionAdapterFactory.writesWorkspaceFiles("a")).thenReturn(true);
+        when(connectionAdapterFactory.writesWorkspaceFiles("b")).thenReturn(false);
         when(connectionGroupSelector.memberConnectionIds("g2")).thenReturn(List.of());
 
         assertThat(service.binaryEditSupported(null, "g1")).isFalse();

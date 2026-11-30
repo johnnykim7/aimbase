@@ -359,7 +359,7 @@ public class ToolCallHandler {
         // 외부 도구 루프(아래 for) 를 돌 필요가 없고, 대신 chatStream 으로 호출해
         // 내부 도구 관찰(observedTool chunk)을 turn 도중에 받아 즉시 DB 적재한다 —
         // AGENT_CALL 진행 중에도 도구 흐름이 실시간으로 차오르게 (turn 끝 batch 와 차이).
-        if (com.platform.llm.adapter.ClaudeCliAdapter.PROVIDER.equals(adapter.getProvider())) {
+        if (com.platform.llm.adapter.ClaudeCliAdapter.runsToolsInRunner(adapter.getProvider())) {
             return executeCliStreaming(adapter, resolvedModel, messages, config,
                     sessionId, toolRegistry, toolFilter, toolContext, responseSchema,
                     toolModeOverride, systemPromptOverride, turnTimeout);

@@ -44,6 +44,15 @@ public class ClaudeCliAdapter implements LLMAdapter {
     private static final Logger log = LoggerFactory.getLogger(ClaudeCliAdapter.class);
     public static final String PROVIDER = "anthropic-cli";
 
+    /**
+     * CR-210: 도구 루프를 실행기 안에서 끝내는 CLI 어댑터인가. 엔진은 이런 어댑터에 바깥 도구 루프를 돌리지 않고,
+     * 연결 실패 때 다른 공급자로 넘기지 않는다(CR-082). 어댑터는 요청 한도 감싸개(RateLimitedLLMProxy)에 싸여 올 수 있어
+     * 클래스가 아니라 provider 로 본다.
+     */
+    public static boolean runsToolsInRunner(String provider) {
+        return PROVIDER.equals(provider) || CodexCliAdapter.PROVIDER.equals(provider);
+    }
+
     private final ClaudeCliRunnerClient runnerClient;
     private final AgentRegistryService agentRegistry;
     private final String defaultModel;
@@ -160,7 +169,7 @@ public class ClaudeCliAdapter implements LLMAdapter {
             try {
                 LLMResponse resp = runnerClient.chat(
                         endpoint, effective, effectiveToolMode(request), configDir, effectiveSystemPrompt(request), runnerApiKey,
-                        subagentEnabled, exposedTools); // CR-117 + CR-129
+                        subagentEnabled, exposedTools, engine()); // CR-117 + CR-129 + CR-210
                 return CompletableFuture.completedFuture(resp);
             } catch (RuntimeException re) {
                 CliAccountLimitedException limited = CliAccountLimitedException.from(re);
@@ -191,7 +200,7 @@ public class ClaudeCliAdapter implements LLMAdapter {
         try {
             runnerClient.chatStream(
                     endpoint, effective, effectiveToolMode(request), configDir, effectiveSystemPrompt(request), runnerApiKey,
-                    chunkConsumer, subagentEnabled, exposedTools); // CR-117 + CR-129
+                    chunkConsumer, subagentEnabled, exposedTools, engine()); // CR-117 + CR-129 + CR-210
         } catch (RuntimeException re) {
             CliAccountLimitedException limited = CliAccountLimitedException.from(re);
             if (limited != null) throw limited; // CR-161
@@ -373,6 +382,11 @@ public class ClaudeCliAdapter implements LLMAdapter {
         // 이 케이스는 stream:false sync 핸들러에서 자연스럽게 400 매핑되는 게 의도. SSE 진입 전이라 ASYNC dispatch 위험 없음.
         throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                 "cli_routing_missing: X-Aimbase-Agent-Id 헤더 / 위젯 토큰 user_ref / 커넥터 config.agent_name 중 하나가 필요합니다");
+    }
+
+    /** CR-210: 실행기에 실을 일꾼 종류. null 이면 싣지 않아 실행기가 Claude 일꾼으로 답한다. */
+    protected String engine() {
+        return null;
     }
 
     private LLMRequest ensureModel(LLMRequest request) {

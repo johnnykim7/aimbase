@@ -121,6 +121,8 @@ services:
       - api
     volumes:
       - ./claude-accounts:/home/appuser/.claude-accounts
+      # CR-210: Codex CLI 계정 폴더(CODEX_HOME). 로그인은 사람이 컨테이너 안에서 codex login 으로 한다
+      - ./codex-accounts:/home/appuser/.codex-accounts
       # CR-107 후속: api 와 동일 workspace 마운트. HYBRID 모드의 CLI 내장 Read/Bash 가
       # 작업장 파일(/data/workspace/...)을 직접 읽고, Worker 가 cwd 를 작업장으로 설정한다.
       - ./workspace:/data/workspace

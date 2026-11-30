@@ -100,6 +100,10 @@ public class RunnerChatRequest {
     public Long getTurnTimeoutMs() { return turnTimeoutMs; }
     public void setTurnTimeoutMs(Long turnTimeoutMs) { this.turnTimeoutMs = turnTimeoutMs; }
 
+    /** CR-210: 일꾼 종류. 없거나 claude 면 Claude 일꾼, codex 면 Codex 일꾼. 그 밖의 값은 400. */
+    @JsonProperty("engine")
+    private String engine;
+
     public String getRunId() { return runId; }
     public void setRunId(String runId) { this.runId = runId; }
     public String getModel() { return model; }
@@ -130,4 +134,6 @@ public class RunnerChatRequest {
     public void setChannelTools(List<String> channelTools) { this.channelTools = channelTools; }
     public Boolean getThinking() { return thinking; }
     public void setThinking(Boolean thinking) { this.thinking = thinking; }
+    public String getEngine() { return engine; }
+    public void setEngine(String engine) { this.engine = engine; }
 }

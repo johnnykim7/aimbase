@@ -142,8 +142,16 @@ public class ClaudeCliRunnerClient {
     public LLMResponse chat(AgentEndpoint endpoint, LLMRequest request, String toolMode,
                              String configDir, String systemPromptOverride, String runnerApiKey,
                              boolean subagentEnabled, List<String> exposedTools) {
+        return chat(endpoint, request, toolMode, configDir, systemPromptOverride, runnerApiKey,
+                subagentEnabled, exposedTools, null);
+    }
+
+    /** CR-210: 실행기 일꾼 종류(engine) 전달 오버로드. null 이면 싣지 않아 실행기가 Claude 일꾼으로 답한다. */
+    public LLMResponse chat(AgentEndpoint endpoint, LLMRequest request, String toolMode,
+                             String configDir, String systemPromptOverride, String runnerApiKey,
+                             boolean subagentEnabled, List<String> exposedTools, String engine) {
         Map<String, Object> body = buildBody(request, toolMode, configDir, systemPromptOverride,
-                subagentEnabled, exposedTools);
+                subagentEnabled, exposedTools, engine);
         HttpRequest httpReq = newJsonRequest(endpoint, "/v1/chat", body, runnerApiKey, requestTimeoutFor(request));
 
         try {
@@ -153,6 +161,7 @@ public class ClaudeCliRunnerClient {
                         "Runner /v1/chat 실패: " + resp.body());
             }
             Map<String, Object> json = MAPPER.readValue(resp.body(), MAP_TYPE);
+            requireEngine(engine, json.get("engine"));
             return toLLMResponse(json, request);
         } catch (IOException | InterruptedException e) {
             if (e instanceof InterruptedException) Thread.currentThread().interrupt();
@@ -180,8 +189,17 @@ public class ClaudeCliRunnerClient {
                             String configDir, String systemPromptOverride, String runnerApiKey,
                             Consumer<LLMStreamChunk> chunkConsumer, boolean subagentEnabled,
                             List<String> exposedTools) {
+        chatStream(endpoint, request, toolMode, configDir, systemPromptOverride, runnerApiKey,
+                chunkConsumer, subagentEnabled, exposedTools, null);
+    }
+
+    /** CR-210: 실행기 일꾼 종류(engine) 전달 오버로드. */
+    public void chatStream(AgentEndpoint endpoint, LLMRequest request, String toolMode,
+                            String configDir, String systemPromptOverride, String runnerApiKey,
+                            Consumer<LLMStreamChunk> chunkConsumer, boolean subagentEnabled,
+                            List<String> exposedTools, String engine) {
         Map<String, Object> body = buildBody(request, toolMode, configDir, systemPromptOverride,
-                subagentEnabled, exposedTools);
+                subagentEnabled, exposedTools, engine);
         HttpRequest httpReq = newJsonRequest(endpoint, "/v1/chat/stream", body, runnerApiKey, requestTimeoutFor(request));
 
         try {
@@ -207,7 +225,10 @@ public class ClaudeCliRunnerClient {
                         log.trace("Runner stream 라인 파싱 실패 (스킵): {}", line);
                         continue;
                     }
-                    if ("result".equals(evt.get("type"))) sawResult = true;
+                    if ("result".equals(evt.get("type"))) {
+                        requireEngine(engine, evt.get("engine"));
+                        sawResult = true;
+                    }
                     handleStreamEvent(evt, runId, model, chunkConsumer);
                 }
             }
@@ -401,8 +422,17 @@ public class ClaudeCliRunnerClient {
                                                    String configDir, String systemPromptOverride,
                                                    boolean subagentEnabled,
                                                    List<String> exposedTools) {
+        return buildBody(request, toolMode, configDir, systemPromptOverride, subagentEnabled, exposedTools, null);
+    }
+
+    static Map<String, Object> buildBody(LLMRequest request, String toolMode,
+                                                   String configDir, String systemPromptOverride,
+                                                   boolean subagentEnabled,
+                                                   List<String> exposedTools, String engine) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("run_id", request.sessionId() != null ? request.sessionId() : UUID.randomUUID().toString());
+        // CR-210: Claude 연결은 싣지 않는다. 옛 실행기에 보내는 요청이 지금과 같아야 한다.
+        if (engine != null && !engine.isBlank()) body.put("engine", engine);
         body.put("model", request.model());
         if (toolMode != null && !toolMode.isBlank()) body.put("tool_mode", toolMode);
         // CR-117: subagent OFF 일 때만 차단 신호 전송 — 기본(true)이면 미전송 = 현행 동작(Agent 허용).
@@ -593,6 +623,17 @@ public class ClaudeCliRunnerClient {
                     "type", "base64", "media_type", doc.mediaType(), "data", doc.data()));
         }
         return null;
+    }
+
+    /**
+     * CR-210: 옛 실행기는 모르는 engine 칸을 무시하고 Claude 로 답한다. 그 답이 GPT 검토관 자리에 들어가지 않게
+     * 요청한 일꾼 종류가 응답에 그대로 돌아오지 않으면 실패로 돌린다. engine 을 싣지 않은 요청은 보지 않는다.
+     */
+    static void requireEngine(String expected, Object actual) {
+        if (expected == null || expected.isBlank()) return;
+        if (actual instanceof String a && expected.equalsIgnoreCase(a)) return;
+        throw new RuntimeException("runner engine mismatch: expected " + expected + ", got "
+                + (actual == null ? "none (runner too old for engine selection)" : actual));
     }
 
     @SuppressWarnings("unchecked")

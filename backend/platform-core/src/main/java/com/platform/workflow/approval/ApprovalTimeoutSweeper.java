@@ -127,9 +127,10 @@ public class ApprovalTimeoutSweeper {
 
     private void failRun(WorkflowRunEntity run, PendingApprovalEntity approval, OffsetDateTime now) {
         run.setStatus("failed");
-        run.setError(Map.of(
+        String detail = approval.getTimeoutAt() != null ? approval.getTimeoutAt().toString() : "";
+        run.setError(com.platform.workflow.WorkflowRunError.ofReason(Map.of(
                 "reason", REASON_TIMEOUT,
-                "detail", approval.getTimeoutAt() != null ? approval.getTimeoutAt().toString() : ""));
+                "detail", detail), detail.isEmpty() ? "Approval timed out" : "Approval timed out at " + detail));
         run.setCompletedAt(now);
         WorkflowRunEntity saved = runs.save(run);
         long durationMs = saved.getStartedAt() != null

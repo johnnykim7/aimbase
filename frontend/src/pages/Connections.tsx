@@ -68,7 +68,7 @@ const CONNECTION_TYPES = [
 const ADAPTERS: Record<string, string[]> = {
   database: ["PostgreSQL", "MySQL", "MongoDB", "Redis"],
   messaging: ["Slack", "카카오톡", "Discord", "Webhook"],
-  llm: ["Claude (Anthropic)", "Claude CLI", "OpenAI", "Ollama", "OpenAI Compatible", "AWS Bedrock", "Vertex AI"],
+  llm: ["Claude (Anthropic)", "Claude CLI", "Codex CLI", "OpenAI", "Ollama", "OpenAI Compatible", "AWS Bedrock", "Vertex AI"],
   realtime: ["WebSocket", "SSE"],
 };
 
@@ -90,6 +90,8 @@ export default function Connections() {
   const [widgetModels, setWidgetModels] = useState<WidgetModel[]>([]);
   const [widgetModelsErrors, setWidgetModelsErrors] = useState<WidgetModelsErrors | undefined>();
   const [imageGen, setImageGen] = useState<ImageGenerationValues>(() => parseImageGeneration({}));
+  // CR-210: Codex CLI 연결은 모델이 있어야 한다. 플랫폼 기본 모델은 Claude 모델이라 Codex 에 쓸 수 없다.
+  const [modelError, setModelError] = useState<string | undefined>();
 
   // CR-196: 1년 토큰 목록과 수신자
   const qc = useQueryClient();
@@ -107,6 +109,7 @@ export default function Connections() {
   const closeModal = () => {
     setShowModal(false);
     setEditingConn(null);
+    setModelError(undefined);
     qc.invalidateQueries({ queryKey: ["connections"] });
     qc.invalidateQueries({ queryKey: ["cliAccountTokens"] });
   };
@@ -235,6 +238,11 @@ export default function Connections() {
   };
 
   const handleSave = () => {
+    if (selectedType === "llm" && selectedAdapter === "Codex CLI" && !(form["모델"] ?? "").trim()) {
+      setModelError("Codex CLI 연결은 모델을 입력해야 합니다.");
+      return;
+    }
+    setModelError(undefined);
     if (selectedType === "llm") {
       const errors = validateWidgetModels(widgetModels, form["모델"] ?? "");
       if (hasWidgetModelsErrors(errors)) {
@@ -458,7 +466,8 @@ export default function Connections() {
             )}
 
             {/* Claude CLI(anthropic-cli)는 OAuth(CLAUDE_CONFIG_DIR) 기반 — API Key 불필요 */}
-            {selectedAdapter !== "Claude CLI" && (
+            {/* CR-210: Codex CLI 도 계정 폴더(CODEX_HOME)의 구독 로그인으로 돈다 */}
+            {selectedAdapter !== "Claude CLI" && selectedAdapter !== "Codex CLI" && (
               <FormField label="API Key">
                 <input type="password" style={inputStyle} value={form["API Key"] ?? ""} onChange={(e) => setForm((p) => ({ ...p, "API Key": e.target.value }))} />
               </FormField>
@@ -530,6 +539,29 @@ export default function Connections() {
               </>
             )}
 
+            {/* CR-210: Codex CLI 전용 필드. 도구 방식은 AIMBASE 만이고 1년 토큰, Subagent 칸은 없다 */}
+            {selectedAdapter === "Codex CLI" && (
+              <>
+                <FormField label="Config Dir (선택)" hint="실행기 안 Codex 계정 폴더입니다. 비우면 실행기 사용자의 기본 Codex 폴더를 씁니다.">
+                  <input style={inputStyle} placeholder="/home/appuser/.codex-accounts/<계정>" value={form["Config Dir"] ?? ""} onChange={(e) => setForm((p) => ({ ...p, "Config Dir": e.target.value }))} />
+                </FormField>
+                <FormField label="Runner API Key (선택)">
+                  <input type="password" style={inputStyle} placeholder="Runner 인증용 (미지정 시 무인증)" value={form["Runner API Key"] ?? ""} onChange={(e) => setForm((p) => ({ ...p, "Runner API Key": e.target.value }))} />
+                </FormField>
+                <FormField label="System Prompt Override (선택)">
+                  <textarea style={{ ...inputStyle, minHeight: 80 }} placeholder="질문 앞에 붙일 추가 지침" value={form["System Prompt Override"] ?? ""} onChange={(e) => setForm((p) => ({ ...p, "System Prompt Override": e.target.value }))} />
+                </FormField>
+                <FormField label="Exposed Tools (선택)" hint="쉼표로 구분합니다. 비우면 서버 MCP 노출 도구 전체가 Codex 에 실립니다.">
+                  <textarea
+                    style={{ ...inputStyle, minHeight: 60 }}
+                    placeholder="예: get_review_context,get_review_section,save_review_findings"
+                    value={form["Exposed Tools"] ?? ""}
+                    onChange={(e) => setForm((p) => ({ ...p, "Exposed Tools": e.target.value }))}
+                  />
+                </FormField>
+              </>
+            )}
+
             {/* CR-032: Bedrock 전용 필드 */}
             {selectedAdapter === "AWS Bedrock" && (
               <>
@@ -560,12 +592,13 @@ export default function Connections() {
               </>
             )}
 
-            <FormField label="모델 (선택사항)">
+            <FormField label={selectedAdapter === "Codex CLI" ? "모델" : "모델 (선택사항)"}>
               <input
                 style={inputStyle}
                 placeholder={
                   selectedAdapter === "Claude (Anthropic)" ? "claude-sonnet-4-6" :
                   selectedAdapter === "Claude CLI" ? "claude-sonnet-4-6 (미지정 시 CLI 기본)" :
+                  selectedAdapter === "Codex CLI" ? "Codex 계정에서 쓸 수 있는 모델 (예: gpt-6.1-sol)" :
                   selectedAdapter === "OpenAI" ? "gpt-4o" :
                   selectedAdapter === "Ollama" ? "llama3.2" :
                   selectedAdapter === "OpenAI Compatible" ? "deepseek-chat" :
@@ -573,8 +606,12 @@ export default function Connections() {
                   selectedAdapter === "Vertex AI" ? "gemini-2.0-flash" : ""
                 }
                 value={form["모델"] ?? ""}
-                onChange={(e) => setForm((p) => ({ ...p, 모델: e.target.value }))}
+                onChange={(e) => {
+                  setModelError(undefined);
+                  setForm((p) => ({ ...p, 모델: e.target.value }));
+                }}
               />
+              {modelError && <div className="mt-1 text-[11px] text-destructive">{modelError}</div>}
             </FormField>
             <WidgetModelsField
               rows={widgetModels}

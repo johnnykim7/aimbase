@@ -358,7 +358,7 @@ curl -X POST /api/v1/workflows \
 
 > **`LLM_CALL`이 Claude CLI 커넥터(`adapter=anthropic-cli`)를 가리킬 때의 라우팅 (CR-103)** — 어느 PC/서버의 agent(Runner)로 보낼지는 다음 순서로 결정된다: ① 요청 헤더 `X-Aimbase-Agent-Id`, ② **커넥터 `config.agent_name`**, ③ 위젯 토큰의 `user_ref` 클레임(CR-075, 커넥터에 `agent_name` 이 없을 때만), ④ 모두 없으면 400(`cli_routing_missing`). 서버 실행기를 지정한 커넥터는 위젯 토큰에 `user_ref` 가 있어도 그 실행기로 간다(CR-178). 워크플로우는 헤더/토큰 없이 실행되므로 보통 ②번 — 커넥터 `config.agent_name`에 라우팅 대상 agent 이름을 박아두면 소비앱이 agent-id를 몰라도 자동 라우팅된다. 대상 agent가 미등록/오프라인이면 `cli_agent_offline`로 스텝 실패한다.
 
-> **Codex CLI 커넥터 (`adapter=codex-cli`, CR-210)**: ChatGPT 구독 계정으로 로그인한 Codex CLI 를 같은 실행기에서 돌린다. `LLM_CALL`, `AGENT_CALL` 의 `connection_id` 에 그 연결을 넣으면 된다. 실행기 고르는 순서는 Claude CLI 커넥터와 같다(`config.agent_name`). 도구는 서버 MCP 도구(AIMBASE 방식)만 쓰고, 그림과 문서 첨부는 받지 않는다. `model` 을 비우면 Codex 계정의 기본 모델이다
+> **Codex CLI 커넥터 (`adapter=codex-cli`, CR-210)**: ChatGPT 구독 계정으로 로그인한 Codex CLI 를 같은 실행기에서 돌린다. `LLM_CALL`, `AGENT_CALL` 의 `connection_id` 에 그 연결을 넣으면 된다. 실행기 고르는 순서는 Claude CLI 커넥터와 같다(`config.agent_name`). 도구는 서버 MCP 도구(AIMBASE 방식)만 쓰고, 그림과 문서 첨부는 받지 않는다. 연결에 `model` 을 반드시 적는다. 비어 있으면 400 이다(플랫폼 기본 모델은 Claude 모델이라 Codex 에 쓸 수 없다)
 
 **ROUTER 스텝 (N-way 동적 라우팅, CR-084)** — `CONDITION`의 true/false 2갈래를 일반화. `routes` 배열을 정의 순서대로 평가해 `when` 표현식이 참인 첫 route의 `to`로 분기, 모두 실패 시 `default:true` route 사용:
 

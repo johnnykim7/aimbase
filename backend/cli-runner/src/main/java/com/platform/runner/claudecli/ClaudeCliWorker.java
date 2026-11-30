@@ -132,7 +132,7 @@ public class ClaudeCliWorker implements AutoCloseable {
      * X-Aimbase-Channel-Tools 로 서버에 돌려줘 서버가 그 도구만 부른다(BIZ-210). start() 전에만 바꾼다.
      */
     private volatile List<String> channelTools;
-    static final String DATA_SERVER_KEY = "aimbase-data";
+    public static final String DATA_SERVER_KEY = "aimbase-data";
     private static final String DATA_PATH = "/mcp-data";
     private static final String DATA_PREFIX = "mcp__" + DATA_SERVER_KEY + "__";
     /**
@@ -648,7 +648,7 @@ public class ClaudeCliWorker implements AutoCloseable {
      * 없는 이번 질문의 입력이라 남긴다. 표시 없는 지난 시스템 메시지는 지난 질문과 함께 이미 갔으므로 버린다.
      */
     // visible for testing
-    static List<UnifiedMessage> trimToCurrentTurn(List<UnifiedMessage> messages) {
+    public static List<UnifiedMessage> trimToCurrentTurn(List<UnifiedMessage> messages) {
         if (messages == null || messages.isEmpty()) return messages;
         int lastUserIdx = -1;
         for (int i = messages.size() - 1; i >= 0; i--) {
@@ -754,7 +754,7 @@ public class ClaudeCliWorker implements AutoCloseable {
      * 넣지 않고, 지난 질문의 첨부는 글만 남는다.
      */
     // visible for testing
-    static String previousConversation(List<UnifiedMessage> earlier) {
+    public static String previousConversation(List<UnifiedMessage> earlier) {
         StringBuilder sb = new StringBuilder();
         for (UnifiedMessage m : earlier) {
             String tag = switch (m.role()) {
@@ -1358,7 +1358,7 @@ public class ClaudeCliWorker implements AutoCloseable {
      * <p>셋 다 없거나 mcpConfig 에 aimbase-server 항목이 없으면 원본을 그대로 반환(기존 동작 보존).
      */
     @SuppressWarnings("unchecked")
-    static String injectServerHeaders(String mcpConfig, String workingDir, List<SkillRef> skills,
+    public static String injectServerHeaders(String mcpConfig, String workingDir, List<SkillRef> skills,
                                       String chatSessionId) {
         Map<String, String> added = new LinkedHashMap<>();
         if (workingDir != null && !workingDir.isBlank()) {
@@ -1419,7 +1419,7 @@ public class ClaudeCliWorker implements AutoCloseable {
      * 그대로 돌리면 모델이 없는 도구를 찾다가 지정과 무관한 답을 내므로 워커 기동을 실패시킨다.
      */
     @SuppressWarnings("unchecked")
-    private static Map<String, Object> serverEntry(String mcpConfig) {
+    public static Map<String, Object> serverEntry(String mcpConfig) {
         try {
             Map<String, Object> root = MAPPER.readValue(mcpConfig, MAP_TYPE);
             if (root.get("mcpServers") instanceof Map<?, ?> servers
@@ -1523,7 +1523,7 @@ public class ClaudeCliWorker implements AutoCloseable {
      * CR-182: 통로에는 도구가 늘 함께 등록돼 있으므로 이번에 연 도구를 머리글로 함께 싣는다.
      */
     @SuppressWarnings("unchecked")
-    static String withDataEntry(String baseConfig, String serverConfig, String chatSessionId, List<String> tools) {
+    public static String withDataEntry(String baseConfig, String serverConfig, String chatSessionId, List<String> tools) {
         Map<String, Object> server;
         try {
             server = serverEntry(serverConfig);

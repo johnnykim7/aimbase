@@ -73,10 +73,10 @@ GPT 검토관도 지금 Claude 검토관처럼 입찰대행 서버 도구(`get_r
 | 2 | 실행 방식 | 턴마다 `codex exec --json` 프로세스 하나를 띄우고, 같은 run 의 다음 턴은 `codex exec resume <thread_id>` 로 잇는다. Claude 일꾼처럼 프로세스를 상주시키지 않는다 | 컨타 승인 11/30. Codex 0.171 의 `exec` 는 한 턴을 돌고 끝나며 표준입력 대화 통로가 없다(11/30 맥 실측) |
 | 3 | 계정 | 연결 설정 `config_dir` 을 Codex 설정 폴더(`CODEX_HOME`)로 쓴다. 폴더 안의 로그인 파일(`auth.json`)이 계정을 가른다. 요청 3.2 의 실행기 계정 표(`agent_accounts`)는 쓰지 않는다 | Claude 계정도 그 표가 아니라 `config_dir` 로 가르고, 그 표를 읽는 서버 코드가 없다. 승인된 「지금 실행기 통로 그대로」 |
 | 4 | 도구 방식 | AIMBASE 만. 서버 MCP(`/mcp`), 스킬 도구(CR-147), 대화 계산 도구 통로(CR-183)를 Codex MCP 설정으로 싣는다. NATIVE, HYBRID 연결은 실행기가 거절한다 | 지금 쓰는 곳이 없다. Codex 기본 도구(셸, 패치)는 Claude 기본 도구와 뜻이 달라 같은 모드로 옮길 수 없다 |
-| 5 | 기본 도구 봉인 | 셸, 명령 실행, 웹 검색, 그림 보기, 그림 만들기, 앱, 플러그인, 브라우저, 컴퓨터 조작, 스킬 찾기, 잠자기, 도구 추천, 목표, 훅 기능을 끄고, 샌드박스를 읽기 전용(`-s read-only`)으로, 셸 환경 변수를 물려주지 않는다(`shell_environment_policy.inherit="none"`) | 11/30 맥 실측: 셸 명령, 파일 읽기, 외부 주소 읽기가 모두 실패했고 파일 쓰기(`apply_patch`)는 읽기 전용 샌드박스가 거절했다 |
+| 5 | 기본 도구 봉인 | 셸, 명령 실행, 웹 검색, 그림 보기, 그림 만들기, 앱, 플러그인, 브라우저, 컴퓨터 조작, 스킬 찾기, 잠자기, 도구 추천, 목표, 훅 기능을 끄고, 샌드박스를 읽기 전용(`sandbox_mode="read-only"`)으로, 셸 환경 변수를 물려주지 않는다(`shell_environment_policy.inherit="none"`) | 11/30 맥 실측: 셸 명령, 파일 읽기, 외부 주소 읽기가 모두 실패했고 파일 쓰기(`apply_patch`)는 읽기 전용 샌드박스가 거절했다 |
 | 6 | MCP 도구 승인 | MCP 서버 항목마다 `default_tools_approval_mode="approve"`. 서버 쪽 승인 규칙(BIZ-241)은 그대로 서버가 지킨다 | `exec` 는 사람에게 물을 수 없어 이 값이 없으면 모든 MCP 호출이 「approval policy is never」 로 거절된다(11/30 실측) |
-| 7 | 하위 에이전트 | Codex 0.171 은 하위 에이전트 도구를 설정으로 끌 수 없다. 하위 에이전트도 같은 샌드박스, 같은 MCP 설정, 같은 턴 시한 안에서 돈다. 연결의 「Subagent 허용」 칸은 Codex 연결에 두지 않는다 | 11/30 실측: `multi_agent`, `multi_agent_v2` 를 끄고 `agents.max_depth=0` 을 주어도 하위 에이전트가 만들어졌다 |
-| 8 | 턴 시한 | Claude 일꾼과 같은 실행기 설정값(`aimbase.runner.turn-timeout-seconds`)을 실행기 한 자리에서 받아 두 일꾼에 넘긴다. CR-192 가 요청마다 시한을 실으면 그 자리 하나만 바꾸면 두 일꾼이 같은 값을 받는다. 시한이 지나면 Codex 프로세스를 끊고 Claude 일꾼과 같은 `turn timeout after <초>s` 로 실패한다 | 요청 3.6. 이 문구는 워크플로우 이어하기(CR-106)의 신호다 |
+| 7 | 하위 에이전트 | Codex 는 하위 에이전트 도구를 설정으로 끌 수 없다. 하위 에이전트도 같은 샌드박스, 같은 MCP 설정, 같은 턴 시한 안에서 돈다. 연결의 「Subagent 허용」 칸은 Codex 연결에 두지 않는다 | 11/30 실측(0.171 알파): `multi_agent`, `multi_agent_v2` 를 끄고 `agents.max_depth=0` 을 주어도 하위 에이전트가 만들어졌다 |
+| 8 | 턴 시한 | Claude 일꾼과 같이 CR-192 의 요청 턴 시한(BIZ-310)을 받는다. 실행기가 요청을 받은 때 시한을 정해 두 일꾼에 같은 값으로 전달한다. 요청이 `turn_timeout_ms` 를 실었으면 받은 때부터 세고, 같은 일꾼의 앞 턴 기다리기와 프로세스 자리 기다리기가 그 안에 든다. 싣지 않았으면 실행기 설정값(`aimbase.runner.turn-timeout-seconds`)을 턴 시작부터 센다. 받은 때 이미 시한이 지났으면 Codex 를 시작하지 않는다. 시한이 지나면 Codex 프로세스를 끊고 Claude 일꾼과 같은 `turn timeout after <초>s` 로 실패한다 | 요청 3.6. 이 문구는 워크플로우 이어하기(CR-106)의 신호다. CR-192 를 먼저 합치고 그 위에 올렸다(컨타 11/30 23:3x) |
 | 9 | 실패 종류 | 워크플로우 run 실패 결과 `error` 객체에 `message` 와 `kind` 를 더한다. `kind` 는 `USAGE_LIMIT`(구독 사용 한도), `TIMEOUT`(단계 시한이나 실행기 턴 시한) 둘이고 그 밖의 실패는 `kind` 를 넣지 않는다. 기존 `error`, `step` 칸은 그대로 두고 `message` 는 `error` 와 같은 글이다 | 요청 4절. 기존 연동(콜백, 실행 상세 화면)이 `error` 칸을 읽는다 |
 | 10 | 사용 한도 판정 | Codex 실패 문구에 `usage limit` 이나 `out of credits` 가 있으면 실행기가 CR-161 한도 머리 `cli_account_limited:resets_at=:type=usage_limit:` 로 돌려준다. 재개 시각은 Codex 문구가 사람용 날짜라 비운다(BIZ-128 대로 서킷 브레이커 열림 시간을 쓴다) | 연결 묶음(BIZ-128)과 실패 종류가 같은 머리 하나로 돈다 |
 | 11 | 첨부 | Codex 일꾼은 그림, 문서 첨부가 있는 요청을 받지 않고 사유를 적어 실패로 돌려준다 | 지금 쓰는 곳이 없다. 말없이 첨부를 버리면 답이 첨부와 상관없이 나간다 |
@@ -90,9 +90,10 @@ GPT 검토관도 지금 Claude 검토관처럼 입찰대행 서버 도구(`get_r
 - 어댑터 이름 정규화: `codex-cli`, `codex` 를 `codex-cli` 로 본다. `openai`, `gpt` 판정보다 먼저 본다(`ConnectionAdapterFactory.normalizeAdapterType`)
 - API 키가 필요 없다. 연결 시험(ping)은 Claude CLI 연결처럼 그 테넌트가 CLI 허용 테넌트(`llm.anthropic-cli.enabled-tenants`)인지만 본다
 - CLI 연결 판정(`isCliConnection`, 대화 실행 기록 CR-130)은 `codex-cli` 도 CLI 연결로 본다. 연결을 지정하지 않은 대화의 기본 CLI 연결 찾기(CR-075)는 지금처럼 `anthropic-cli` 만 본다
-- 어댑터: `CodexCliAdapter`(Claude CLI 어댑터를 이어받음). provider 는 `codex-cli`, 실행기 요청에 `engine: "codex"`. 연결 설정 키는 Claude CLI 와 같다: `model`(비면 Codex 계정의 기본 모델), `config_dir`, `agent_name`, `runner_api_key`, `system_prompt_override`, `exposed_tools`. `tool_mode` 는 AIMBASE 로 고정하고 `subagent_enabled` 는 읽지 않는다
+- 어댑터: `CodexCliAdapter`(Claude CLI 어댑터를 이어받음). provider 는 `codex-cli`, 실행기 요청에 `engine: "codex"`. 연결 설정 키는 Claude CLI 와 같다: `model`(반드시 적는다. 플랫폼 기본 모델은 Claude 모델이라 Codex 에 쓸 수 없어, 비어 있으면 어댑터를 만들 때와 연결 기본 모델을 찾을 때 400 으로 막는다), `config_dir`, `agent_name`, `runner_api_key`, `system_prompt_override`, `exposed_tools`. `tool_mode` 가 비면 AIMBASE 로 보내고, NATIVE, HYBRID 로 적힌 연결은 그대로 보내 실행기가 사유를 적어 거절한다(7절 4). `subagent_enabled` 는 읽지 않는다
 - 엔진이 「실행기 안에서 도구를 돌리는 CLI 어댑터인가」 를 provider 글자(`anthropic-cli`)로 보던 네 곳(`OrchestratorEngine` 세 곳, `ToolCallHandler` 한 곳)은 어댑터 종류로 본다. Codex 연결도 Claude CLI 처럼 도구 루프를 실행기 안에서 끝내고, 연결 실패 때 다른 공급자로 넘기지 않는다(CR-082)
 - 실행기 계정 1년 토큰(CR-196)은 Claude CLI 연결만이다
+- 원본 없는 파일 고치기(BIZ-203)와 대화 파일 위치 안내(CR-187)는 작업 폴더에 쓰는 실행기 연결만이라 Claude CLI 연결만 본다(`writesWorkspaceFiles`). Codex 일꾼은 읽기 전용이라 작업 폴더에 쓰지 못한다(예외 11)
 
 ### 8.2 실행기 Codex 일꾼 (cli-runner, aimbase-agent)
 
@@ -100,12 +101,13 @@ GPT 검토관도 지금 Claude 검토관처럼 입찰대행 서버 도구(`get_r
 - 일꾼 묶음 `CodexCliWorkerPool`: run 번호마다 Codex 대화(thread) 하나를 기억한다. 한 run 안의 턴은 하나씩 돈다. 동시에 도는 Codex 프로세스는 `codex-max-processes`(0 이면 상한 없음)까지이고 넘으면 `process-queue-timeout-seconds` 동안 기다린다. 쉬는 대화는 Claude 일꾼과 같은 정리 주기와 기준(`reaper-*`)으로 잊는다
 - 첫 턴: `codex exec --json ... -` 의 표준입력에 [시스템 메시지, 지난 대화(`<previous_conversation>`), 이번 질문] 을 Claude 일꾼과 같은 규칙으로 한 덩어리로 쓴다. `system_prompt_override` 가 있으면 시스템 메시지 자리에 그것을 쓴다
 - 다음 턴: `codex exec resume --json ... <thread_id> -` 에 이번 질문과 이번 질문 몫 시스템 메시지(CR-178)만 쓴다. 기억한 대화가 없으면(실행기 재기동, 정리 뒤) 첫 턴처럼 지난 대화를 붙여 새 대화로 시작한다
-- 명령 칸: `--ignore-user-config`, `--skip-git-repo-check`, `-s read-only`, `-C <작업 폴더>`(있을 때), `-m <모델>`(있을 때), 기본 도구 끄기(`--disable <기능>` 목록), `-c web_search="disabled"`, `-c shell_environment_policy.inherit="none"`, MCP 서버마다 `url`, `env_http_headers`, `enabled_tools`(허용 목록이 있을 때), `required=true`, `default_tools_approval_mode="approve"`, `startup_timeout_sec`, `tool_timeout_sec`
+- 명령 칸: `--ignore-user-config`, `--skip-git-repo-check`, `-m <모델>`(있을 때), `-c sandbox_mode="read-only"`, 기본 도구 끄기(`--disable <기능>` 목록), `-c web_search="disabled"`, `-c shell_environment_policy.inherit="none"`, MCP 서버마다 `url`, `env_http_headers`, `enabled_tools`(허용 목록이 있을 때), `required=true`, `default_tools_approval_mode="approve"`, `startup_timeout_sec`, `tool_timeout_sec`
+- 작업 폴더(있을 때)는 명령 칸이 아니라 프로세스가 도는 폴더로 준다. `exec resume` 에는 `-s`, `-C` 칸이 없어 첫 턴과 다음 턴을 같은 형식(`-c sandbox_mode`, 프로세스 폴더)으로 맞춘다. 0.169.0 에서 두 턴 모두 읽기 전용이 걸리는 것을 실측했다
 - 머리글 값(서버 키, 작업 폴더, 스킬 지정, 세션 번호)은 명령 줄에 쓰지 않는다. 프로세스 환경 변수로 넘기고 명령에는 환경 변수 이름만 둔다(`env_http_headers`). 기록에 남는 명령에 키가 없다(요청 3.4, CR-154)
 - MCP 설정: Claude 일꾼이 만드는 같은 MCP 설정(실행기 설정의 서버 항목에 작업 폴더 CR-117, 스킬 CR-147, 세션 CR-185 머리글을 넣고, 대화면 계산 도구 통로 CR-183 을 더한 것)을 만든 뒤 Codex 설정 칸으로 옮긴다. 허용 목록(CR-104)은 서버 항목마다 `enabled_tools` 다. 스킬 지정이 있는데 서버 항목이 없으면 Claude 일꾼처럼 시작하지 않는다(BIZ-123)
 - 출력 읽기(줄마다 JSON):
   - `thread.started` 의 `thread_id` 를 이 run 의 대화로 기억한다
-  - `item.completed` 의 `agent_message` 는 받는 대로 스트림 글 조각으로 넘기고, 턴의 답은 마지막 `agent_message` 다(앞 글은 진행 안내)
+  - 턴의 답은 마지막 `agent_message` 다. 앞 글은 진행 안내라 답에 넣지 않는다. 스트림 요청이면 턴이 끝날 때 답을 한 조각으로 넘긴다(서버 api 는 받은 조각을 이어 답으로 삼는다)
   - `mcp_tool_call` 은 도구 관찰 기록(CR-102)으로 넘긴다: 도구 이름, 입력, 결과 글, 성공 여부(`status`), 시작과 끝 사이 시간
   - `turn.completed` 의 `usage` 로 토큰 수를 채운다(`input_tokens`, `cached_input_tokens`, `output_tokens`)
   - `turn.failed`, `error` 는 실패다
@@ -125,15 +127,16 @@ GPT 검토관도 지금 Claude 검토관처럼 입찰대행 서버 도구(`get_r
 
 ### 8.4 화면
 
-- 「연결」 화면의 LLM 어댑터 목록에 「Codex CLI」 를 더한다. 저장 값은 `codex-cli`
-- 칸: 모델(선택), Config Dir(선택, 자리 글 `/home/appuser/.codex-accounts/<계정>`), Runner API Key, System Prompt Override, Exposed Tools. API Key, Tool Mode, 1년 토큰, Subagent 허용 칸은 두지 않는다
+- 「연결」 화면의 LLM 어댑터 목록에 「Codex CLI」 를 더한다. 저장 값은 다른 어댑터처럼 표시명(「Codex CLI」)이고 서버가 `codex-cli` 로 본다
+- 칸: 모델(필수, 비우고 저장하면 칸 아래에 사유를 보이고 저장하지 않는다), Config Dir(선택, 자리 글 `/home/appuser/.codex-accounts/<계정>`), Runner API Key, System Prompt Override, Exposed Tools. API Key, Tool Mode, 1년 토큰, Subagent 허용 칸은 두지 않는다
 - 연결 목록과 수정 창은 저장 값 `codex-cli` 를 「Codex CLI」 로 보인다
 - 연결 목록 상태 칩에 「Codex CLI」 를 둔다. Codex 줄이 「CLI 아님」 에 들지 않게 하려는 것이고, 1년 토큰 칸은 비운다. 0건이면 칩이 숨으니 Codex 연결이 없는 테넌트는 지금 그대로다
 
 ### 8.5 실행기 이미지, 배포, 로그인
 
 - 실행기 이미지(`backend/aimbase-agent/Dockerfile`)에 `@openai/codex@<CODEX_VERSION>` 을 설치한다
-- 우진비드 compose(`docker-compose.wjbid.yml`) 실행기에 Codex 계정 볼륨(`/home/appuser/.codex-accounts`)을 단다. 59 실행기도 같다
+- 우진비드 compose(`docker-compose.wjbid.yml`) 실행기에 Codex 계정 볼륨(`/home/appuser/.codex-accounts`)을 단다. 59 실행기(`docker-compose.prod.yml` 의 `aimbase-agent`)도 같다
+- 서버에 계정 폴더가 없으면 docker 가 root 소유로 만들어 실행기 사용자가 로그인 파일을 쓰지 못한다. 배포 스크립트가 실행기를 다시 만들기 전에 컨테이너 안에서 실행기 사용자 소유로 맞춘다(`agent`, `agents`, `wjbid-agent`)
 - 로그인은 사람이 실행기 서버에서 한 번 한다: `docker exec -it <실행기 컨테이너> env CODEX_HOME=/home/appuser/.codex-accounts/<계정> codex login --device-auth` 를 치고 나온 주소와 코드를 브라우저에 넣는다(요청 3.8)
 - 연결: 입찰대행 테넌트에 Codex 연결을 만든다. `agent_name` 과 `exposed_tools` 는 지금 Claude 리뷰 연결(`cli-runner-bidding-tools-001`)과 같게, `config_dir` 은 로그인한 Codex 계정 폴더
 
@@ -152,17 +155,18 @@ GPT 검토관도 지금 Claude 검토관처럼 입찰대행 서버 도구(`get_r
 
 | 순번 | 무엇 | 이유 |
 |---|---|---|
-| 1 | 단계 시한을 실행기에 싣기(CR-192) | 사용자가 따로 정한다. 이 CR 은 시한을 받는 자리를 한 곳으로 둔다(7절 8) |
+| 1 | 단계 시한을 실행기 요청에 싣기 | CR-192 가 한다. 이 CR 은 그 위에 올려 Codex 일꾼도 같은 시한을 받게 했다(7절 8) |
 | 2 | Codex 대화 기록 파일(`CODEX_HOME/sessions`) 정리 | 이어하기에 필요해 남긴다. 59 와 우진비드 서버에서 한 달 쌓인 크기를 본 뒤 정한다 |
 | 3 | Codex NATIVE, HYBRID, 첨부, 생각 표시 | 지금 쓰는 곳이 없다(7절 4, 11) |
 | 4 | 하위 에이전트 끄기 | Codex 판이 끄는 설정을 줄 때 한다(7절 7) |
+| 5 | 실행기 설정의 stdio MCP 서버 항목 | Codex 일꾼은 주소(url)로 붙는 서버 항목만 옮기고 명령으로 띄우는 항목은 건너뛴다. 운영 실행기 설정에 stdio 항목이 없다(`docker-compose.prod.yml` 에서 뺌) |
 
 ## 예외·경계 상황
 
 | 순번 | 질문 | 이 CR 에서 그때 어떻게 되나 | 시험항목 |
 |---|---|---|---|
 | 1 | 취소, 보류, 다시 연 것, 만료된 것, 이미 끝난 것이 들어오면 | 실행 중 취소(CR-105, CR-116)하면 실행기가 그 run 의 Codex 프로세스를 끊고 대화를 지운다. run 은 cancelled 로 남고 성공으로 기록되지 않는다. 시한으로 실패한 뒤 재시도(CR-106)는 같은 run 번호면 기억한 Codex 대화를 이어 간다. 끝난 run 에 같은 번호로 다시 오면 새 대화로 시작한다 | IT-34-010, IT-34-006 |
-| 2 | 값이 비었거나 0 이거나 아직 없으면 | 모델이 비면 Codex 계정의 기본 모델로 돈다(Claude 기본 모델로 바꾸지 않는다). `config_dir` 이 비면 실행기 사용자의 기본 Codex 폴더다. 허용 목록이 비면 서버 MCP 노출 도구 전체다. 로그인 파일이 없으면 Codex 오류 원문으로 실패하고 `kind` 는 없다. 답 글이 비면 AGENT_CALL 빈 응답 재시도(CR-117)를 탄다 | IT-34-004, IT-34-001 |
+| 2 | 값이 비었거나 0 이거나 아직 없으면 | 연결에 모델이 비면 저장 화면이 막고, 저장돼 있어도 서버가 400 으로 막는다(Claude 기본 모델로 바꾸지 않는다). 실행기만 놓고 보면 모델이 빈 요청은 Codex 계정의 기본 모델로 돈다. `config_dir` 이 비면 실행기 사용자의 기본 Codex 폴더다. 허용 목록이 비면 서버 MCP 노출 도구 전체다. 로그인 파일이 없으면 Codex 오류 원문으로 실패하고 `kind` 는 없다. 답 글이 비면 AGENT_CALL 빈 응답 재시도(CR-117)를 탄다 | IT-34-004, IT-34-001 |
 | 3 | 두 사람이나 두 기기가 같은 것을 동시에 하면 | 리뷰 여러 건이 같은 Codex 계정으로 동시에 돌면 run 마다 프로세스가 따로 돈다. 동시 프로세스 상한을 넘으면 기다렸다 돈다. 같은 run 에 턴이 겹쳐 오면 하나씩 돈다. 구독 한도는 계정 하나를 나눠 쓴다(사용자가 알고 정함, 4절) | IT-34-011 |
 | 4 | 연결이 끊기거나 같은 요청이 두 번 오면 | 실행기에 닿지 못하면 지금 CLI 연결과 같은 `cli_runner_unreachable` 류로 실패한다. 실행기가 턴 도중 재기동하면 서버 api 가 연결 오류로 단계 실패를 받고 재시도는 새 Codex 대화로 지난 대화를 붙여 시작한다. MCP 서버에 닿지 못하면 `required=true` 로 Codex 가 시작하지 않고 실패한다(성공 둔갑 없음) | IT-34-012 |
 | 5 | 같은 데이터를 쓰는 다른 화면, 다른 CR 은 어떻게 되나 | Claude CLI 연결과 그 워크플로우는 그대로 돈다. 실패 결과 `error` 는 칸이 더해질 뿐이라 실행 상세 화면, 콜백(BIZ-143)을 읽는 소비앱은 그대로다. 연결 화면의 1년 토큰(CR-196)은 Claude CLI 연결에만 보이고, Codex 연결 줄은 「CLI 아님」 이 아니라 「Codex CLI」 칩에 든다. 대화 실행 기록(CR-130)은 Codex 연결 대화에도 남는다 | IT-34-008, IT-34-009 |
@@ -186,15 +190,16 @@ GPT 검토관도 지금 Claude 검토관처럼 입찰대행 서버 도구(`get_r
 | TC-CODEX-001 | 명령에 읽기 전용 샌드박스, 기본 도구 끄기, MCP 서버 칸, 승인 생략, 허용 목록이 들어가고 머리글 값은 환경 변수로만 간다 | `CodexCliCommandTest` |
 | TC-CODEX-002 | 기록용 명령에 서버 키가 없다 | `CodexCliCommandTest` |
 | TC-CODEX-003 | JSON 줄을 읽어 thread_id, 마지막 답 글, 도구 관찰, 토큰을 채운다 | `CodexEventReaderTest` |
-| TC-CODEX-004 | `turn.failed`, `turn.completed` 없는 끝, 종료 코드 0 아님은 실패다 | `CodexEventReaderTest` |
-| TC-CODEX-005 | 사용 한도 문구는 한도 머리로 바뀐다 | `CodexEventReaderTest` |
+| TC-CODEX-004 | `turn.failed`, `turn.completed` 없는 끝, 종료 코드 0 아님은 실패다 | `CodexEventReaderTest`, `CodexCliWorkerTest` |
+| TC-CODEX-005 | 사용 한도 문구는 한도 머리로 바뀐다 | `CodexEventReaderTest`, `CodexCliWorkerTest` |
 | TC-CODEX-006 | 첫 턴은 시스템 메시지와 지난 대화를 붙이고, 다음 턴은 resume 에 이번 질문만 쓴다 | `CodexCliWorkerTest` |
-| TC-CODEX-007 | 시한이 지나면 프로세스를 끊고 `turn timeout after` 로 실패한다 | `CodexCliWorkerTest` |
-| TC-CODEX-008 | NATIVE, HYBRID, 첨부는 사유를 적어 거절한다 | `CodexCliWorkerTest` |
-| TC-CODEX-009 | 실행기가 `engine` 으로 일꾼을 고르고 응답에 `engine` 을 싣는다. 모르는 값은 400 | `RunnerServiceTest`, `RunnerControllerTest` |
-| TC-CODEX-010 | 취소와 멈춤이 Codex 프로세스를 끊는다 | `CodexCliWorkerPoolTest` |
-| TC-CODEX-011 | 연결 종류 `codex-cli` 정규화, API 키 불필요, CLI 연결 판정 | `ConnectionAdapterFactoryTest` |
-| TC-CODEX-012 | Codex 어댑터가 `engine: "codex"` 를 싣고, 응답의 `engine` 이 다르면 실패한다 | `ClaudeCliRunnerClientTest` |
+| TC-CODEX-007 | 시한이 지나면 프로세스를 끊고 `turn timeout after` 로 실패한다. 요청 시한(CR-192)은 받은 때부터 세고 Codex 일꾼까지 전달된다 | `CodexCliWorkerTest`, `RunnerCodexEngineTest` |
+| TC-CODEX-008 | NATIVE, HYBRID, 첨부는 사유를 적어 거절한다 | `CodexCliWorkerTest`, `RunnerCodexEngineTest` |
+| TC-CODEX-009 | 실행기가 `engine` 으로 일꾼을 고르고 응답에 `engine` 을 싣는다. 모르는 값은 400 | `RunnerCodexEngineTest` |
+| TC-CODEX-010 | 취소와 멈춤이 Codex 프로세스를 끊는다 | `CodexCliWorkerTest`, `CodexCliWorkerPoolTest`, `RunnerCodexEngineTest` |
+| TC-CODEX-011 | 연결 종류 `codex-cli` 정규화, API 키 불필요, CLI 연결 판정 | `CodexCliConnectionTest` |
+| TC-CODEX-012 | Codex 어댑터가 `engine: "codex"` 를 싣고, 응답의 `engine` 이 다르면 실패한다 | `CodexCliRunnerEngineTest` |
+| TC-CODEX-013 | 모델 없는 Codex 연결은 400 이고 플랫폼 기본 모델로 바꾸지 않는다 | `CodexCliConnectionTest` |
 | TC-WFERR-001 | AGENT_CALL TIMEOUT 결과, 턴 시한 사유는 `kind` TIMEOUT 이고, 한도 머리는 USAGE_LIMIT, 그 밖은 `kind` 가 없다 | `WorkflowRunErrorTest` |
 | TC-WFERR-002 | run `error` 에 `step`, `error`, `message`, `kind` 가 실리고 `error` 와 `message` 가 같다 | `WorkflowRunErrorTest` |
 
@@ -225,3 +230,5 @@ GPT 검토관도 지금 Claude 검토관처럼 입찰대행 서버 도구(`get_r
 | 때 | 무엇 |
 |---|---|
 | 2026-11-30 | 설계. Codex CLI 0.171.0-alpha.13.2(맥, VS Code 확장 동봉)로 JSON 출력, 이어하기, MCP 호출, 기본 도구 봉인, 실패 형식을 실측 |
+| 2026-11-30 | 실행기 이미지에 넣을 판을 npm `@openai/codex@0.169.0`(11/13 배포)으로 고정하고 같은 판으로 명령 칸을 다시 실측. `exec resume` 에 `-s`, `-C` 가 없어 샌드박스는 `-c sandbox_mode`, 작업 폴더는 프로세스 폴더로 바꿈. 끄는 기능 이름은 판마다 달라 모르는 이름이면 Codex 가 시작하지 않는다 |
+| 2026-11-30 | 구현 중 보정: 엔진이 연결 기본 모델이 비면 플랫폼 기본 모델(Claude)을 실어 Codex 가 Claude 모델 이름으로 실패하는 것을 보고 Codex 연결은 모델을 필수로 바꿈. 작업 폴더에 쓰는 기능(BIZ-203, CR-187)은 Claude CLI 연결만 보게 함. 계정 폴더 소유자 맞추기를 배포 스크립트에 넣음. CR-192 를 먼저 합치기로 해(컨타 회신) 턴 시한은 받는 자리만 둠 |

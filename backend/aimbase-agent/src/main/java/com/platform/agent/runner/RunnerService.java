@@ -5,9 +5,13 @@ import com.platform.llm.model.LLMRequest;
 import com.platform.llm.model.LLMResponse;
 import com.platform.llm.model.UnifiedMessage;
 import com.platform.runner.claudecli.ClaudeCliCommandBuilder;
+import com.platform.runner.claudecli.ClaudeCliException;
 import com.platform.runner.claudecli.ClaudeCliWorker;
 import com.platform.runner.claudecli.ClaudeCliWorkerPool;
 import com.platform.runner.claudecli.TurnTimeout;
+import com.platform.runner.codexcli.CodexCliWorker;
+import com.platform.runner.codexcli.CodexCliWorkerPool;
+import com.platform.runner.codexcli.CodexMcpServers;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -32,17 +36,29 @@ public class RunnerService {
     static final long DEFAULT_MAX_TURN_TIMEOUT_SECONDS = 3600L;
 
     private final ClaudeCliWorkerPool workerPool;
+    /** CR-210: Codex 일꾼 묶음. null 이면 이 실행기는 Codex 요청을 받지 않는다. */
+    private final CodexCliWorkerPool codexPool;
     private final String defaultModel;
     /** CR-192: 요청 턴 시한의 상한. null 이면 상한 없음(BIZ-310). */
     private final Duration maxTurnTimeout;
 
 
     public RunnerService(ClaudeCliWorkerPool workerPool, String defaultModel) {
-        this(workerPool, defaultModel, DEFAULT_MAX_TURN_TIMEOUT_SECONDS);
+        this(workerPool, null, defaultModel, DEFAULT_MAX_TURN_TIMEOUT_SECONDS);
     }
 
     public RunnerService(ClaudeCliWorkerPool workerPool, String defaultModel, long maxTurnTimeoutSeconds) {
+        this(workerPool, null, defaultModel, maxTurnTimeoutSeconds);
+    }
+
+    public RunnerService(ClaudeCliWorkerPool workerPool, CodexCliWorkerPool codexPool, String defaultModel) {
+        this(workerPool, codexPool, defaultModel, DEFAULT_MAX_TURN_TIMEOUT_SECONDS);
+    }
+
+    public RunnerService(ClaudeCliWorkerPool workerPool, CodexCliWorkerPool codexPool, String defaultModel,
+                         long maxTurnTimeoutSeconds) {
         this.workerPool = workerPool;
+        this.codexPool = codexPool;
         this.defaultModel = defaultModel;
         this.maxTurnTimeout = maxTurnTimeoutSeconds > 0 ? Duration.ofSeconds(maxTurnTimeoutSeconds) : null;
     }
@@ -66,6 +82,57 @@ public class RunnerService {
         }
         log.info("run={} 요청 턴 시한 {}초, 받은 때부터 셉니다", request.sessionId(), limit.toSeconds());
         return new TurnTimeout(limit, receivedAtMs);
+    }
+
+    /**
+     * CR-210: Codex 일꾼 한 턴. 모델이 비면 Codex 계정의 기본 모델로 돌고 Claude 기본 모델로 바꾸지 않는다.
+     * 도구 방식은 AIMBASE 만이다(비면 AIMBASE). 실패하면 프로세스는 이미 끝났고 대화는 남겨 재시도(CR-106)가 잇는다.
+     *
+     * @param deltaConsumer null 이 아니면 턴이 끝날 때 답을 한 조각으로 넘긴다
+     */
+    public LLMResponse chatCodex(LLMRequest request, ClaudeCliCommandBuilder.ToolMode toolMode,
+                                 String configDir, String systemPromptOverride, List<String> allowedTools,
+                                 Consumer<String> deltaConsumer,
+                                 Consumer<com.platform.llm.model.LLMStreamChunk.ObservedTool> observeConsumer) {
+        return chatCodex(request, toolMode, configDir, systemPromptOverride, allowedTools,
+                deltaConsumer, observeConsumer, turnTimeoutFor(request));
+    }
+
+    /**
+     * CR-192: 요청을 받은 때 {@link #turnTimeoutFor} 로 정한 턴 시한을 Claude 일꾼과 같이 받는다(BIZ-310).
+     * null 이면 일꾼 설정값을 턴 시작부터 센다.
+     */
+    public LLMResponse chatCodex(LLMRequest request, ClaudeCliCommandBuilder.ToolMode toolMode,
+                                 String configDir, String systemPromptOverride, List<String> allowedTools,
+                                 Consumer<String> deltaConsumer,
+                                 Consumer<com.platform.llm.model.LLMStreamChunk.ObservedTool> observeConsumer,
+                                 TurnTimeout turnTimeout) {
+        if (codexPool == null) {
+            throw new ClaudeCliException("codex engine is not configured on this runner");
+        }
+        String runId = request.sessionId();
+        if (runId == null || runId.isBlank()) {
+            throw new IllegalArgumentException("run_id (sessionId) required");
+        }
+        if (toolMode != null && toolMode != ClaudeCliCommandBuilder.ToolMode.AIMBASE) {
+            throw new ClaudeCliException(CodexCliWorker.rejectToolMode(toolMode.name()));
+        }
+        CodexCliWorker.TurnSettings settings;
+        try {
+            settings = new CodexCliWorker.TurnSettings(
+                    CodexMcpServers.from(codexPool.config().mcpConfigJson(), request.workingDirectory(),
+                            request.skillSet(), runId, request.dataSessionId(), request.channelTools(), allowedTools),
+                    request.workingDirectory(), systemPromptOverride);
+        } catch (IllegalStateException e) {
+            // BIZ-123: 스킬 지정에 서버 항목이 없으면 시작하지 않는다. 사유가 api 에 닿게 CLI 실패로 올린다.
+            throw new ClaudeCliException(e.getMessage(), e);
+        }
+        CodexCliWorker worker = codexPool.acquire(runId, request.model(), configDir);
+        try {
+            return worker.turn(request.messages(), settings, deltaConsumer, observeConsumer, turnTimeout);
+        } finally {
+            worker.unlease();
+        }
     }
 
     public LLMResponse chat(LLMRequest request, ClaudeCliCommandBuilder.ToolMode toolMode,
@@ -163,6 +230,7 @@ public class RunnerService {
         if (runId == null || runId.isBlank()) return false;
         try {
             workerPool.shutdownForRun(runId);
+            if (codexPool != null) codexPool.shutdownForRun(runId);
             return true;
         } catch (Exception e) {
             log.warn("cancel({}) 실패: {}", runId, e.getMessage());
@@ -177,7 +245,9 @@ public class RunnerService {
      */
     public boolean interrupt(String runId) {
         if (runId == null || runId.isBlank()) return false;
-        return workerPool.interruptRun(runId) > 0;
+        int sent = workerPool.interruptRun(runId);
+        if (codexPool != null) sent += codexPool.interruptRun(runId);
+        return sent > 0;
     }
 
     /**
@@ -190,6 +260,7 @@ public class RunnerService {
         if (runIdPrefix == null || runIdPrefix.isBlank()) return 0;
         try {
             int closed = workerPool.shutdownForRunPrefix(runIdPrefix);
+            if (codexPool != null) closed += codexPool.shutdownForRunPrefix(runIdPrefix);
             if (closed > 0) log.info("cancelByPrefix({}): {} run 워커 그룹 종료", runIdPrefix, closed);
             return closed;
         } catch (Exception e) {
@@ -199,7 +270,7 @@ public class RunnerService {
     }
 
     public int activeRunCount() {
-        return workerPool.activeRunCount();
+        return workerPool.activeRunCount() + (codexPool != null ? codexPool.activeRunCount() : 0);
     }
 
     // ─── 내부 ─────────────────────────────────────────────────────────────

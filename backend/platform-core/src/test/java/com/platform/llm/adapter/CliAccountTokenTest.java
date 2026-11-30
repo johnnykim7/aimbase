@@ -24,6 +24,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -62,7 +63,7 @@ class CliAccountTokenTest {
 
     @Test
     void tc_tok_016_chatRunnerBodyWithMissingTokenBecomesTokenFailure() {
-        when(client.chat(any(), any(), any(), any(), any(), any(), anyBoolean(), any()))
+        when(client.chat(any(), any(), any(), any(), any(), any(), anyBoolean(), any(), isNull()))
                 .thenThrow(new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR,
                         "Runner /v1/chat 실패: {\"error\":\"" + MISSING + "\"}"));
 
@@ -76,7 +77,7 @@ class CliAccountTokenTest {
     @Test
     void tc_tok_016_streamErrorWithExpiredTokenBecomesTokenFailure() {
         doThrow(new RuntimeException("Runner stream error: " + EXPIRED))
-                .when(client).chatStream(any(), any(), any(), any(), any(), any(), any(), anyBoolean(), any());
+                .when(client).chatStream(any(), any(), any(), any(), any(), any(), any(), anyBoolean(), any(), isNull());
 
         assertThatThrownBy(() -> adapter.chatStream(request(), chunk -> {}))
                 .isInstanceOf(CliAccountTokenException.class)

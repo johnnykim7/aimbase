@@ -24,6 +24,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -60,7 +61,7 @@ class CliAccountLimitedTest {
 
     @Test
     void tc_cg_123_chatRunnerBodyWithLimitBecomesAccountLimited() {
-        when(client.chat(any(), any(), any(), any(), any(), any(), anyBoolean(), any()))
+        when(client.chat(any(), any(), any(), any(), any(), any(), anyBoolean(), any(), isNull()))
                 .thenThrow(new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR,
                         "Runner /v1/chat 실패: {\"error\":\"" + HEAD + "CLI result reported is_error=true\"}"));
 
@@ -74,7 +75,7 @@ class CliAccountLimitedTest {
     @Test
     void tc_cg_123_streamErrorWithLimitBecomesAccountLimited() {
         doThrow(new RuntimeException("Runner stream error: cli_account_limited:resets_at=:type=:limit reached"))
-                .when(client).chatStream(any(), any(), any(), any(), any(), any(), any(), anyBoolean(), any());
+                .when(client).chatStream(any(), any(), any(), any(), any(), any(), any(), anyBoolean(), any(), isNull());
 
         assertThatThrownBy(() -> adapter.chatStream(request(), chunk -> {}))
                 .isInstanceOf(CliAccountLimitedException.class)
@@ -83,7 +84,7 @@ class CliAccountLimitedTest {
 
     @Test
     void tc_cg_123_otherRunnerFailureStaysUnreachable() {
-        when(client.chat(any(), any(), any(), any(), any(), any(), anyBoolean(), any()))
+        when(client.chat(any(), any(), any(), any(), any(), any(), anyBoolean(), any(), isNull()))
                 .thenThrow(new RuntimeException("Runner /v1/chat 호출 실패: connection refused"));
 
         assertThatThrownBy(() -> adapter.chat(request()).get())

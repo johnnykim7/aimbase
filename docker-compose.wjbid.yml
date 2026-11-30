@@ -60,6 +60,8 @@ services:
     volumes:
       - ./workspace:/data/workspace
       - ./claude-accounts:/home/appuser/.claude-accounts
+      # CR-210: Codex CLI 계정 폴더(CODEX_HOME). 로그인은 사람이 컨테이너 안에서 codex login 으로 한다
+      - ./codex-accounts:/home/appuser/.codex-accounts
     # 작업기는 기동 때 api 에 한 번 등록하고, 실패하면 등록 없이 계속 돌아 일을 받지 못한다.
     depends_on:
       api:

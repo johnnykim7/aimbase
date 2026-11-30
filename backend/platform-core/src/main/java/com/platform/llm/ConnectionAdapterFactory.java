@@ -138,8 +138,21 @@ public class ConnectionAdapterFactory {
 
     /** CR-175: 연결 기본 모델(config.model). 없으면 플랫폼 기본 모델. */
     public String defaultModel(String connectionId) {
-        Object model = findConnection(connectionId).getConfig().get("model");
-        return model != null && !model.toString().isBlank() ? model.toString() : platformDefaultModel();
+        ConnectionEntity conn = findConnection(connectionId);
+        Object model = conn.getConfig().get("model");
+        if (model != null && !model.toString().isBlank()) return model.toString();
+        if (isCodexCli(conn)) throw noCodexModel(conn);
+        return platformDefaultModel();
+    }
+
+    /** CR-210: 플랫폼 기본 모델은 Claude 모델이라 Codex 연결에 쓸 수 없다. Codex 연결은 모델을 적어야 한다. */
+    private static boolean isCodexCli(ConnectionEntity conn) {
+        return "codex-cli".equals(normalizeAdapterType(conn.getAdapter()));
+    }
+
+    private static ResponseStatusException noCodexModel(ConnectionEntity conn) {
+        return new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                "Codex CLI connection '" + conn.getId() + "' has no model configured");
     }
 
     /**
@@ -232,13 +245,25 @@ public class ConnectionAdapterFactory {
      * connectionId 가 없거나 조회 실패면 false(기록 생략) — 판정 실패가 채팅을 막지 않는다.
      */
     public boolean isCliConnection(String connectionId) {
+        return adapterTypeIn(connectionId, "isCliConnection", "anthropic-cli", "codex-cli");
+    }
+
+    /**
+     * CR-210: 모델이 대화 작업 폴더의 파일을 직접 고칠 수 있는 연결인가. Claude CLI 연결만이다.
+     * Codex 일꾼은 셸 도구가 없고 읽기 전용으로 돌아 작업 폴더에 쓰지 못한다(원본 없는 파일 고치기 BIZ-203, 파일 위치 안내 CR-187).
+     */
+    public boolean writesWorkspaceFiles(String connectionId) {
+        return adapterTypeIn(connectionId, "writesWorkspaceFiles", "anthropic-cli");
+    }
+
+    private boolean adapterTypeIn(String connectionId, String purpose, String... types) {
         if (connectionId == null || connectionId.isBlank()) return false;
         try {
             return connectionRepository.findById(connectionId)
-                    .map(conn -> "anthropic-cli".equals(normalizeAdapterType(conn.getAdapter())))
+                    .map(conn -> java.util.List.of(types).contains(normalizeAdapterType(conn.getAdapter())))
                     .orElse(false);
         } catch (Exception e) {
-            log.debug("isCliConnection 판정 실패 (false 로 간주): {}", e.getMessage());
+            log.debug("{} 판정 실패 (false 로 간주): {}", purpose, e.getMessage());
             return false;
         }
     }
@@ -292,7 +317,8 @@ public class ConnectionAdapterFactory {
 
         // CR-071: anthropic-cli 는 Phase 4 에서 ClaudeCliAdapter(HTTP Runner) 로 재구현 예정.
         // Phase 1 단계에서는 피처 플래그만 확인 — Runner 가용성 검증은 Phase 4 에서 추가.
-        if ("anthropic-cli".equals(adapterType)) {
+        // CR-210: Codex CLI 연결도 같은 허용 테넌트 설정을 본다.
+        if ("anthropic-cli".equals(adapterType) || "codex-cli".equals(adapterType)) {
             boolean ok = isCliEnabledForCurrentTenant();
             return new HealthStatus(ok, 0);
         }
@@ -383,7 +409,8 @@ public class ConnectionAdapterFactory {
         String apiKey = ConnectionApiKeys.resolve(conn.getConfig());
 
         // CR-050: anthropic-cli 는 OAuth(CLAUDE_CONFIG_DIR) 기반 — apiKey 불필요.
-        boolean requiresApiKey = !"anthropic-cli".equals(adapterType);
+        // CR-210: codex-cli 도 계정 폴더(CODEX_HOME)의 구독 로그인으로 돈다.
+        boolean requiresApiKey = !"anthropic-cli".equals(adapterType) && !"codex-cli".equals(adapterType);
         if (requiresApiKey && (apiKey == null || apiKey.isBlank())) {
             log.error("Connection '{}' config has no 'apiKey'. Available keys: {}, config: {}",
                     connectionId, conn.getConfig().keySet(), conn.getConfig());
@@ -452,6 +479,22 @@ public class ConnectionAdapterFactory {
                         routingAgentName,
                         subagentEnabled,
                         exposedTools);
+            }
+            // CR-210: 같은 실행기 통로로 Codex 일꾼을 부른다. subagent_enabled 는 읽지 않는다.
+            case "codex-cli" -> {
+                String model = resolveModelId(conn, null);
+                if (model == null) throw noCodexModel(conn);
+                Map<String, Object> cfg = conn.getConfig();
+                yield new com.platform.llm.adapter.CodexCliAdapter(
+                        claudeCliRunnerClient,
+                        agentRegistryService,
+                        model,
+                        (String) cfg.get("tool_mode"),
+                        (String) cfg.get("config_dir"),
+                        (String) cfg.get("system_prompt_override"),
+                        (String) cfg.get("runner_api_key"),
+                        (String) cfg.get("agent_name"),
+                        parseStringListConfig(cfg.get("exposed_tools")));
             }
             default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Unsupported adapter type: " + adapterType);
@@ -538,6 +581,10 @@ public class ConnectionAdapterFactory {
                 || lower.equals("claude cli") || lower.equals("anthropic cli")
                 || lower.equals("claude-max") || lower.equals("claude-pro")) {
             return "anthropic-cli";
+        }
+        // CR-210: Codex CLI 는 아래 contains("openai"), contains("gpt") 보다 먼저 본다.
+        if (lower.equals("codex-cli") || lower.equals("codex cli") || lower.equals("codex")) {
+            return "codex-cli";
         }
         if (lower.contains("anthropic") || lower.contains("claude")) return "anthropic";
         // CR-165: FE 표시명 "OpenAI Compatible" 은 공백형이라 아래 contains("openai") 에 걸려 OpenAI 로 오분류되던 것을 먼저 잡는다.
