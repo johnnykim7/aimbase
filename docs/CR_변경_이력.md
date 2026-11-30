@@ -3277,3 +3277,21 @@ CR-074(NAT 우회) 통합 후 위젯에서 채팅 호출 시 헤더 매번 명�
 - **영향 설계서**: T1-1 v7.27(PRD-664 ~ 669, PRD-001, PRD-002), T1-3 v5.29(BIZ-303 ~ 306), T1-7 v3.37(CR-202 묶음), T1-10 v1.13(버전 고정 주소, 최신 주소, 변경 안내 문서, 화면 자료, 참고 자료 구획, 말풍선, 머리 안내 문구, 주 색), T3-1 v4.29(프롬프트 틀 두 행), T3-2 v7.33(대화 요청 칸, 버전 폴더), T3-3 v3.24, T3-4 v3.23(속성 다섯 개), T3-5 v4.31(TC-CHT-175 ~ 180, 183, 184), API 가이드 v3.48.0 § 41, 위젯 붙이기 가이드, 새 버전 안내 가이드, 시험항목 IT-31-001 ~ 009
 - **영향 없음 확인**: T1-5, T1-6(상태 전환, 이벤트 없음), T2-1, T2-2(새 라이브러리와 구현 규약 없음. 올리기 도구는 node 내장 crypto 만 쓴다)
 - **상태**: 완료 (2026-11-29). v1.0.0 고정(41479adf), dev 반영(2e76ad1b), 59 08:18 반영(api 재기동, 테넌트 10곳 프롬프트 틀 적용). 운영 chaws 반영은 따로 승인받는다
+
+### CR-192 | CLI 실행기가 워크플로우 단계 시한을 따르지 않고 실행기 시한으로 끊는 결함
+- **대상 기능 ID**: PRD-210(변경), BIZ-310(신규)
+- **변경 타입**: 결함 수정
+- **원본 요구사항**: [CR 문서 1절 ~ 5절](CR-192_CLI_실행기가_워크플로우_단계_시한을_따르지_않고_실행기_시한으로_끊는_결함.md) (입찰대행 플랫폼 CR-174 창 요청, 2026-11-14)
+- **변경 내용**:
+  1. AGENT_CALL 단계(여러 에이전트면 그 에이전트 항목)에 `timeout_ms` 가 있으면 실행기 요청 칸 `turn_timeout_ms` 로 싣는다. 채팅과 다른 단계는 싣지 않는다
+  2. 실행기는 그 값을 요청을 받은 때부터 세어 턴을 끊는다. 값이 없으면 지금처럼 설정값을 턴 시작부터 센다. 넘기는 값 `TurnTimeout` 은 CR-210 Codex 일꾼도 같이 쓴다
+  3. 상한 `aimbase.runner.max-turn-timeout-seconds`(기본 3600, 0 이하면 상한 없음)보다 길면 상한으로 줄이고 경고 기록을 남긴다
+  4. 서버는 그 요청만 (턴 시한 + `turn-timeout-margin-seconds` 60)초와 HTTP timeout 가운데 긴 쪽만큼 실행기를 기다린다
+  5. 실행기 실시간 응답 시한은 실행기가 뜰 때 받을 수 있는 가장 긴 요청을 덮게 맞춘다
+- **결정**: 11/30 22:57 사용자 결정 ①(입찰대행 CR-212 전에 먼저 한다, 컨타 전달). `TurnTimeout` 은 CR-192 가 두고 겹치는 파일은 CR-192 를 먼저 합친다(컨타 지시)
+- **영향 모듈**: platform-core `AgentCallStepExecutor`, `SubagentRequest`, `SubagentRunner`, `ChatRequest`, `OrchestratorEngine`, `ToolCallHandler`, `LLMRequest`, `ClaudeCliRunnerClient`. aimbase-agent `RunnerChatRequest`, `RunnerController`, `RunnerService`, `RunnerProperties`, `RunnerAutoConfiguration`. cli-runner `ClaudeCliWorker`, 새 `TurnTimeout`
+- **영향도**: Medium (`timeout_ms` 를 둔 AGENT_CALL 의 CLI 실행이 실행기 설정이 아니라 단계 시한까지 돈다. 채팅, 다른 단계, `timeout_ms` 없는 단계는 그대로다)
+- **영향 범위**: CR-030(AGENT_CALL), CR-106(이어하기 판정 문구), CR-108(AGENT_CALL 실시간 호출), CR-109(시한 실패 때 일꾼 닫기), CR-111(결과 없는 실시간 응답), CR-161(실행기 오류 본문), CR-173(줄 서기), CR-174(운영 수리 실행기), CR-210(Codex 일꾼, 실패 종류)
+- **영향 설계서**: T1-1 v7.29(PRD-210), T1-3 v5.31(BIZ-310), T1-7 v3.38(CR-192 묶음), T3-2 v7.34(실행기 요청 칸 `turn_timeout_ms`), T3-5 v4.34(TC-TURN-001 ~ 007), API 가이드 v3.48.3 § 12-5, 운용 가이드 v3.48.0(장기 AGENT_CALL turn timeout 정렬), 시험항목 IT-35-001 ~ 006
+- **영향 없음 확인**: T1-5, T1-6(상태 전환, 이벤트 없음), T2-1, T2-2(새 라이브러리와 구현 규약 없음), T3-1(테이블과 칸 없음), T3-3, T3-4, T1-10(화면 없음, 화면 말 없음)
+- **상태**: 설계중 (2026-11-30)

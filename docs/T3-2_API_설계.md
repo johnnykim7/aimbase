@@ -1,6 +1,6 @@
 # T3-2. API 설계서
 
-> 설계 버전: 7.33 | 최종 수정: 2026-11-29 | 관련 CR: CR-009, CR-010, CR-011, CR-012, CR-014, CR-015, CR-016, CR-017, CR-018, CR-019, CR-021, CR-025, CR-029, CR-031, CR-032, CR-033, CR-035, CR-036, CR-038, CR-147, CR-149, CR-150, CR-154, CR-156, CR-161, CR-164, CR-165, CR-166, CR-167, CR-168, CR-169, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-194, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202
+> 설계 버전: 7.34 | 최종 수정: 2026-11-30 | 관련 CR: CR-009, CR-010, CR-011, CR-012, CR-014, CR-015, CR-016, CR-017, CR-018, CR-019, CR-021, CR-025, CR-029, CR-031, CR-032, CR-033, CR-035, CR-036, CR-038, CR-147, CR-149, CR-150, CR-154, CR-156, CR-161, CR-164, CR-165, CR-166, CR-167, CR-168, CR-169, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-194, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192
 > DEF-001 반영: 모든 POST/PUT 엔드포인트에 요청 스키마(필수/선택 필드, 타입, 예시) 명시
 
 > **프로젝트**: Aimbase
@@ -321,6 +321,10 @@
 ### 실행기 대화 요청의 생각 켜고 끄기 (CR-175)
 
 실행기 `/v1/chat`, `/v1/chat/stream` 본문에 `thinking`(참거짓, 선택)을 둔다. 있으면 작업자가 그 질문 전에 CLI 생각을 켜거나 끈다(BIZ-150). 없으면 CLI 기본 그대로다. 서버는 요청이나 연결 config 에 생각 설정이 있을 때만 싣는다. 실시간 `/v1/chat/stream` 은 CLI 생각 블록을 `{"type":"thinking","delta":"..."}` 로 보낸다.
+
+### 실행기 대화 요청의 턴 시한 (CR-192)
+
+실행기 `/v1/chat`, `/v1/chat/stream` 본문에 `turn_timeout_ms`(정수, 밀리초, 선택)를 둔다(BIZ-310). 서버는 AGENT_CALL 단계에 `timeout_ms` 가 있을 때만 그 값을 싣는다. 실행기는 요청을 받은 때부터 그 시간이 지나면 그 턴을 끊고 `turn timeout after <초>s` 로 실패한다(`/v1/chat` 은 CR-161 오류 본문, `/v1/chat/stream` 은 `{"type":"error","message":...}`). 값이 없거나 0 이하면 실행기 설정 `aimbase.runner.turn-timeout-seconds` 를 쓰고, 상한 `aimbase.runner.max-turn-timeout-seconds` 보다 길면 상한으로 줄인다. 이 칸을 모르는 옛 실행기는 무시하고 자기 설정값을 쓴다. 서버는 이 칸을 실은 요청만 `http-timeout-seconds` 와 (턴 시한 + `turn-timeout-margin-seconds`) 가운데 긴 쪽만큼 실행기 응답을 기다린다.
 
 ### 검증 규칙
 - members 내 모든 connection_id는 동일 adapter 타입이어야 함 (크로스 프로바이더 불가)

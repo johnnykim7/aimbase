@@ -1,6 +1,6 @@
 # Aimbase 운용 가이드
 
-> **v3.47.1** | 2026-11-29 | Aimbase v8.18.0 기준
+> **v3.48.0** | 2026-11-30 | Aimbase v8.18.0 기준
 
 Aimbase 플랫폼을 운영하기 위한 관리자 가이드입니다.
 소비앱 연동은 [aimbase-api-guide.md](aimbase-api-guide.md)를 참조하세요.
@@ -2023,7 +2023,11 @@ CLI(`/mcp/sse`) 경로와 API 어댑터가 모델에 싣는 도구 화이트리�
 |------|------|--------|----------|
 | agent (Runner) | `spring.mvc.async.request-timeout` (StreamingResponseBody) | 600000ms (600s) | `AIMBASE_AGENT_ASYNC_TIMEOUT_MS` |
 | BE (platform-core) | `platform.llm.anthropic-cli.http-timeout-seconds` (Runner HTTP 호출) | 300s | `ANTHROPIC_CLI_HTTP_TIMEOUT_SECONDS` |
+| agent (Runner) | `aimbase.runner.turn-timeout-seconds` (단계 시한이 없는 요청의 턴 시한) | 300s | `AIMBASE_RUNNER_TURN_TIMEOUT_SECONDS` |
+| agent (Runner) | `aimbase.runner.max-turn-timeout-seconds` (단계 시한 상한, 0 이하면 상한 없음) [CR-192] | 3600s | `AIMBASE_RUNNER_MAX_TURN_TIMEOUT_SECONDS` |
+| BE (platform-core) | `platform.llm.anthropic-cli.turn-timeout-margin-seconds` (턴 시한을 실은 요청의 대기 여유) [CR-192] | 60s | `ANTHROPIC_CLI_TURN_TIMEOUT_MARGIN_SECONDS` |
 
+- **단계 시한이 실행기 시한보다 앞선다 [CR-192]**: AGENT_CALL 단계에 `timeout_ms` 가 있으면 실행기는 그 요청을 받은 때부터 그 시간까지 턴을 이어 가고, 서버는 (그 시간 + 대기 여유)와 HTTP timeout 가운데 긴 쪽만큼 기다린다. 실행기 async timeout 은 실행기가 뜰 때 (줄 서기 + MCP 연결 + 상한)보다 짧으면 그 값으로 올라간다. 그래서 공유 실행기의 턴 시한을 올리지 않고 긴 단계만 길게 줄 수 있다. 단계 시한이 상한보다 길면 상한에서 끊기고 실행기 기록에 줄인 사실이 남는다
 - **운영 점검**: AGENT_CALL이 "진행 중"으로 멈춰 보이면 ① agent 로그에 `turn timeout after Ns` 가 찍히는지(끊긴 위치) ② BE의 HTTP timeout이 agent async timeout보다 짧지 않은지 확인. compose ENV로 상향 시 코드 수정 0
 - **안전망(CR-106)**: retry가 멱등(`--resume` 이어하기)이라 중간 절단 시 처음부터 재spawn하지 않고 이어간다. 근본 단축은 출력량↓(워크플로우 스텝 분할 — 소비앱 영역)
 
@@ -2347,6 +2351,7 @@ psql -U platform -h localhost -p 5432 aimbase_master \
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.48.0 | 2026-11-30 | **CR-192 단계 시한과 실행기 턴 시한** (시나리오 장기 AGENT_CALL turn timeout 정렬). 실행기 `AIMBASE_RUNNER_MAX_TURN_TIMEOUT_SECONDS`(3600), api `ANTHROPIC_CLI_TURN_TIMEOUT_MARGIN_SECONDS`(60). AGENT_CALL 단계 `timeout_ms` 가 실행기 턴 시한이 된다 |
 | v3.47.1 | 2026-11-29 | **CR-207 검색 문턱 척도** (§ 3-9). 검색 설정의 유사도 문턱은 벡터 유사도(코사인)와 견줍니다. 사이드카 재정렬이 테넌트 요청에서 다시 돕니다 |
 | v3.47.0 | 2026-11-27 | **CR-204 대화 일괄 완전 삭제** (Chat 런타임 설정). `chat.purge.retention-days`(30), `chat.purge.batch-limit`(200). 삭제 표시된 대화는 그 일수 뒤 자동 완전 삭제, 소비앱 서버는 `POST /conversations/purge` 로 바로 완전 삭제 |
 | v3.46.0 | 2026-11-27 | **CR-206 사무소별 지식 자료** (§ 2-5). 위젯 토큰에 허용 자료를 싣는 운영 흐름. 위젯 토큰은 지식 자료 API 중 청크 원문 조회만 부른다 |
