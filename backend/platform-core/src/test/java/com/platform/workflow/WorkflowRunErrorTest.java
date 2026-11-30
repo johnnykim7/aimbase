@@ -19,6 +19,15 @@ class WorkflowRunErrorTest {
         assertThat(WorkflowRunError.kindOfAgentFailure(false,
                 "cli_account_limited:resets_at=:type=usage_limit:codex turn failed: usage limit"))
                 .isEqualTo(WorkflowErrorKind.USAGE_LIMIT);
+        // CR-192 의 두 시한 실패 문구. 실행기가 끊은 실패는 CR-082 말머리가 앞에 붙어도 시한 실패다.
+        assertThat(WorkflowRunError.kindOfAgentFailure(true, "Subagent execution timed out"))
+                .isEqualTo(WorkflowErrorKind.TIMEOUT);
+        assertThat(WorkflowRunError.kindOfAgentFailure(false, "java.lang.RuntimeException: "
+                + "cli_runner_unreachable:RuntimeException:Runner stream error: turn timeout after 25s"))
+                .isEqualTo(WorkflowErrorKind.TIMEOUT);
+        assertThat(WorkflowRunError.kindOfAgentFailure(false, "java.lang.RuntimeException: "
+                + "cli_runner_unreachable:RuntimeException:Runner stream error: codex turn failed: 401"))
+                .isNull();
         assertThat(WorkflowRunError.kindOfAgentFailure(false, "codex turn failed: model overloaded")).isNull();
         assertThat(WorkflowRunError.kindOfAgentFailure(false, null)).isNull();
     }
