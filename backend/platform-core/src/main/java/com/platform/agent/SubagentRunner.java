@@ -368,7 +368,8 @@ public class SubagentRunner {
                 req.workflowRunId(),
                 req.workflowStepId(),
                 context.getSubagentRunId()
-        ).withSkillSet(req.skills() != null ? req.skills().skillSet() : null);   // CR-147: 도구 호출이 고정한 판만 쓰게 한다
+        ).withSkillSet(req.skills() != null ? req.skills().skillSet() : null)   // CR-147: 도구 호출이 고정한 판만 쓰게 한다
+                .withTurnTimeout(req.turnTimeoutMs() != null ? java.time.Duration.ofMillis(req.turnTimeoutMs()) : null);   // CR-192
 
         ChatResponse response = orchestratorEngine.chat(chatRequest);
         long durationMs = System.currentTimeMillis() - startMs;

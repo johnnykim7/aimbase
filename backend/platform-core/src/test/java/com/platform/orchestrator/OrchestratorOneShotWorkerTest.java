@@ -194,4 +194,16 @@ class OrchestratorOneShotWorkerTest {
 
         verify(adapter, never()).cleanupSession(anyString());
     }
+
+    /** CR-192 TC-TURN-002: 도구 없이 바로 부르는 길도 턴 시한을 싣고, 대화 요청은 비운다(BIZ-310). */
+    @Test
+    void 단계_턴_시한은_실행기_요청에_싣고_대화_요청은_비운다() {
+        engine.chat(request("s-1").withTurnTimeout(java.time.Duration.ofMinutes(30)));
+        engine.chat(request("s-2"));
+
+        ArgumentCaptor<LLMRequest> sent = ArgumentCaptor.forClass(LLMRequest.class);
+        verify(adapter, org.mockito.Mockito.times(2)).chat(sent.capture());
+        assertThat(sent.getAllValues()).extracting(LLMRequest::turnTimeout)
+                .containsExactly(java.time.Duration.ofMinutes(30), null);
+    }
 }

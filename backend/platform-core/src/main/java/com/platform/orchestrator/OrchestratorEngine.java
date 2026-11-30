@@ -431,7 +431,8 @@ public class OrchestratorEngine {
                             request.toolChoice(), toolContext,
                             resolvedSchema,
                             // CR-128(갭B): 요청 단위 CLI override 를 도구루프 경로에도 전달
-                            request.toolModeOverride(), request.systemPromptOverride());
+                            request.toolModeOverride(), request.systemPromptOverride(),
+                            request.turnTimeout());   // CR-192: CLI 실행기 턴 시한(BIZ-310)
                 } finally {
                     actionsExecuted = com.platform.tool.ToolCallHandler.drainActionTracking();
                 }
@@ -446,7 +447,8 @@ public class OrchestratorEngine {
                         .withCliOverrides(request.toolModeOverride(), request.systemPromptOverride())
                         // CR-183, CR-182: CLI 어댑터만 읽는다. 러너가 계산 도구와 파일 만들기를 통로에 싣는다
                         .withDataChannel(sessionId, com.platform.tool.DataChannelTools.of(
-                                fileCreateToolGate.filter(request, toolFilter)));
+                                fileCreateToolGate.filter(request, toolFilter)))
+                        .withTurnTimeout(request.turnTimeout());   // CR-192: CLI 실행기 턴 시한(BIZ-310)
                 try {
                     if (request.connectionId() == null || request.connectionId().isBlank()) {
                         // CR-082: CLI adapter 는 fallback chain 우회 — 다른 provider 로 떨어지면

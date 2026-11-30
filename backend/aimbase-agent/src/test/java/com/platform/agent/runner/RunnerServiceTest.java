@@ -61,7 +61,7 @@ class RunnerServiceTest {
     @Test
     @DisplayName("CR-109: 첫 턴 timeout 예외 시 shutdownForRun 호출 — 좀비 워커 정리")
     void firstTurnTimeoutClosesWorker() {
-        when(worker.turnFirst(any(), any()))
+        when(worker.turnFirst(any(), any(), any()))
                 .thenThrow(new RuntimeException("turn timeout after 300s"));
 
         assertThatThrownBy(() -> service.chat(request("run-1"), ClaudeCliCommandBuilder.ToolMode.AIMBASE,
@@ -82,7 +82,7 @@ class RunnerServiceTest {
                 List.of(new com.platform.llm.model.ContentBlock.Text("ok")),
                 List.of(), new com.platform.llm.model.TokenUsage(0, 0),
                 LLMResponse.FinishReason.END, 1L, 0.0);
-        when(worker.turnFirst(any(), any()))
+        when(worker.turnFirst(any(), any(), any()))
                 .thenThrow(new RuntimeException("turn timeout after 300s"))
                 .thenReturn(ok);
 
@@ -94,7 +94,7 @@ class RunnerServiceTest {
 
         // 2차: 정리 뒤 새로 뜬 워커라 다시 turnFirst(첫 턴) 경로로 진입해 정상 응답
         LLMResponse resp = service.chat(request("run-1"), ClaudeCliCommandBuilder.ToolMode.AIMBASE, null, null);
-        verify(worker, times(2)).turnFirst(any(), any());
+        verify(worker, times(2)).turnFirst(any(), any(), any());
         assertThatNoException(resp);
     }
 
@@ -106,7 +106,7 @@ class RunnerServiceTest {
                 List.of(new com.platform.llm.model.ContentBlock.Text("ok")),
                 List.of(), new com.platform.llm.model.TokenUsage(0, 0),
                 LLMResponse.FinishReason.END, 1L, 0.0);
-        when(worker.turnFirst(any(), any())).thenReturn(ok);
+        when(worker.turnFirst(any(), any(), any())).thenReturn(ok);
 
         service.chat(request("run-1"), ClaudeCliCommandBuilder.ToolMode.AIMBASE, null, null);
 
@@ -121,7 +121,7 @@ class RunnerServiceTest {
                 List.of(new com.platform.llm.model.ContentBlock.Text("ok")),
                 List.of(), new com.platform.llm.model.TokenUsage(0, 0),
                 LLMResponse.FinishReason.END, 1L, 0.0);
-        when(worker.turnFirst(any(), any())).thenReturn(ok);
+        when(worker.turnFirst(any(), any(), any())).thenReturn(ok);
         List<SkillRef> pins = List.of(new SkillRef("ax-proposal", "tenant", 1));
 
         service.chat(request("run-1").withSkillSet(pins), ClaudeCliCommandBuilder.ToolMode.NATIVE, null, null);
@@ -135,7 +135,7 @@ class RunnerServiceTest {
     @Test
     @DisplayName("CR-182 TC-CHT-083: 대화 세션과 통로 도구를 풀에 넘겨 워커가 aimbase-data 통로에 싣게 한다")
     void passesDataChannelToPool() {
-        when(worker.turnFirst(any(), any())).thenReturn(okResponse());
+        when(worker.turnFirst(any(), any(), any())).thenReturn(okResponse());
 
         service.chat(request("run-1").withDataChannel("cs-1", List.of("create_file")),
                 ClaudeCliCommandBuilder.ToolMode.NATIVE, null, null);
@@ -149,7 +149,7 @@ class RunnerServiceTest {
     @Test
     @DisplayName("CR-173: 턴이 끝나면 성공이든 실패든 워커 lease 를 푼다(실행기 전체 상한의 자리 내기 대상이 된다)")
     void turnReleasesLeaseOnSuccessAndFailure() {
-        when(worker.turnFirst(any(), any())).thenReturn(okResponse())
+        when(worker.turnFirst(any(), any(), any())).thenReturn(okResponse())
                 .thenThrow(new RuntimeException("turn timeout after 300s"));
 
         service.chat(request("run-1"), ClaudeCliCommandBuilder.ToolMode.AIMBASE, null, null);
@@ -163,15 +163,15 @@ class RunnerServiceTest {
     @DisplayName("CR-173: 같은 run 이라도 워커가 새로 떴으면(유휴 회수, 자리 내기) 대화 전체를 첫 턴으로 다시 넣는다")
     void freshWorkerForKnownRunGetsWholeConversation() {
         when(worker.claimFirstTurn()).thenReturn(true, false, true);
-        when(worker.turnFirst(any(), any())).thenReturn(okResponse());
-        when(worker.turn(anyList(), any())).thenReturn(okResponse());
+        when(worker.turnFirst(any(), any(), any())).thenReturn(okResponse());
+        when(worker.turn(anyList(), any(), any())).thenReturn(okResponse());
 
         service.chat(request("run-1"), ClaudeCliCommandBuilder.ToolMode.AIMBASE, null, null);
         service.chat(request("run-1"), ClaudeCliCommandBuilder.ToolMode.AIMBASE, null, null);
         service.chat(request("run-1"), ClaudeCliCommandBuilder.ToolMode.AIMBASE, null, null);
 
-        verify(worker, times(2)).turnFirst(any(), any());
-        verify(worker, times(1)).turn(anyList(), any());
+        verify(worker, times(2)).turnFirst(any(), any(), any());
+        verify(worker, times(1)).turn(anyList(), any(), any());
     }
 
     @Test
@@ -197,5 +197,60 @@ class RunnerServiceTest {
     private static void assertThatNoException(LLMResponse resp) {
         org.assertj.core.api.Assertions.assertThat(resp).isNotNull();
         org.assertj.core.api.Assertions.assertThat(resp.textContent()).isEqualTo("ok");
+    }
+
+    private static LLMRequest withTurnTimeout(String runId, java.time.Duration turnTimeout) {
+        return request(runId).withTurnTimeout(turnTimeout);
+    }
+
+    @Test
+    @DisplayName("CR-192 TC-TURN-005: 요청 턴 시한은 받은 때부터 센다")
+    void turnTimeoutCountsFromReceipt() {
+        com.platform.runner.claudecli.TurnTimeout tt =
+                service.turnTimeoutFor(withTurnTimeout("run-1", java.time.Duration.ofSeconds(1800)), 10_000L);
+
+        org.assertj.core.api.Assertions.assertThat(tt.limit()).isEqualTo(java.time.Duration.ofSeconds(1800));
+        org.assertj.core.api.Assertions.assertThat(tt.countFromMs()).isEqualTo(10_000L);
+        org.assertj.core.api.Assertions.assertThat(tt.deadlineMs()).isEqualTo(10_000L + 1_800_000L);
+    }
+
+    @Test
+    @DisplayName("CR-192 TC-TURN-005: 상한보다 긴 턴 시한은 상한으로 줄인다")
+    void turnTimeoutIsCappedByMax() {
+        com.platform.runner.claudecli.TurnTimeout tt =
+                service.turnTimeoutFor(withTurnTimeout("run-1", java.time.Duration.ofSeconds(7200)), 0L);
+
+        org.assertj.core.api.Assertions.assertThat(tt.limit()).isEqualTo(java.time.Duration.ofSeconds(3600));
+        org.assertj.core.api.Assertions.assertThat(tt.limitSeconds()).isEqualTo(3600L);
+    }
+
+    @Test
+    @DisplayName("CR-192 TC-TURN-005: 상한이 0 이하면 줄이지 않는다")
+    void noCapKeepsAskedTurnTimeout() {
+        RunnerService uncapped = new RunnerService(pool, "claude-sonnet-4-5", 0L);
+
+        org.assertj.core.api.Assertions.assertThat(
+                uncapped.turnTimeoutFor(withTurnTimeout("run-1", java.time.Duration.ofSeconds(7200)), 0L).limit())
+                .isEqualTo(java.time.Duration.ofSeconds(7200));
+    }
+
+    @Test
+    @DisplayName("CR-192 TC-TURN-005: 턴 시한이 없으면 일꾼 설정값을 쓴다")
+    void noTurnTimeoutUsesWorkerSetting() {
+        org.assertj.core.api.Assertions.assertThat(service.turnTimeoutFor(request("run-1"))).isNull();
+    }
+
+    @Test
+    @DisplayName("CR-192 TC-TURN-005: 받은 턴 시한을 일꾼에 그대로 넘긴다")
+    void turnTimeoutIsPassedToWorker() {
+        LLMRequest req = withTurnTimeout("run-1", java.time.Duration.ofSeconds(1800));
+        com.platform.runner.claudecli.TurnTimeout tt = service.turnTimeoutFor(req);
+        when(worker.turnFirst(any(), any(), any())).thenReturn(new LLMResponse("id", "m",
+                List.of(new com.platform.llm.model.ContentBlock.Text("ok")), List.of(),
+                new com.platform.llm.model.TokenUsage(1, 1), LLMResponse.FinishReason.END, 1L, 0.0));
+
+        service.chat(req, ClaudeCliCommandBuilder.ToolMode.AIMBASE, null, null, null, false, null, tt);
+
+        verify(worker).turnFirst(any(), any(), eq(tt));
     }
 }

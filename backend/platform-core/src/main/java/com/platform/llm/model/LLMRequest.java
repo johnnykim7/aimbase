@@ -2,6 +2,7 @@ package com.platform.llm.model;
 
 import com.platform.tool.SkillRef;
 import com.platform.tool.model.UnifiedToolDef;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
@@ -27,6 +28,8 @@ import java.util.Map;
  *                       통로(aimbase-data)를 붙이고 이 값을 MCP 머리글로 서버에 돌려준다. null 이면 붙이지 않는다.
  * @param channelTools   CR-182: dataSessionId 와 함께 쓰는 통로 aimbase-data 에 열 도구(DataChannelTools.NAMES 중).
  *                       null 이면 러너가 data_query 하나로 본다(CR-183 동작).
+ * @param turnTimeout    CR-192: CLI 실행기 턴 시한(BIZ-310). AGENT_CALL 단계에 timeout_ms 가 있을 때만 채운다.
+ *                       null 이면 실행기 설정값을 쓴다. CLI 경로가 아닌 어댑터는 무시한다.
  */
 public record LLMRequest(
         String model,
@@ -42,7 +45,8 @@ public record LLMRequest(
         String systemPromptOverrideReq,
         List<SkillRef> skillSet,
         String dataSessionId,
-        List<String> channelTools
+        List<String> channelTools,
+        Duration turnTimeout
 ) {
     public LLMRequest(String model, List<UnifiedMessage> messages) {
         this(model, messages, null, ModelConfig.defaults(), false, null, null, null, null, null, null, null, null, null);
@@ -102,34 +106,44 @@ public record LLMRequest(
                 toolModeOverride, systemPromptOverrideReq, skillSet, dataSessionId, null);
     }
 
+    /** CR-182 통로 도구까지 있는 기존 호환용 생성자 (CR-192 턴 시한 없음) */
+    public LLMRequest(String model, List<UnifiedMessage> messages, List<UnifiedToolDef> tools,
+                      ModelConfig config, boolean stream, String sessionId, String toolChoice,
+                      Map<String, Object> responseSchema, String workingDirectory,
+                      String toolModeOverride, String systemPromptOverrideReq, List<SkillRef> skillSet,
+                      String dataSessionId, List<String> channelTools) {
+        this(model, messages, tools, config, stream, sessionId, toolChoice, responseSchema, workingDirectory,
+                toolModeOverride, systemPromptOverrideReq, skillSet, dataSessionId, channelTools, null);
+    }
+
     /** 모델만 교체한 복사본 반환 (Fallback Chain용) */
     public LLMRequest withModel(String newModel) {
-        return new LLMRequest(newModel, messages, tools, config, stream, sessionId, toolChoice, responseSchema, workingDirectory, toolModeOverride, systemPromptOverrideReq, skillSet, dataSessionId, channelTools);
+        return new LLMRequest(newModel, messages, tools, config, stream, sessionId, toolChoice, responseSchema, workingDirectory, toolModeOverride, systemPromptOverrideReq, skillSet, dataSessionId, channelTools, turnTimeout);
     }
 
     /** workingDirectory 만 교체한 복사본 (CLI cwd 전파용) */
     public LLMRequest withWorkingDirectory(String dir) {
-        return new LLMRequest(model, messages, tools, config, stream, sessionId, toolChoice, responseSchema, dir, toolModeOverride, systemPromptOverrideReq, skillSet, dataSessionId, channelTools);
+        return new LLMRequest(model, messages, tools, config, stream, sessionId, toolChoice, responseSchema, dir, toolModeOverride, systemPromptOverrideReq, skillSet, dataSessionId, channelTools, turnTimeout);
     }
 
     /** CR-117: messages 만 교체한 복사본 (CLI 어댑터의 시스템 프롬프트 정리용) */
     public LLMRequest withMessages(List<UnifiedMessage> newMessages) {
-        return new LLMRequest(model, newMessages, tools, config, stream, sessionId, toolChoice, responseSchema, workingDirectory, toolModeOverride, systemPromptOverrideReq, skillSet, dataSessionId, channelTools);
+        return new LLMRequest(model, newMessages, tools, config, stream, sessionId, toolChoice, responseSchema, workingDirectory, toolModeOverride, systemPromptOverrideReq, skillSet, dataSessionId, channelTools, turnTimeout);
     }
 
     /** CR-128(갭B): 요청 단위 tool_mode / system_prompt override 를 실은 복사본 */
     public LLMRequest withCliOverrides(String toolModeOverride, String systemPromptOverrideReq) {
-        return new LLMRequest(model, messages, tools, config, stream, sessionId, toolChoice, responseSchema, workingDirectory, toolModeOverride, systemPromptOverrideReq, skillSet, dataSessionId, channelTools);
+        return new LLMRequest(model, messages, tools, config, stream, sessionId, toolChoice, responseSchema, workingDirectory, toolModeOverride, systemPromptOverrideReq, skillSet, dataSessionId, channelTools, turnTimeout);
     }
 
     /** CR-147: 단계가 고정한 스킬과 판을 실은 복사본 */
     public LLMRequest withSkillSet(List<SkillRef> skills) {
-        return new LLMRequest(model, messages, tools, config, stream, sessionId, toolChoice, responseSchema, workingDirectory, toolModeOverride, systemPromptOverrideReq, skills, dataSessionId, channelTools);
+        return new LLMRequest(model, messages, tools, config, stream, sessionId, toolChoice, responseSchema, workingDirectory, toolModeOverride, systemPromptOverrideReq, skills, dataSessionId, channelTools, turnTimeout);
     }
 
     /** CR-183: 계산 도구 통로를 붙일 대화 세션 번호를 실은 복사본 */
     public LLMRequest withDataSessionId(String chatSessionId) {
-        return new LLMRequest(model, messages, tools, config, stream, sessionId, toolChoice, responseSchema, workingDirectory, toolModeOverride, systemPromptOverrideReq, skillSet, chatSessionId, channelTools);
+        return new LLMRequest(model, messages, tools, config, stream, sessionId, toolChoice, responseSchema, workingDirectory, toolModeOverride, systemPromptOverrideReq, skillSet, chatSessionId, channelTools, turnTimeout);
     }
 
     /**
@@ -139,6 +153,11 @@ public record LLMRequest(
     public LLMRequest withDataChannel(String chatSessionId, List<String> tools) {
         boolean open = chatSessionId != null && !chatSessionId.isBlank() && tools != null && !tools.isEmpty();
         return new LLMRequest(model, messages, this.tools, config, stream, sessionId, toolChoice, responseSchema, workingDirectory, toolModeOverride, systemPromptOverrideReq, skillSet,
-                open ? chatSessionId : null, open ? List.copyOf(tools) : null);
+                open ? chatSessionId : null, open ? List.copyOf(tools) : null, turnTimeout);
+    }
+
+    /** CR-192: CLI 실행기 턴 시한을 실은 복사본(BIZ-310). null 이면 실행기 설정값을 쓴다 */
+    public LLMRequest withTurnTimeout(Duration timeout) {
+        return new LLMRequest(model, messages, tools, config, stream, sessionId, toolChoice, responseSchema, workingDirectory, toolModeOverride, systemPromptOverrideReq, skillSet, dataSessionId, channelTools, timeout);
     }
 }

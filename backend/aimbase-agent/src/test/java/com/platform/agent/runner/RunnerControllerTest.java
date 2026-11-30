@@ -78,7 +78,7 @@ class RunnerControllerTest {
                 new TokenUsage(10, 5),
                 LLMResponse.FinishReason.END,
                 123L, 0.0);
-        when(service.chat(any(LLMRequest.class), any(ClaudeCliCommandBuilder.ToolMode.class), any(), any(), any(), anyBoolean(), any()))
+        when(service.chat(any(LLMRequest.class), any(ClaudeCliCommandBuilder.ToolMode.class), any(), any(), any(), anyBoolean(), any(), any()))
                 .thenReturn(llmResp);
 
         RunnerChatResponse out = controller.chat("secret-test-key", req);
@@ -88,7 +88,7 @@ class RunnerControllerTest {
         assertThat(out.getContent()).isEqualTo("ok");
         assertThat(out.getFinishReason()).isEqualTo("END");
         assertThat(out.getUsage()).containsEntry("input_tokens", 10).containsEntry("output_tokens", 5);
-        verify(service, times(1)).chat(any(), any(), any(), any(), any(), anyBoolean(), any());
+        verify(service, times(1)).chat(any(), any(), any(), any(), any(), anyBoolean(), any(), any());
     }
 
     @Test
@@ -102,7 +102,7 @@ class RunnerControllerTest {
                 new TokenUsage(0, 0),
                 LLMResponse.FinishReason.TOOL_USE,
                 10L, 0.0);
-        when(service.chat(any(), any(), any(), any(), any(), anyBoolean(), any())).thenReturn(llmResp);
+        when(service.chat(any(), any(), any(), any(), any(), anyBoolean(), any(), any())).thenReturn(llmResp);
 
         RunnerChatResponse out = controller.chat("secret-test-key", req);
 
@@ -208,7 +208,7 @@ class RunnerControllerTest {
                 List.of(new ContentBlock.Text("ok")),
                 List.of(), new TokenUsage(0, 0),
                 LLMResponse.FinishReason.END, 1L, 0.0);
-        when(service.chat(any(), any(), any(), any(), any(), anyBoolean(), any())).thenReturn(llmResp);
+        when(service.chat(any(), any(), any(), any(), any(), anyBoolean(), any(), any())).thenReturn(llmResp);
 
         RunnerChatResponse out = controller.chat(null, req);
         assertThat(out.getContent()).isEqualTo("ok");
@@ -222,7 +222,7 @@ class RunnerControllerTest {
         LLMResponse llmResp = new LLMResponse("id-1", "m", List.of(new ContentBlock.Text("ok")), List.of(),
                 new TokenUsage(1, 1), LLMResponse.FinishReason.END, 1L, 0.0);
         ArgumentCaptor<LLMRequest> captor = ArgumentCaptor.forClass(LLMRequest.class);
-        when(service.chat(captor.capture(), any(), any(), any(), any(), anyBoolean(), any())).thenReturn(llmResp);
+        when(service.chat(captor.capture(), any(), any(), any(), any(), anyBoolean(), any(), any())).thenReturn(llmResp);
 
         controller.chat("secret-test-key", req);
 
@@ -234,15 +234,15 @@ class RunnerControllerTest {
     void thinkingReachesService() {
         LLMResponse llmResp = new LLMResponse("id-1", "m", List.of(new ContentBlock.Text("ok")), List.of(),
                 new TokenUsage(1, 1), LLMResponse.FinishReason.END, 1L, 0.0);
-        when(service.chat(any(), any(), any(), any(), any(), anyBoolean(), any())).thenReturn(llmResp);
+        when(service.chat(any(), any(), any(), any(), any(), anyBoolean(), any(), any())).thenReturn(llmResp);
         RunnerChatRequest off = sampleRequest();
         off.setThinking(false);
 
         controller.chat("secret-test-key", off);
         controller.chat("secret-test-key", sampleRequest());
 
-        verify(service).chat(any(), any(), any(), any(), any(), anyBoolean(), eq(Boolean.FALSE));
-        verify(service).chat(any(), any(), any(), any(), any(), anyBoolean(), isNull());
+        verify(service).chat(any(), any(), any(), any(), any(), anyBoolean(), eq(Boolean.FALSE), any());
+        verify(service).chat(any(), any(), any(), any(), any(), anyBoolean(), isNull(), any());
     }
 
     @Test
@@ -254,6 +254,55 @@ class RunnerControllerTest {
         assertThatThrownBy(() -> controller.chat("secret-test-key", req))
                 .isInstanceOf(ResponseStatusException.class)
                 .hasMessageContaining("skill_set");
-        verify(service, never()).chat(any(), any(), any(), any(), any(), anyBoolean(), any());
+        verify(service, never()).chat(any(), any(), any(), any(), any(), anyBoolean(), any(), any());
+    }
+
+    private static LLMResponse okResponse() {
+        return new LLMResponse("id-1", "m", List.of(new ContentBlock.Text("ok")), List.of(),
+                new TokenUsage(1, 1), LLMResponse.FinishReason.END, 1L, 0.0);
+    }
+
+    @Test
+    @DisplayName("CR-192 TC-TURN-004: turn_timeout_ms 는 턴 시한으로 읽고, 받은 때 센 시한을 서비스에 넘긴다")
+    void turnTimeoutReachesService() {
+        RunnerChatRequest req = sampleRequest();
+        req.setTurnTimeoutMs(1_800_000L);
+        com.platform.runner.claudecli.TurnTimeout counted =
+                new com.platform.runner.claudecli.TurnTimeout(java.time.Duration.ofMinutes(30), 1L);
+        ArgumentCaptor<LLMRequest> asked = ArgumentCaptor.forClass(LLMRequest.class);
+        when(service.turnTimeoutFor(asked.capture())).thenReturn(counted);
+        when(service.chat(any(), any(), any(), any(), any(), anyBoolean(), any(), any())).thenReturn(okResponse());
+
+        controller.chat("secret-test-key", req);
+
+        assertThat(asked.getValue().turnTimeout()).isEqualTo(java.time.Duration.ofSeconds(1800));
+        verify(service).chat(any(), any(), any(), any(), any(), anyBoolean(), any(), eq(counted));
+    }
+
+    @Test
+    @DisplayName("CR-192 TC-TURN-004: turn_timeout_ms 가 없거나 0 이면 턴 시한을 비운다")
+    void missingOrZeroTurnTimeoutIsEmpty() {
+        RunnerChatRequest zero = sampleRequest();
+        zero.setTurnTimeoutMs(0L);
+        ArgumentCaptor<LLMRequest> asked = ArgumentCaptor.forClass(LLMRequest.class);
+        when(service.turnTimeoutFor(asked.capture())).thenReturn(null);
+        when(service.chat(any(), any(), any(), any(), any(), anyBoolean(), any(), any())).thenReturn(okResponse());
+
+        controller.chat("secret-test-key", sampleRequest());
+        controller.chat("secret-test-key", zero);
+
+        assertThat(asked.getAllValues()).extracting(LLMRequest::turnTimeout).containsExactly(null, null);
+    }
+
+    @Test
+    @DisplayName("CR-192 TC-TURN-004: 요청 본문의 turn_timeout_ms 를 읽고 모르는 칸은 넘긴다")
+    void turnTimeoutFieldIsReadAndUnknownFieldsIgnored() throws Exception {
+        com.fasterxml.jackson.databind.ObjectMapper om =
+                org.springframework.http.converter.json.Jackson2ObjectMapperBuilder.json().build();
+
+        RunnerChatRequest req = om.readValue(
+                "{\"run_id\":\"run-1\",\"turn_timeout_ms\":1800000,\"later_field\":\"x\"}", RunnerChatRequest.class);
+
+        assertThat(req.getTurnTimeoutMs()).isEqualTo(1_800_000L);
     }
 }

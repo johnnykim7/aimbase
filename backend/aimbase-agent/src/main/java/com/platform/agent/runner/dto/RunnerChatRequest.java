@@ -90,6 +90,16 @@ public class RunnerChatRequest {
     @JsonProperty("thinking")
     private Boolean thinking;
 
+    /**
+     * CR-192: 이 요청의 턴 시한 밀리초(BIZ-310). 서버는 AGENT_CALL 단계에 timeout_ms 가 있을 때만 싣는다.
+     * 없거나 0 이하면 실행기 설정 turn-timeout-seconds 를 쓴다.
+     */
+    @JsonProperty("turn_timeout_ms")
+    private Long turnTimeoutMs;
+
+    public Long getTurnTimeoutMs() { return turnTimeoutMs; }
+    public void setTurnTimeoutMs(Long turnTimeoutMs) { this.turnTimeoutMs = turnTimeoutMs; }
+
     public String getRunId() { return runId; }
     public void setRunId(String runId) { this.runId = runId; }
     public String getModel() { return model; }

@@ -139,6 +139,8 @@ platform:
   llm:
     anthropic-cli:
       http-timeout-seconds: ${ANTHROPIC_CLI_HTTP_TIMEOUT_SECONDS:300}
+      # CR-192: AGENT_CALL 단계 시한을 실은 요청은 (단계 시한 + 이 여유)와 위 값 가운데 긴 쪽만큼 실행기를 기다린다(BIZ-310)
+      turn-timeout-margin-seconds: ${ANTHROPIC_CLI_TURN_TIMEOUT_MARGIN_SECONDS:60}
   # ─── 압축 임계값 (PRD-206, CR-030 Phase 5) ─────────────────────────
   # 퍼센트 단위 (70 = 70%). 환경변수 PLATFORM_*_PCT가 우선.
   compaction:

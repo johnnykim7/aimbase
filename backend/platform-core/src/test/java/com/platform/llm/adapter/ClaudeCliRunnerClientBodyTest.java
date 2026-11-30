@@ -81,4 +81,37 @@ class ClaudeCliRunnerClientBodyTest {
         return new LLMRequest("claude-sonnet-4-5", List.of(UnifiedMessage.ofText(UnifiedMessage.Role.USER, "go")),
                 null, config, true, "run-1");
     }
+
+    /** CR-192 TC-TURN-003: 단계 시한이 있을 때만 실행기 턴 시한을 싣고, 서버는 그보다 여유 있게 기다린다(BIZ-310). */
+    @Test
+    void turn_timeout_is_sent_and_server_waits_longer() {
+        ClaudeCliRunnerClient client = new ClaudeCliRunnerClient(
+                java.net.http.HttpClient.newHttpClient(), java.time.Duration.ofSeconds(660), java.time.Duration.ofSeconds(60));
+        LLMRequest thirtyMin = request().withTurnTimeout(java.time.Duration.ofMillis(1_800_000));
+
+        assertThat(ClaudeCliRunnerClient.buildBody(thirtyMin, "AIMBASE", null, null, true, null).get("turn_timeout_ms"))
+                .isEqualTo(1_800_000L);
+        assertThat(client.requestTimeoutFor(thirtyMin)).isEqualTo(java.time.Duration.ofSeconds(1860));
+    }
+
+    /** CR-192 TC-TURN-003: 턴 시한이 서버 대기보다 짧으면 서버 대기는 설정값 그대로. */
+    @Test
+    void short_turn_timeout_keeps_configured_server_wait() {
+        ClaudeCliRunnerClient client = new ClaudeCliRunnerClient(
+                java.net.http.HttpClient.newHttpClient(), java.time.Duration.ofSeconds(660), java.time.Duration.ofSeconds(60));
+
+        assertThat(client.requestTimeoutFor(request().withTurnTimeout(java.time.Duration.ofMillis(300_000))))
+                .isEqualTo(java.time.Duration.ofSeconds(660));
+    }
+
+    /** CR-192 TC-TURN-003: 턴 시한이 없으면 필드를 싣지 않고 서버 대기는 설정값. */
+    @Test
+    void no_turn_timeout_sends_no_field() {
+        ClaudeCliRunnerClient client = new ClaudeCliRunnerClient(
+                java.net.http.HttpClient.newHttpClient(), java.time.Duration.ofSeconds(660), java.time.Duration.ofSeconds(60));
+
+        assertThat(ClaudeCliRunnerClient.buildBody(request(), "AIMBASE", null, null, true, null))
+                .doesNotContainKey("turn_timeout_ms");
+        assertThat(client.requestTimeoutFor(request())).isEqualTo(java.time.Duration.ofSeconds(660));
+    }
 }

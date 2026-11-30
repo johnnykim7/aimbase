@@ -7,9 +7,11 @@ import com.platform.llm.model.UnifiedMessage;
 import com.platform.runner.claudecli.ClaudeCliCommandBuilder;
 import com.platform.runner.claudecli.ClaudeCliWorker;
 import com.platform.runner.claudecli.ClaudeCliWorkerPool;
+import com.platform.runner.claudecli.TurnTimeout;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -26,13 +28,44 @@ public class RunnerService {
 
     private static final Logger log = LoggerFactory.getLogger(RunnerService.class);
 
+    /** CR-192: RunnerProperties.maxTurnTimeoutSeconds 기본값과 같다. */
+    static final long DEFAULT_MAX_TURN_TIMEOUT_SECONDS = 3600L;
+
     private final ClaudeCliWorkerPool workerPool;
     private final String defaultModel;
+    /** CR-192: 요청 턴 시한의 상한. null 이면 상한 없음(BIZ-310). */
+    private final Duration maxTurnTimeout;
 
 
     public RunnerService(ClaudeCliWorkerPool workerPool, String defaultModel) {
+        this(workerPool, defaultModel, DEFAULT_MAX_TURN_TIMEOUT_SECONDS);
+    }
+
+    public RunnerService(ClaudeCliWorkerPool workerPool, String defaultModel, long maxTurnTimeoutSeconds) {
         this.workerPool = workerPool;
         this.defaultModel = defaultModel;
+        this.maxTurnTimeout = maxTurnTimeoutSeconds > 0 ? Duration.ofSeconds(maxTurnTimeoutSeconds) : null;
+    }
+
+    /**
+     * CR-192: 요청 하나의 턴 시한을 정한다(BIZ-310). 요청을 받은 때 부른다. 요청이 시한을 싣지 않았으면 null 이고
+     * 일꾼은 설정값을 턴 시작부터 센다. 실은 시한은 지금부터 세고, 상한보다 길면 상한으로 줄인다.
+     */
+    public TurnTimeout turnTimeoutFor(LLMRequest request) {
+        return turnTimeoutFor(request, System.currentTimeMillis());
+    }
+
+    TurnTimeout turnTimeoutFor(LLMRequest request, long receivedAtMs) {
+        Duration asked = request.turnTimeout();
+        if (asked == null || asked.isZero() || asked.isNegative()) return null;
+        Duration limit = asked;
+        if (maxTurnTimeout != null && asked.compareTo(maxTurnTimeout) > 0) {
+            log.warn("run={} 요청 턴 시한 {}초가 상한 {}초보다 길어 상한으로 줄입니다",
+                    request.sessionId(), asked.toSeconds(), maxTurnTimeout.toSeconds());
+            limit = maxTurnTimeout;
+        }
+        log.info("run={} 요청 턴 시한 {}초, 받은 때부터 셉니다", request.sessionId(), limit.toSeconds());
+        return new TurnTimeout(limit, receivedAtMs);
     }
 
     public LLMResponse chat(LLMRequest request, ClaudeCliCommandBuilder.ToolMode toolMode,
@@ -57,8 +90,16 @@ public class RunnerService {
     public LLMResponse chat(LLMRequest request, ClaudeCliCommandBuilder.ToolMode toolMode,
                             String configDir, String systemPromptOverride, List<String> allowedTools,
                             boolean disallowSubagent, Boolean thinking) {
+        return chat(request, toolMode, configDir, systemPromptOverride, allowedTools, disallowSubagent, thinking,
+                turnTimeoutFor(request));
+    }
+
+    /** CR-192: 요청을 받은 때 {@link #turnTimeoutFor} 로 정한 턴 시한을 넘기는 오버로드. null 이면 일꾼 설정값. */
+    public LLMResponse chat(LLMRequest request, ClaudeCliCommandBuilder.ToolMode toolMode,
+                            String configDir, String systemPromptOverride, List<String> allowedTools,
+                            boolean disallowSubagent, Boolean thinking, TurnTimeout turnTimeout) {
         return runTurn(request, toolMode, configDir, systemPromptOverride, null, allowedTools, null,
-                disallowSubagent, thinking, null);
+                disallowSubagent, thinking, null, turnTimeout);
     }
 
     public LLMResponse chatStream(LLMRequest request, ClaudeCliCommandBuilder.ToolMode toolMode,
@@ -72,7 +113,7 @@ public class RunnerService {
                                   String configDir, String systemPromptOverride,
                                   Consumer<String> deltaConsumer, List<String> allowedTools) {
         return runTurn(request, toolMode, configDir, systemPromptOverride, deltaConsumer, allowedTools, null, false,
-                null, null);
+                null, null, turnTimeoutFor(request));
     }
 
     /** CR-108: 도구 관찰 실시간 콜백(observeConsumer) 전달 오버로드. */
@@ -100,8 +141,19 @@ public class RunnerService {
                                   Consumer<String> deltaConsumer, List<String> allowedTools,
                                   Consumer<com.platform.llm.model.LLMStreamChunk.ObservedTool> observeConsumer,
                                   boolean disallowSubagent, Boolean thinking, Consumer<String> thinkingConsumer) {
+        return chatStream(request, toolMode, configDir, systemPromptOverride, deltaConsumer, allowedTools,
+                observeConsumer, disallowSubagent, thinking, thinkingConsumer, turnTimeoutFor(request));
+    }
+
+    /** CR-192: 요청을 받은 때 {@link #turnTimeoutFor} 로 정한 턴 시한을 넘기는 오버로드. null 이면 일꾼 설정값. */
+    public LLMResponse chatStream(LLMRequest request, ClaudeCliCommandBuilder.ToolMode toolMode,
+                                  String configDir, String systemPromptOverride,
+                                  Consumer<String> deltaConsumer, List<String> allowedTools,
+                                  Consumer<com.platform.llm.model.LLMStreamChunk.ObservedTool> observeConsumer,
+                                  boolean disallowSubagent, Boolean thinking, Consumer<String> thinkingConsumer,
+                                  TurnTimeout turnTimeout) {
         return runTurn(request, toolMode, configDir, systemPromptOverride,
-                deltaConsumer, allowedTools, observeConsumer, disallowSubagent, thinking, thinkingConsumer);
+                deltaConsumer, allowedTools, observeConsumer, disallowSubagent, thinking, thinkingConsumer, turnTimeout);
     }
 
     /**
@@ -156,7 +208,8 @@ public class RunnerService {
                                 String configDir, String systemPromptOverride,
                                 Consumer<String> deltaConsumer, List<String> allowedTools,
                                 Consumer<com.platform.llm.model.LLMStreamChunk.ObservedTool> observeConsumer,
-                                boolean disallowSubagent, Boolean thinking, Consumer<String> thinkingConsumer) {
+                                boolean disallowSubagent, Boolean thinking, Consumer<String> thinkingConsumer,
+                                TurnTimeout turnTimeout) {
         String runId = request.sessionId();
         if (runId == null || runId.isBlank()) {
             throw new IllegalArgumentException("run_id (sessionId) required");
@@ -181,16 +234,17 @@ public class RunnerService {
             // CR-108: deltaConsumer 또는 observeConsumer 중 하나라도 있으면 스트림 경로
             // (observeConsumer 만 있어도 turn 도중 도구 관찰을 실시간 흘려야 하므로).
             if (deltaConsumer != null || observeConsumer != null || thinkingConsumer != null) {
-                return worker.turnStream(messages, isFirst, deltaConsumer, observeConsumer, thinkingConsumer, thinking);
+                return worker.turnStream(messages, isFirst, deltaConsumer, observeConsumer, thinkingConsumer, thinking,
+                        turnTimeout);
             }
             if (isFirst) {
-                return worker.turnFirst(messages, thinking);
+                return worker.turnFirst(messages, thinking, turnTimeout);
             }
             // CR-178: 마지막 질문만 넘기면 이번 질문 몫 시스템 지시가 빠진다. 대화째 넘기고 워커가 스트리밍과 같은 규칙으로 자른다.
             if (messages == null || messages.isEmpty()) {
                 throw new IllegalArgumentException("messages empty");
             }
-            return worker.turn(messages, thinking);
+            return worker.turn(messages, thinking, turnTimeout);
         } catch (RuntimeException e) {
             // CR-109: 예외(특히 turn timeout = ClaudeCliTimeoutException) 시 worker 를 닫는다.
             // 닫지 않으면 살아있는 claude CLI 프로세스가 누수된다(운영 좀비 누적). shutdownForRun 이

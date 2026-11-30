@@ -83,7 +83,17 @@ public class RunnerAutoConfiguration {
 
     @Bean
     public RunnerService runnerService(ClaudeCliWorkerPool pool, RunnerProperties props) {
-        return new RunnerService(pool, props.getDefaultModel());
+        return new RunnerService(pool, props.getDefaultModel(), props.getMaxTurnTimeoutSeconds());
+    }
+
+    /** CR-192: 실행기 실시간 응답 시한을 받을 수 있는 가장 긴 요청보다 짧지 않게 맞춘다(BIZ-310). */
+    @Bean
+    public RunnerAsyncTimeoutConfigurer runnerAsyncTimeoutConfigurer(
+            RunnerProperties props,
+            org.springframework.beans.factory.ObjectProvider<org.springframework.boot.autoconfigure.web.servlet.WebMvcProperties> mvc) {
+        org.springframework.boot.autoconfigure.web.servlet.WebMvcProperties m = mvc.getIfAvailable();
+        Duration configured = m != null ? m.getAsync().getRequestTimeout() : null;
+        return new RunnerAsyncTimeoutConfigurer(configured != null ? configured.toMillis() : null, props);
     }
 
     @Bean

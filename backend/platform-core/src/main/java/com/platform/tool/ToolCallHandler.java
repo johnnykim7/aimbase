@@ -333,6 +333,27 @@ public class ToolCallHandler {
             Map<String, Object> responseSchema,
             String toolModeOverride,
             String systemPromptOverride) {
+        return executeLoop(adapter, resolvedModel, messages, config, sessionId, toolRegistry, toolFilter,
+                toolChoice, toolContext, responseSchema, toolModeOverride, systemPromptOverride, null);
+    }
+
+    /**
+     * CR-192: CLI 실행기 턴 시한(BIZ-310)까지 받는 버전. CLI 어댑터 경로(executeCliStreaming)만 쓰고 그 밖에는 무시한다.
+     */
+    public LLMResponse executeLoop(
+            LLMAdapter adapter,
+            String resolvedModel,
+            List<UnifiedMessage> messages,
+            ModelConfig config,
+            String sessionId,
+            ToolRegistry toolRegistry,
+            ToolFilterContext toolFilter,
+            String toolChoice,
+            ToolContext toolContext,
+            Map<String, Object> responseSchema,
+            String toolModeOverride,
+            String systemPromptOverride,
+            java.time.Duration turnTimeout) {
 
         // CR-108: CLI 어댑터는 도구 루프를 자기 프로세스 안에서 완결한다 (CR-050 Phase 9).
         // 외부 도구 루프(아래 for) 를 돌 필요가 없고, 대신 chatStream 으로 호출해
@@ -341,7 +362,7 @@ public class ToolCallHandler {
         if (com.platform.llm.adapter.ClaudeCliAdapter.PROVIDER.equals(adapter.getProvider())) {
             return executeCliStreaming(adapter, resolvedModel, messages, config,
                     sessionId, toolRegistry, toolFilter, toolContext, responseSchema,
-                    toolModeOverride, systemPromptOverride);
+                    toolModeOverride, systemPromptOverride, turnTimeout);
         }
 
         List<UnifiedMessage> mutableMessages = new ArrayList<>(messages);
@@ -974,7 +995,7 @@ public class ToolCallHandler {
             LLMAdapter adapter, String resolvedModel, List<UnifiedMessage> messages,
             ModelConfig config, String sessionId, ToolRegistry toolRegistry,
             ToolFilterContext toolFilter, ToolContext ctx, Map<String, Object> responseSchema,
-            String toolModeOverride, String systemPromptOverride) {
+            String toolModeOverride, String systemPromptOverride, java.time.Duration turnTimeout) {
 
         // CLI 는 도구를 자기 MCP 채널로 받지만, allowed_tools 산출을 위해 도구 목록은 그대로 전달.
         List<UnifiedToolDef> filteredTools = toolRegistry.getToolDefs(toolFilter);
@@ -991,7 +1012,9 @@ public class ToolCallHandler {
                 // CR-147: 러너가 MCP 머리글로 돌려줘 서버 쪽 스킬 도구가 단계가 고정한 판을 쓴다(BIZ-123)
                 .withSkillSet(ctx != null ? ctx.skillSet() : null)
                 // CR-183, CR-182: 대화 요청이면 러너가 통로(aimbase-data)를 붙인다(BIZ-222, BIZ-210)
-                .withDataChannel(ctx != null ? ctx.sessionId() : null, DataChannelTools.of(toolFilter));
+                .withDataChannel(ctx != null ? ctx.sessionId() : null, DataChannelTools.of(toolFilter))
+                // CR-192: AGENT_CALL 단계 시한을 실행기 턴 시한으로 넘긴다(BIZ-310)
+                .withTurnTimeout(turnTimeout);
 
         final java.util.UUID runId = (ctx != null && ctx.workflowRunId() != null)
                 ? parseUuidSafe(ctx.workflowRunId()) : null;

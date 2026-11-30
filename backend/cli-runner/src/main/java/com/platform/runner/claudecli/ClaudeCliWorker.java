@@ -421,12 +421,12 @@ public class ClaudeCliWorker implements AutoCloseable {
 
     /** CR-175: 첫 턴. {@code thinking} 이 null 이 아니면 질문 앞에 깊게 생각하기를 맞춘다. */
     public LLMResponse turnFirst(List<UnifiedMessage> messages, Boolean thinking) {
-        return turnInternal0(messages, true, null, null, null, thinking);
+        return turnInternal0(messages, true, null, null, null, thinking, null);
     }
 
     /** CR-175: 이후 턴. {@code thinking} 이 null 이 아니면 질문 앞에 깊게 생각하기를 맞춘다. */
     public LLMResponse turn(UnifiedMessage lastUser, Boolean thinking) {
-        return turnInternal0(List.of(lastUser), false, null, null, null, thinking);
+        return turnInternal0(List.of(lastUser), false, null, null, null, thinking, null);
     }
 
     /**
@@ -434,7 +434,7 @@ public class ClaudeCliWorker implements AutoCloseable {
      * 이번 질문과 이번 질문 몫 시스템 지시만 쓴다.
      */
     public LLMResponse turn(List<UnifiedMessage> messages, Boolean thinking) {
-        return turnInternal0(messages, false, null, null, null, thinking);
+        return turnInternal0(messages, false, null, null, null, thinking, null);
     }
 
     /** 이후 턴: 마지막 user 메시지만 주입 (CLI가 이전 맥락 유지). */
@@ -448,7 +448,7 @@ public class ClaudeCliWorker implements AutoCloseable {
      */
     public LLMResponse turnStream(List<UnifiedMessage> messages, boolean first,
                                    Consumer<String> deltaConsumer) {
-        return turnInternal0(messages, first, deltaConsumer, null, null, null);
+        return turnInternal0(messages, first, deltaConsumer, null, null, null, null);
     }
 
     /**
@@ -459,7 +459,7 @@ public class ClaudeCliWorker implements AutoCloseable {
     public LLMResponse turnStream(List<UnifiedMessage> messages, boolean first,
                                    Consumer<String> deltaConsumer,
                                    Consumer<com.platform.llm.model.LLMStreamChunk.ObservedTool> observeConsumer) {
-        return turnInternal0(messages, first, deltaConsumer, observeConsumer, null, null);
+        return turnInternal0(messages, first, deltaConsumer, observeConsumer, null, null, null);
     }
 
     /**
@@ -470,7 +470,28 @@ public class ClaudeCliWorker implements AutoCloseable {
                                    Consumer<String> deltaConsumer,
                                    Consumer<com.platform.llm.model.LLMStreamChunk.ObservedTool> observeConsumer,
                                    Consumer<String> thinkingConsumer, Boolean thinking) {
-        return turnInternal0(messages, first, deltaConsumer, observeConsumer, thinkingConsumer, thinking);
+        return turnInternal0(messages, first, deltaConsumer, observeConsumer, thinkingConsumer, thinking, null);
+    }
+
+    /**
+     * CR-192: 요청 하나의 턴 시한(BIZ-310)으로 끊는 첫 턴. {@code turnTimeout} 이 null 이면 일꾼 설정값을 턴 시작부터 센다.
+     */
+    public LLMResponse turnFirst(List<UnifiedMessage> messages, Boolean thinking, TurnTimeout turnTimeout) {
+        return turnInternal0(messages, true, null, null, null, thinking, turnTimeout);
+    }
+
+    /** CR-192: 요청 하나의 턴 시한으로 끊는 이후 턴. 대화를 자르는 규칙은 {@link #turn(List, Boolean)} 과 같다. */
+    public LLMResponse turn(List<UnifiedMessage> messages, Boolean thinking, TurnTimeout turnTimeout) {
+        return turnInternal0(messages, false, null, null, null, thinking, turnTimeout);
+    }
+
+    /** CR-192: 요청 하나의 턴 시한으로 끊는 스트리밍 턴. 나머지는 CR-175 스트리밍 턴과 같다. */
+    public LLMResponse turnStream(List<UnifiedMessage> messages, boolean first,
+                                   Consumer<String> deltaConsumer,
+                                   Consumer<com.platform.llm.model.LLMStreamChunk.ObservedTool> observeConsumer,
+                                   Consumer<String> thinkingConsumer, Boolean thinking,
+                                   TurnTimeout turnTimeout) {
+        return turnInternal0(messages, first, deltaConsumer, observeConsumer, thinkingConsumer, thinking, turnTimeout);
     }
 
     public String getSessionId() {
@@ -559,17 +580,18 @@ public class ClaudeCliWorker implements AutoCloseable {
     // ─── 내부 ────────────────────────────────────────────────────────────
 
     private LLMResponse turnInternal(List<UnifiedMessage> messages, boolean first) {
-        return turnInternal0(messages, first, null, null, null, null);
+        return turnInternal0(messages, first, null, null, null, null, null);
     }
 
     private LLMResponse turnInternal0(List<UnifiedMessage> messages, boolean first,
                                        Consumer<String> deltaConsumer,
                                        Consumer<com.platform.llm.model.LLMStreamChunk.ObservedTool> observeConsumer,
-                                       Consumer<String> thinkingConsumer, Boolean thinking) {
+                                       Consumer<String> thinkingConsumer, Boolean thinking,
+                                       TurnTimeout requestTimeout) {
         if (process == null || !process.isAlive()) {
             throw new ClaudeCliException("Worker not running");
         }
-        turnLock.lock();
+        acquireTurnLock(requestTimeout);
         long start = System.currentTimeMillis();
         lastActivityMs = start; // CR-121: reaper idle 판정 갱신
         try {
@@ -593,7 +615,7 @@ public class ClaudeCliWorker implements AutoCloseable {
             if (first) firstTurnSent = true;
 
             try {
-                return awaitResult(start, deltaConsumer, observeConsumer, thinkingConsumer);
+                return awaitResult(start, deltaConsumer, observeConsumer, thinkingConsumer, requestTimeout);
             } finally {
                 // 끝난 뒤 늦게 온 멈춤은 CLI 가 쉬는 중에 받아 응답만 하고 넘긴다. 다음 질문보다 먼저 쓰이므로
                 // 다음 턴을 멈추지 않는다.
@@ -898,10 +920,38 @@ public class ClaudeCliWorker implements AutoCloseable {
         return sb.toString();
     }
 
+    /**
+     * CR-192: 요청 시한이 있으면 같은 일꾼의 앞 턴을 기다리는 것도 그 시한 안에서만 한다(BIZ-310).
+     * 시한이 없으면 지금처럼 앞 턴이 끝날 때까지 기다린다.
+     */
+    private void acquireTurnLock(TurnTimeout requestTimeout) {
+        if (requestTimeout == null) {
+            turnLock.lock();
+            return;
+        }
+        long remaining = requestTimeout.remainingMs(System.currentTimeMillis());
+        boolean locked;
+        try {
+            locked = remaining > 0 && turnLock.tryLock(remaining, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
+            throw new ClaudeCliException("interrupted while waiting for the previous turn");
+        }
+        if (!locked) {
+            throw new ClaudeCliTimeoutException(timeoutMessage(requestTimeout.limitSeconds()));
+        }
+    }
+
+    private static String timeoutMessage(long seconds) {
+        return "turn timeout after " + seconds + "s";
+    }
+
     private LLMResponse awaitResult(long startMs, Consumer<String> deltaConsumer,
                                      Consumer<com.platform.llm.model.LLMStreamChunk.ObservedTool> observeConsumer,
-                                     Consumer<String> thinkingConsumer) {
-        long deadline = startMs + turnTimeout.toMillis();
+                                     Consumer<String> thinkingConsumer, TurnTimeout requestTimeout) {
+        // CR-192: 요청 시한은 실행기가 요청을 받은 때부터, 없으면 일꾼 설정값을 턴 시작부터 센다(BIZ-310).
+        long deadline = requestTimeout != null ? requestTimeout.deadlineMs() : startMs + turnTimeout.toMillis();
+        long limitSeconds = requestTimeout != null ? requestTimeout.limitSeconds() : turnTimeout.toSeconds();
         StringBuilder assistantBuffer = new StringBuilder();
         TokenUsage usage = new TokenUsage(0, 0);
         double costUsd = 0.0;
@@ -924,8 +974,7 @@ public class ClaudeCliWorker implements AutoCloseable {
         while (true) {
             long remaining = deadline - System.currentTimeMillis();
             if (remaining <= 0) {
-                throw new ClaudeCliTimeoutException(
-                        "turn timeout after " + turnTimeout.toSeconds() + "s");
+                throw new ClaudeCliTimeoutException(timeoutMessage(limitSeconds));
             }
             StreamEvent ev;
             try {

@@ -13,6 +13,7 @@ import com.platform.llm.model.ModelConfig;
 import com.platform.llm.model.UnifiedMessage;
 import com.platform.runner.claudecli.ClaudeCliCommandBuilder;
 import com.platform.runner.claudecli.ClaudeCliException;
+import com.platform.runner.claudecli.TurnTimeout;
 import com.platform.tool.SkillRef;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -112,11 +113,13 @@ public class RunnerController {
         validate(req);
 
         LLMRequest llmRequest = toLlmRequest(req);
+        // CR-192: 턴 시한은 요청을 받은 이때부터 센다(BIZ-310)
+        TurnTimeout turnTimeout = service.turnTimeoutFor(llmRequest);
         ClaudeCliCommandBuilder.ToolMode toolMode = parseToolMode(req.getToolMode());
 
         LLMResponse resp = service.chat(llmRequest, toolMode, req.getConfigDir(),
                 req.getSystemPromptOverride(), req.getAllowedTools(),
-                Boolean.TRUE.equals(req.getDisallowSubagent()), req.getThinking()); // CR-117, CR-175
+                Boolean.TRUE.equals(req.getDisallowSubagent()), req.getThinking(), turnTimeout); // CR-117, CR-175
         return toResponse(req.getRunId(), resp);
     }
 
@@ -128,6 +131,8 @@ public class RunnerController {
         validate(req);
 
         LLMRequest llmRequest = toLlmRequest(req);
+        // CR-192: 턴 시한은 요청을 받은 이때부터 센다. 응답을 흘리는 작업이 줄 서 기다린 시간도 그 안에 든다(BIZ-310)
+        TurnTimeout turnTimeout = service.turnTimeoutFor(llmRequest);
         ClaudeCliCommandBuilder.ToolMode toolMode = parseToolMode(req.getToolMode());
 
         StreamingResponseBody body = (OutputStream out) -> {
@@ -153,7 +158,8 @@ public class RunnerController {
                         Boolean.TRUE.equals(req.getDisallowSubagent()), // CR-117
                         req.getThinking(),
                         // CR-175: CLI 생각 블록을 답 글과 따로 흘려 위젯 생각 접기로 보낸다.
-                        thought -> emitNdjsonUnchecked(out, Map.of("type", "thinking", "delta", thought)));
+                        thought -> emitNdjsonUnchecked(out, Map.of("type", "thinking", "delta", thought)),
+                        turnTimeout);
                 Map<String, Object> done = new LinkedHashMap<>();
                 done.put("type", "result");
                 done.put("run_id", req.getRunId());
@@ -266,7 +272,10 @@ public class RunnerController {
         return new LLMRequest(model, messages, null, config, true, req.getRunId())
                 .withWorkingDirectory(req.getWorkingDirectory())
                 .withSkillSet(toSkillSet(req.getSkillSet()))
-                .withDataChannel(req.getDataSessionId(), DataChannelTools.open(req.getChannelTools()));
+                .withDataChannel(req.getDataSessionId(), DataChannelTools.open(req.getChannelTools()))
+                // CR-192: 0 이하는 싣지 않은 것으로 본다(BIZ-310)
+                .withTurnTimeout(req.getTurnTimeoutMs() != null && req.getTurnTimeoutMs() > 0
+                        ? java.time.Duration.ofMillis(req.getTurnTimeoutMs()) : null);
     }
 
     /** CR-147: skill_set 항목을 판까지 받는다. 깨진 항목은 최신 판으로 넘어가지 않게 400 이다(BIZ-123). */

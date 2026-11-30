@@ -26,6 +26,8 @@ import java.util.Map;
  * @param requireTextOutput CR-117: true(기본) 면 turn 이 텍스트/structured 둘 다 비면 FAILED 로 판정(빈응답=실패).
  *        false 면 도구만 쓰고 끝내는 에이전트(빈 텍스트 정상)를 허용 → 빈응답도 COMPLETED 통과. 빈응답 자식 재시도/감지 정책의 토글.
  * @param skills CR-147: AGENT_CALL 단계가 고정한 스킬. null 이면 지정 없음
+ * @param turnTimeoutMs CR-192: CLI 실행기 턴 시한 밀리초(BIZ-310). AGENT_CALL 단계 config 에 timeout_ms 가 있을 때만 채운다.
+ *        null 이면 실행기 설정값을 쓴다. timeoutMs 는 단계 결과를 기다리는 시간이라 값이 없어도 기본 120000 이 들어 따로 둔다.
  */
 public record SubagentRequest(
         String description,
@@ -43,7 +45,8 @@ public record SubagentRequest(
         String resumeSessionId,
         String workspacePath,
         boolean requireTextOutput,
-        SkillAttachment skills
+        SkillAttachment skills,
+        Long turnTimeoutMs
 ) {
     public enum IsolationMode {
         NONE,       // 격리 없이 동일 컨텍스트에서 실행
@@ -116,6 +119,19 @@ public record SubagentRequest(
              workflowRunId, workflowStepId, resumeSessionId, workspacePath, requireTextOutput, null);
     }
 
+    /** CR-192 이전 16-arg 호환 (실행기 턴 시한 없음) */
+    public SubagentRequest(String description, String prompt, String model,
+                           String connectionId, IsolationMode isolation,
+                           boolean runInBackground, long timeoutMs,
+                           Map<String, Object> config, String parentSessionId,
+                           AgentType agentType, String workflowRunId, String workflowStepId,
+                           String resumeSessionId, String workspacePath, boolean requireTextOutput,
+                           SkillAttachment skills) {
+        this(description, prompt, model, connectionId, isolation,
+             runInBackground, timeoutMs, config, parentSessionId, agentType,
+             workflowRunId, workflowStepId, resumeSessionId, workspacePath, requireTextOutput, skills, null);
+    }
+
     public SubagentRequest {
         if (description == null || description.isBlank()) {
             throw new IllegalArgumentException("description is required");
@@ -127,5 +143,6 @@ public record SubagentRequest(
         if (timeoutMs <= 0) timeoutMs = 120_000L;
         if (config == null) config = Map.of();
         if (agentType == null) agentType = AgentType.GENERAL;
+        if (turnTimeoutMs != null && turnTimeoutMs <= 0) turnTimeoutMs = null;
     }
 }

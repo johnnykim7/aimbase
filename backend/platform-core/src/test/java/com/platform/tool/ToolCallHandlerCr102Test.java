@@ -187,4 +187,21 @@ class ToolCallHandlerCr102Test {
                 isNull(), eq("최종 답"), isNull());
         verify(recorder).observedTools(eq(runId), eq("step1"), eq(subagentRunId), eq(observed));
     }
+
+    /** CR-192 TC-TURN-002: CLI 도구 루프는 받은 턴 시한을 실행기로 가는 요청에 싣는다(BIZ-310). */
+    @Test
+    void cliLoopCarriesTurnTimeout() {
+        when(adapter.getProvider()).thenReturn(com.platform.llm.adapter.ClaudeCliAdapter.PROVIDER);
+        when(toolRegistry.getToolDefs(any())).thenReturn(List.of());
+
+        handler.executeLoop(adapter, "anthropic-cli",
+                List.of(UnifiedMessage.ofText(UnifiedMessage.Role.USER, "분석해줘")),
+                ModelConfig.defaults(), "sess-1", toolRegistry, null, null,
+                workflowContext(), null, null, null, java.time.Duration.ofMinutes(30));
+
+        org.mockito.ArgumentCaptor<com.platform.llm.model.LLMRequest> sent =
+                org.mockito.ArgumentCaptor.forClass(com.platform.llm.model.LLMRequest.class);
+        verify(adapter).chatStream(sent.capture(), any());
+        assertThat(sent.getValue().turnTimeout()).isEqualTo(java.time.Duration.ofMinutes(30));
+    }
 }

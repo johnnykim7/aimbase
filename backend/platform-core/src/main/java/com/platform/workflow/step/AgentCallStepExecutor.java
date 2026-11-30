@@ -180,6 +180,9 @@ public class AgentCallStepExecutor implements StepExecutor {
         long timeoutMs = config.containsKey("timeout_ms")
                 ? ((Number) config.get("timeout_ms")).longValue()
                 : 120_000L;
+        // CR-192: 단계가 적은 시한만 CLI 실행기 턴 시한으로 싣는다(BIZ-310). 적지 않았을 때의 120000 은
+        // 서버가 기다리는 기본값이라 실행기에 넘기면 실행기 설정값보다 짧게 끊길 수 있다.
+        Long turnTimeoutMs = config.containsKey("timeout_ms") && timeoutMs > 0 ? timeoutMs : null;
 
         // CR-106: 직전 attempt 가 turn timeout 류로 실패했으면, 이 step·run 의 결정적 childSessionId 를
         // resumeSessionId 로 넘긴다 → 같은 CLI run_id 로 Worker 재사용 + --resume 이어하기(작업장 누적 위 계속).
@@ -216,7 +219,7 @@ public class AgentCallStepExecutor implements StepExecutor {
                 isolation, false, timeoutMs,
                 requestConfig, context.sessionId(), com.platform.agent.AgentType.GENERAL,
                 context.workflowRunId(), stepId, resumeSessionId, context.workspacePath(),
-                requireTextOutput, attachment);
+                requireTextOutput, attachment, turnTimeoutMs);
     }
 
     /** CR-147: config.tools 가 허용 목록이면 스킬 도구 3개를 더한 사본. 허용 목록이 없으면 그대로 둔다. */

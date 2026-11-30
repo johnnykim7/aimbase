@@ -27,6 +27,7 @@ import java.util.Map;
  * @param renderFeatures     CR-183: 위젯이 그릴 수 있는 형식. 값마다 widget.render.<값> 틀을 시스템 안내에 덧붙인다(BIZ-223).
  * @param fileCreate         CR-182: 파일 만들기 도구를 준다. 런타임 설정이 꺼져 있으면 무시한다(BIZ-210).
  * @param turnInstruction    CR-181: 이번 요청에만 마지막 질문 앞에 붙여 모델에 보내는 지시. 대화 기록에는 저장하지 않는다.
+ * @param turnTimeout        CR-192: CLI 실행기 턴 시한(BIZ-310). AGENT_CALL 단계에 timeout_ms 가 있을 때만 채운다. null 이면 실행기 설정값.
  *                            null 이면 없음.
  */
 public record ChatRequest(
@@ -54,7 +55,8 @@ public record ChatRequest(
         boolean dataTools,
         List<String> renderFeatures,
         boolean fileCreate,
-        String turnInstruction
+        String turnInstruction,
+        java.time.Duration turnTimeout
 ) {
     /**
      * CR-178: 위젯 대화 요청이 같이 싣는 값. 요청을 받은 스레드에서 정해 둔다(응답을 흘리는 스레드에는 로그인 정보가 없다).
@@ -245,12 +247,30 @@ public record ChatRequest(
                 toolFilter, toolChoice, responseFormat, connectionGroupId, null);
     }
 
+    /** CR-192 이전 25-arg 호환 (턴 시한 없음) */
+    public ChatRequest(String model, String sessionId, List<UnifiedMessage> messages,
+                       boolean stream, boolean actionsEnabled, String userId,
+                       String ragSourceId, String connectionId,
+                       ToolFilterContext toolFilter, String toolChoice,
+                       ResponseFormat responseFormat, String connectionGroupId,
+                       String workingDirectory,
+                       String workflowRunId, String workflowStepId, String subagentRunId,
+                       String toolModeOverride, String systemPromptOverride,
+                       List<SkillRef> skillSet, Boolean thinkingOverride, WidgetTurn widgetTurn,
+                       boolean dataTools, List<String> renderFeatures, boolean fileCreate,
+                       String turnInstruction) {
+        this(model, sessionId, messages, stream, actionsEnabled, userId, ragSourceId, connectionId,
+                toolFilter, toolChoice, responseFormat, connectionGroupId, workingDirectory,
+                workflowRunId, workflowStepId, subagentRunId, toolModeOverride, systemPromptOverride,
+                skillSet, thinkingOverride, widgetTurn, dataTools, renderFeatures, fileCreate, turnInstruction, null);
+    }
+
     /** CR-147: 단계에 지정한 스킬과 판을 실은 사본. */
     public ChatRequest withSkillSet(List<SkillRef> skillSet) {
         return new ChatRequest(model, sessionId, messages, stream, actionsEnabled, userId, ragSourceId, connectionId,
                 toolFilter, toolChoice, responseFormat, connectionGroupId, workingDirectory,
                 workflowRunId, workflowStepId, subagentRunId, toolModeOverride, systemPromptOverride, skillSet,
-                thinkingOverride, widgetTurn, dataTools, renderFeatures, fileCreate, turnInstruction);
+                thinkingOverride, widgetTurn, dataTools, renderFeatures, fileCreate, turnInstruction, turnTimeout);
     }
 
     /** CR-175: 깊게 생각하기를 지정한 사본. */
@@ -258,7 +278,7 @@ public record ChatRequest(
         return new ChatRequest(model, sessionId, messages, stream, actionsEnabled, userId, ragSourceId, connectionId,
                 toolFilter, toolChoice, responseFormat, connectionGroupId, workingDirectory,
                 workflowRunId, workflowStepId, subagentRunId, toolModeOverride, systemPromptOverride, skillSet, on,
-                widgetTurn, dataTools, renderFeatures, fileCreate, turnInstruction);
+                widgetTurn, dataTools, renderFeatures, fileCreate, turnInstruction, turnTimeout);
     }
 
     /** CR-178: 위젯 값을 실은 사본. */
@@ -266,7 +286,7 @@ public record ChatRequest(
         return new ChatRequest(model, sessionId, messages, stream, actionsEnabled, userId, ragSourceId, connectionId,
                 toolFilter, toolChoice, responseFormat, connectionGroupId, workingDirectory,
                 workflowRunId, workflowStepId, subagentRunId, toolModeOverride, systemPromptOverride, skillSet,
-                thinkingOverride, turn, dataTools, renderFeatures, fileCreate, turnInstruction);
+                thinkingOverride, turn, dataTools, renderFeatures, fileCreate, turnInstruction, turnTimeout);
     }
 
     /** CR-182: 파일 만들기 도구를 달라는 사본. */
@@ -274,7 +294,7 @@ public record ChatRequest(
         return new ChatRequest(model, sessionId, messages, stream, actionsEnabled, userId, ragSourceId, connectionId,
                 toolFilter, toolChoice, responseFormat, connectionGroupId, workingDirectory,
                 workflowRunId, workflowStepId, subagentRunId, toolModeOverride, systemPromptOverride, skillSet,
-                thinkingOverride, widgetTurn, dataTools, renderFeatures, on, turnInstruction);
+                thinkingOverride, widgetTurn, dataTools, renderFeatures, on, turnInstruction, turnTimeout);
     }
 
     /** CR-181: 이번 요청에만 붙일 지시를 실은 사본. */
@@ -282,7 +302,7 @@ public record ChatRequest(
         return new ChatRequest(model, sessionId, messages, stream, actionsEnabled, userId, ragSourceId, connectionId,
                 toolFilter, toolChoice, responseFormat, connectionGroupId, workingDirectory,
                 workflowRunId, workflowStepId, subagentRunId, toolModeOverride, systemPromptOverride, skillSet,
-                thinkingOverride, widgetTurn, dataTools, renderFeatures, fileCreate, instruction);
+                thinkingOverride, widgetTurn, dataTools, renderFeatures, fileCreate, instruction, turnTimeout);
     }
 
     /** CR-161: 그룹이 고른 멤버로 단일 커넥션 요청을 만든다. 그룹은 지워 안에서 다시 고르지 않게 한다. */
@@ -290,7 +310,7 @@ public record ChatRequest(
         return new ChatRequest(model, sessionId, messages, stream, actionsEnabled, userId, ragSourceId, memberConnectionId,
                 toolFilter, toolChoice, responseFormat, null, workingDirectory,
                 workflowRunId, workflowStepId, subagentRunId, toolModeOverride, systemPromptOverride, skillSet,
-                thinkingOverride, widgetTurn, dataTools, renderFeatures, fileCreate, turnInstruction);
+                thinkingOverride, widgetTurn, dataTools, renderFeatures, fileCreate, turnInstruction, turnTimeout);
     }
 
     /**
@@ -301,7 +321,15 @@ public record ChatRequest(
         return new ChatRequest(model, sessionId, messages, stream, actionsEnabled, userId, ragSourceId, connectionId,
                 toolFilter, toolChoice, responseFormat, connectionGroupId, workingDirectory,
                 workflowRunId, workflowStepId, subagentRunId, toolModeOverride, systemPromptOverride, skillSet,
-                thinkingOverride, widgetTurn, dataTools, renderFeatures, fileCreate, turnInstruction);
+                thinkingOverride, widgetTurn, dataTools, renderFeatures, fileCreate, turnInstruction, turnTimeout);
+    }
+
+    /** CR-192: CLI 실행기 턴 시한을 실은 사본(BIZ-310). */
+    public ChatRequest withTurnTimeout(java.time.Duration timeout) {
+        return new ChatRequest(model, sessionId, messages, stream, actionsEnabled, userId, ragSourceId, connectionId,
+                toolFilter, toolChoice, responseFormat, connectionGroupId, workingDirectory,
+                workflowRunId, workflowStepId, subagentRunId, toolModeOverride, systemPromptOverride, skillSet,
+                thinkingOverride, widgetTurn, dataTools, renderFeatures, fileCreate, turnInstruction, timeout);
     }
 
     public boolean hasConnectionGroup() {

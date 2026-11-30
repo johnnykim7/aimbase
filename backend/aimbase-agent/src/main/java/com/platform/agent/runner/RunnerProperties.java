@@ -38,6 +38,12 @@ public class RunnerProperties {
     /** CR-106: CLI turn 타임아웃(초). 장기 AGENT_CALL(다수 PDF 적재) 대응 설정화. 기본 300s. */
     private int turnTimeoutSeconds = 300;
 
+    /**
+     * CR-192: 요청이 실은 턴 시한(AGENT_CALL 단계 timeout_ms)의 상한(초). 더 긴 요청은 이 값으로 줄이고 경고를 남긴다.
+     * 공유 실행기에서 워크플로우 정의 하나가 일꾼을 끝없이 잡지 못하게 한다. 0 이하면 상한을 두지 않는다(BIZ-310).
+     */
+    private int maxTurnTimeoutSeconds = 3600;
+
     /** CR-152: CLI 가 첫 턴 전에 MCP 서버 연결을 기다릴 상한(초). 그 안에 붙지 않으면 그 턴은 실패한다. */
     private int mcpConnectTimeoutSeconds = 30;
 
@@ -121,6 +127,8 @@ public class RunnerProperties {
     public void setProcessQueueTimeoutSeconds(int processQueueTimeoutSeconds) { this.processQueueTimeoutSeconds = processQueueTimeoutSeconds; }
     public int getTurnTimeoutSeconds() { return turnTimeoutSeconds; }
     public void setTurnTimeoutSeconds(int turnTimeoutSeconds) { this.turnTimeoutSeconds = turnTimeoutSeconds; }
+    public int getMaxTurnTimeoutSeconds() { return maxTurnTimeoutSeconds; }
+    public void setMaxTurnTimeoutSeconds(int maxTurnTimeoutSeconds) { this.maxTurnTimeoutSeconds = maxTurnTimeoutSeconds; }
     public int getMcpConnectTimeoutSeconds() { return mcpConnectTimeoutSeconds; }
     public void setMcpConnectTimeoutSeconds(int mcpConnectTimeoutSeconds) { this.mcpConnectTimeoutSeconds = mcpConnectTimeoutSeconds; }
     public int getMcpToolTimeoutSeconds() { return mcpToolTimeoutSeconds; }

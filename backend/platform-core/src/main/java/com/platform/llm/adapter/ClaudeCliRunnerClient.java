@@ -61,20 +61,32 @@ public class ClaudeCliRunnerClient {
     /** CR-106: 설정 미주입(테스트/무인자) 시 HTTP 요청 타임아웃 기본값 (초). */
     static final long DEFAULT_HTTP_TIMEOUT_SECONDS = 300L;
 
+    /** CR-192: 턴 시한을 실은 요청을 기다릴 때 턴 시한에 더하는 여유 기본값 (초). 실행기가 시한 실패를 돌려줄 틈이다. */
+    static final long DEFAULT_TURN_TIMEOUT_MARGIN_SECONDS = 60L;
+
     private final HttpClient httpClient;
     /** CR-106: Runner /v1/chat(/stream) 요청 타임아웃 — 장기 AGENT_CALL 대응 설정화. */
     private final Duration httpRequestTimeout;
+    /** CR-192: 턴 시한을 실은 요청의 대기 여유(BIZ-310). */
+    private final Duration turnTimeoutMargin;
 
-    /** Spring 주입용 — application.yml platform.llm.anthropic-cli.http-timeout-seconds. */
+    /**
+     * Spring 주입용. application.yml platform.llm.anthropic-cli.http-timeout-seconds,
+     * CR-192 platform.llm.anthropic-cli.turn-timeout-margin-seconds.
+     */
     @org.springframework.beans.factory.annotation.Autowired
     public ClaudeCliRunnerClient(
             @org.springframework.beans.factory.annotation.Value(
                     "${platform.llm.anthropic-cli.http-timeout-seconds:" + DEFAULT_HTTP_TIMEOUT_SECONDS + "}")
-            long httpTimeoutSeconds) {
+            long httpTimeoutSeconds,
+            @org.springframework.beans.factory.annotation.Value(
+                    "${platform.llm.anthropic-cli.turn-timeout-margin-seconds:" + DEFAULT_TURN_TIMEOUT_MARGIN_SECONDS + "}")
+            long turnTimeoutMarginSeconds) {
         this(HttpClient.newBuilder()
                         .connectTimeout(Duration.ofSeconds(10))
                         .build(),
-                Duration.ofSeconds(httpTimeoutSeconds > 0 ? httpTimeoutSeconds : DEFAULT_HTTP_TIMEOUT_SECONDS));
+                Duration.ofSeconds(httpTimeoutSeconds > 0 ? httpTimeoutSeconds : DEFAULT_HTTP_TIMEOUT_SECONDS),
+                Duration.ofSeconds(Math.max(0, turnTimeoutMarginSeconds)));
     }
 
     /** 기존 무인자 생성자 호환 (테스트). 기본 타임아웃 사용. */
@@ -91,9 +103,26 @@ public class ClaudeCliRunnerClient {
     }
 
     public ClaudeCliRunnerClient(HttpClient httpClient, Duration httpRequestTimeout) {
+        this(httpClient, httpRequestTimeout, Duration.ofSeconds(DEFAULT_TURN_TIMEOUT_MARGIN_SECONDS));
+    }
+
+    public ClaudeCliRunnerClient(HttpClient httpClient, Duration httpRequestTimeout, Duration turnTimeoutMargin) {
         this.httpClient = httpClient;
         this.httpRequestTimeout = httpRequestTimeout != null
                 ? httpRequestTimeout : Duration.ofSeconds(DEFAULT_HTTP_TIMEOUT_SECONDS);
+        this.turnTimeoutMargin = turnTimeoutMargin != null && !turnTimeoutMargin.isNegative()
+                ? turnTimeoutMargin : Duration.ofSeconds(DEFAULT_TURN_TIMEOUT_MARGIN_SECONDS);
+    }
+
+    /**
+     * CR-192: 실행기 대화 요청을 기다릴 시간(BIZ-310). 턴 시한을 실은 요청은 실행기가 그 시한에 실패를 돌려줄 수 있게
+     * (턴 시한 + 여유)와 설정 대기 가운데 긴 쪽, 싣지 않은 요청은 설정 대기 그대로다.
+     */
+    Duration requestTimeoutFor(LLMRequest request) {
+        Duration turn = request.turnTimeout();
+        if (turn == null || turn.isZero() || turn.isNegative()) return httpRequestTimeout;
+        Duration withMargin = turn.plus(turnTimeoutMargin);
+        return withMargin.compareTo(httpRequestTimeout) > 0 ? withMargin : httpRequestTimeout;
     }
 
     public LLMResponse chat(AgentEndpoint endpoint, LLMRequest request, String toolMode,
@@ -115,7 +144,7 @@ public class ClaudeCliRunnerClient {
                              boolean subagentEnabled, List<String> exposedTools) {
         Map<String, Object> body = buildBody(request, toolMode, configDir, systemPromptOverride,
                 subagentEnabled, exposedTools);
-        HttpRequest httpReq = newJsonRequest(endpoint, "/v1/chat", body, runnerApiKey);
+        HttpRequest httpReq = newJsonRequest(endpoint, "/v1/chat", body, runnerApiKey, requestTimeoutFor(request));
 
         try {
             HttpResponse<String> resp = clientFor(endpoint).send(httpReq, HttpResponse.BodyHandlers.ofString());
@@ -153,7 +182,7 @@ public class ClaudeCliRunnerClient {
                             List<String> exposedTools) {
         Map<String, Object> body = buildBody(request, toolMode, configDir, systemPromptOverride,
                 subagentEnabled, exposedTools);
-        HttpRequest httpReq = newJsonRequest(endpoint, "/v1/chat/stream", body, runnerApiKey);
+        HttpRequest httpReq = newJsonRequest(endpoint, "/v1/chat/stream", body, runnerApiKey, requestTimeoutFor(request));
 
         try {
             HttpResponse<InputStream> resp = clientFor(endpoint).send(httpReq, HttpResponse.BodyHandlers.ofInputStream());
@@ -387,6 +416,11 @@ public class ClaudeCliRunnerClient {
         }
         if (request.config() != null && request.config().maxTokens() != null) {
             body.put("max_tokens", request.config().maxTokens());
+        }
+        // CR-192: AGENT_CALL 단계 시한이 있을 때만 싣는다(BIZ-310). 이 칸을 모르는 옛 실행기는 무시하고 자기 설정값을 쓴다.
+        Duration turnTimeout = request.turnTimeout();
+        if (turnTimeout != null && !turnTimeout.isZero() && !turnTimeout.isNegative()) {
+            body.put("turn_timeout_ms", turnTimeout.toMillis());
         }
         // CR-107 후속: CLI 프로세스 cwd 로 쓸 작업장 절대경로. Runner 가 Worker.pb.directory 로 설정 →
         // HYBRID CLI 내장 Read/Bash 가 상대경로(attachments/...)로도 작업장을 읽는다. 비면 미전송(기존 동작).
