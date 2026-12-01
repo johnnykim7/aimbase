@@ -1,6 +1,6 @@
 # T3-2. API 설계서
 
-> 설계 버전: 7.35 | 최종 수정: 2026-11-30 | 관련 CR: CR-009, CR-010, CR-011, CR-012, CR-014, CR-015, CR-016, CR-017, CR-018, CR-019, CR-021, CR-025, CR-029, CR-031, CR-032, CR-033, CR-035, CR-036, CR-038, CR-147, CR-149, CR-150, CR-154, CR-156, CR-161, CR-164, CR-165, CR-166, CR-167, CR-168, CR-169, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-194, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192, CR-210
+> 설계 버전: 7.36 | 최종 수정: 2026-12-02 | 관련 CR: CR-009, CR-010, CR-011, CR-012, CR-014, CR-015, CR-016, CR-017, CR-018, CR-019, CR-021, CR-025, CR-029, CR-031, CR-032, CR-033, CR-035, CR-036, CR-038, CR-147, CR-149, CR-150, CR-154, CR-156, CR-161, CR-164, CR-165, CR-166, CR-167, CR-168, CR-169, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-194, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192, CR-210, CR-212
 > DEF-001 반영: 모든 POST/PUT 엔드포인트에 요청 스키마(필수/선택 필드, 타입, 예시) 명시
 
 > **프로젝트**: Aimbase
@@ -333,10 +333,11 @@
 | 값 | 띄우는 CLI | 비고 |
 |---|---|---|
 | 없음, `claude` | Claude CLI | 지금 그대로 |
-| `codex` | Codex CLI | 연결 종류 `codex-cli`. `config_dir` 은 Codex 설정 폴더(`CODEX_HOME`), 실행기 요청의 `model` 이 비면 Codex 계정의 기본 모델이다(서버 api 의 Codex 연결은 모델을 반드시 적어 늘 싣는다). `tool_mode` 는 AIMBASE 만, 첨부(그림, 문서)는 받지 않는다(BIZ-308) |
+| `codex` | Codex CLI | 연결 종류 `codex-cli`. `config_dir` 은 Codex 설정 폴더(`CODEX_HOME`), 실행기 요청의 `model` 이 비면 Codex 계정의 기본 모델이다(서버 api 의 Codex 연결은 모델을 반드시 적어 늘 싣는다). `tool_mode` 는 AIMBASE 만. 그림 블록은 받아 `--image` 로 넘기고 문서 블록은 받지 않는다(BIZ-308, CR-212) |
 | 그 밖 | - | 400 `{"error": "unknown engine: <값>"}` |
 
 - 비실시간 응답 본문과 스트림 끝 사건(`type: result`)에 `engine` 을 싣는다. 서버 api 는 `codex` 로 보낸 요청에 `codex` 가 돌아오지 않으면(옛 실행기) 실패로 돌린다
+- `tool_choice`(선택, CR-212): `none` 이면 Codex 턴에 MCP 서버를 하나도 붙이지 않는다(워크플로우 LLM_CALL). 그 밖의 값과 없음은 지금과 같다. Claude 엔진은 읽지 않고, 서버 api 도 Claude 연결 요청에는 싣지 않는다. 이 칸을 모르는 옛 실행기는 무시한다
 - Codex 의 실패는 `{"error": "<Codex 원문>"}`, 사용 한도는 위 표 2 의 `cli_account_limited:resets_at=:type=usage_limit:`(재개 시각 비움), 턴 시한은 `turn timeout after <초>s` 다
 - 턴 시한은 Claude 일꾼과 같다. `turn_timeout_ms`(CR-192)를 실었으면 받은 때부터 세고 상한으로 줄이는 것도 같다
 - 취소(`/v1/cancel`), 멈춤(`/v1/interrupt`)은 run 번호로 두 CLI 를 함께 찾는다. 요청 칸은 그대로다

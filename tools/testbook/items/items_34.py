@@ -171,4 +171,42 @@ dict(id='IT-34-015', flow='기본 도구 봉인', kind='예외', title='셸 명�
      pair={1: [2], 2: [2]},
      req=['BIZ-308'], src=['CR-210'], pri='High'),
 
+dict(id='IT-34-016', flow='bp-office Codex 묶음', kind='정상', title='Codex 연결 묶음의 LLM_CALL 이 결과 형식대로 끝나고 그 턴에 MCP 서버가 붙지 않는다',
+     pre=LOCAL + ' 시험 테넌트에 tb-codex-001 하나만 든 연결 묶음 tb-codex-group 이 있다. '
+         '워크플로우 tb-codex-llm 은 LLM_CALL 한 단계(judge)로 connection_group_id 는 tb-codex-group, '
+         'response_schema 는 verdict(문자열), reason(문자열) 두 칸이 필수이고, 「입력 문장이 계약서 문장인지 판정하라」 를 시킨다',
+     steps='1. tb-codex-llm 을 입력 문장 「갑은 을에게 대금을 지급한다」 로 실행한다\n'
+           '2. run 이 끝날 때까지 상태를 본다\n'
+           '3. 실행기 기록에서 그 턴의 Codex 시작 줄을 본다',
+     expect='1. run status 가 completed 다\n'
+            '2. judge 단계 출력에 verdict, reason 이 있다\n'
+            '3. Codex 시작 줄의 MCP 서버 수가 0 이다',
+     judge=['서버', '서버', '서버'],
+     pair={1: [1, 2], 2: [2], 3: [3]},
+     req=['PRD-670', 'BIZ-308'], src=['CR-212'], pri='High'),
+
+dict(id='IT-34-017', flow='bp-office Codex 묶음', kind='정상', title='Codex 연결 묶음 LLM_CALL 에 PDF 를 첨부하면 쪽 그림과 글이 함께 가고 결과에 PDF 내용이 있다',
+     pre=LOCAL + ' tb-codex-group, tb-codex-llm 은 IT-34-016 과 같다. 시험 PDF contract34.pdf(2쪽, 1쪽에 「계약 금액 3,400만 원」)를 '
+         '파일 업로드로 올려 파일 ID 를 받아 두었다. tb-codex-llm 의 judge 단계 attachments 는 입력의 파일 ID 를 참조한다',
+     steps='1. tb-codex-llm 을 파일 ID 와 지시 「첨부 계약서의 계약 금액을 reason 에 적어라」 로 실행한다\n'
+           '2. run 이 끝날 때까지 상태를 본다\n'
+           '3. 실행기 기록에서 그 턴의 Codex 시작 줄을 본다',
+     expect='1. run status 가 completed 다\n'
+            '2. judge 단계 출력 reason 에 「3,400만」 이 있다\n'
+            '3. Codex 시작 줄의 그림 수가 2 다',
+     judge=['서버', '서버', '서버'],
+     pair={1: [1, 2], 2: [2], 3: [3]},
+     req=['PRD-670', 'BIZ-308'], src=['CR-212'], pri='High'),
+
+dict(id='IT-34-018', flow='다른 연결 그대로', kind='경계', title='Claude CLI 연결의 LLM_CALL 과 Codex 연결의 AGENT_CALL 은 지금처럼 돈다',
+     pre=LOCAL + ' tb-codex-llm 과 같은 워크플로우 tb-claude-llm 은 connection_id 만 tb-claude-cli-001 이다',
+     steps='1. tb-claude-llm 을 IT-34-016 과 같은 입력으로 실행한다\n'
+           '2. tb-codex-review 를 connection_id tb-codex-001 로 실행한다\n'
+           '3. 두 run 이 끝날 때까지 상태를 본다',
+     expect='1. tb-claude-llm run status 가 completed 이고 실행기가 받은 요청에 tool_choice 가 없다\n'
+            '2. tb-codex-review run status 가 completed 이고 도구 흐름에 builtin_file_read 호출이 있다',
+     judge=['서버', '서버'],
+     pair={1: [1, 3], 2: [2, 3]},
+     req=['BIZ-308'], src=['CR-212'], pri='Medium'),
+
 ]

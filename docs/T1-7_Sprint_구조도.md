@@ -1,6 +1,6 @@
 # T1-7. Sprint 구조도
 
-> 설계 버전: 3.39 | 최종 수정: 2026-11-30 | 관련 CR: CR-006, CR-007, CR-011, CR-015, CR-016, CR-017, CR-026, CR-031, CR-032, CR-035, CR-037, CR-038, CR-147, CR-161, CR-164, CR-165, CR-166, CR-167, CR-169, CR-170, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-193, CR-194, CR-198, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192, CR-210
+> 설계 버전: 3.40 | 최종 수정: 2026-12-02 | 관련 CR: CR-006, CR-007, CR-011, CR-015, CR-016, CR-017, CR-026, CR-031, CR-032, CR-035, CR-037, CR-038, CR-147, CR-161, CR-164, CR-165, CR-166, CR-167, CR-169, CR-170, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-193, CR-194, CR-198, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192, CR-210, CR-212
 
 > **프로젝트**: Aimbase
 > **작성일**: 2026-03-10 (역설계)
@@ -968,6 +968,18 @@ flowchart LR
 | PRD-670 | 연결 화면 「Codex CLI」 어댑터, 칸 보이고 숨기기, 표시 이름 | 위 api | 시험항목 IT-34-009 | FE | 설계중 |
 | PRD-670 | 실행기 이미지 Codex CLI 판 고정 설치, 우진비드 compose Codex 계정 볼륨, 운용 가이드 로그인 절차 | 위 실행기 | 59, 우진비드 실행기에서 `codex --version` 과 로그인 상태 | 인프라 | 설계중 |
 | (레포 간) | 입찰대행 CR-212: GPT 워크플로우 둘의 연결 ID, `error.kind` 읽기 | 59 반영 뒤 | 입찰대행 창이 시험 입찰 건으로 확인(요청 6절) | 입찰대행 | 요청 |
+
+### CR-212: bp-office GPT 작업용 Codex 연결 마무리 (실행기 + BE + 59 설정) [v3.40, CR-212]
+
+설계 상세: [CR-212_bp_office_GPT_작업용_Codex_연결_마무리.md](CR-212_bp_office_GPT_작업용_Codex_연결_마무리.md) 7절, 8절. bp-office CR-064 요청서 6절의 남은 것이다.
+
+| 기능ID | 작업내용 | 의존관계 | 검증기준 | 담당 | 상태 |
+|--------|---------|---------|---------|------|------|
+| PRD-670, BIZ-308 | cli-runner Codex 일꾼: 그림 블록을 임시 파일로 써 `--image` 로 넘기고 턴이 끝나면 지우기, 첫 턴은 지난 대화 그림까지, 문서 블록만 거절 | CR-210 | 단위시험 TC-CODEX-014, 015 | 실행기 | 설계중 |
+| PRD-670, BIZ-308 | aimbase-agent 실행기: 요청 `tool_choice`, `none` 이면 Codex 턴에 MCP 서버를 붙이지 않음 | 위 일꾼 | 단위시험 TC-CODEX-016 | 실행기 | 설계중 |
+| PRD-670 | api: 첨부 능력 셋째 칸과 Codex 연결 능력, PDF 를 쪽 그림과 뽑은 글로(단계 첨부, 대화 첨부), LLM_CALL `toolChoice` none, Codex 실행기 요청 `tool_choice` | 위 실행기 | 단위시험 TC-CODEX-017, TC-ATT-PDFTXT-001, TC-LLMCALL-NOTOOL-001, 시험항목 IT-34-016, 017, 018 | BE | 설계중 |
+| PRD-670 | 59: bp-office 실행기 Codex 계정 볼륨과 새 이미지, Codex 계정 `bp-office` 기기 코드 로그인, bp_office 연결 `cli-runner-bp-office-codex-001` 과 묶음 `cli-runner-bp-office-codex` | 위 api | bp-office 실행기 `codex --version`, 연결 묶음 LLM_CALL completed | 인프라 | 설계중 |
+| (레포 간) | bp-office CR-064: GPT 워크플로우 넷의 `connection_group_id` | 59 반영 뒤 | bp-office 창이 실제 GPT 로 확인 | bp-office | 요청 |
 
 ---
 

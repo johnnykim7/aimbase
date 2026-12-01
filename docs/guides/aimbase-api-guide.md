@@ -1,6 +1,6 @@
 # Aimbase REST API 통합 가이드
 
-> **v3.49.0** | 2026-11-30 | Aimbase v8.18.0 기준
+> **v3.49.1** | 2026-12-02 | Aimbase v8.18.0 기준
 
 Swagger만으로는 알 수 없는 시나리오별 흐름, 파라미터 조합, 주의사항을 다룹니다.
 
@@ -358,7 +358,7 @@ curl -X POST /api/v1/workflows \
 
 > **`LLM_CALL`이 Claude CLI 커넥터(`adapter=anthropic-cli`)를 가리킬 때의 라우팅 (CR-103)** — 어느 PC/서버의 agent(Runner)로 보낼지는 다음 순서로 결정된다: ① 요청 헤더 `X-Aimbase-Agent-Id`, ② **커넥터 `config.agent_name`**, ③ 위젯 토큰의 `user_ref` 클레임(CR-075, 커넥터에 `agent_name` 이 없을 때만), ④ 모두 없으면 400(`cli_routing_missing`). 서버 실행기를 지정한 커넥터는 위젯 토큰에 `user_ref` 가 있어도 그 실행기로 간다(CR-178). 워크플로우는 헤더/토큰 없이 실행되므로 보통 ②번 — 커넥터 `config.agent_name`에 라우팅 대상 agent 이름을 박아두면 소비앱이 agent-id를 몰라도 자동 라우팅된다. 대상 agent가 미등록/오프라인이면 `cli_agent_offline`로 스텝 실패한다.
 
-> **Codex CLI 커넥터 (`adapter=codex-cli`, CR-210)**: ChatGPT 구독 계정으로 로그인한 Codex CLI 를 같은 실행기에서 돌린다. `LLM_CALL`, `AGENT_CALL` 의 `connection_id` 에 그 연결을 넣으면 된다. 실행기 고르는 순서는 Claude CLI 커넥터와 같다(`config.agent_name`). 도구는 서버 MCP 도구(AIMBASE 방식)만 쓰고, 그림과 문서 첨부는 받지 않는다. 연결에 `model` 을 반드시 적는다. 비어 있으면 400 이다(플랫폼 기본 모델은 Claude 모델이라 Codex 에 쓸 수 없다)
+> **Codex CLI 커넥터 (`adapter=codex-cli`, CR-210)**: ChatGPT 구독 계정으로 로그인한 Codex CLI 를 같은 실행기에서 돌린다. `LLM_CALL`, `AGENT_CALL` 의 `connection_id` 에 그 연결을 넣으면 된다. 실행기 고르는 순서는 Claude CLI 커넥터와 같다(`config.agent_name`). 도구는 서버 MCP 도구(AIMBASE 방식)만 쓰고, 워크플로우 `LLM_CALL` 단계에는 도구를 붙이지 않는다(CR-212). 단계 첨부(`attachments`)의 그림은 그대로 넘기고, PDF 는 서버가 쪽 그림(한 번에 최대 20쪽)과 뽑은 글(최대 32,000자)로 바꿔 싣는다(CR-212). PDF 통째와 그 밖의 문서 형식은 받지 않는다. 연결에 `model` 을 반드시 적는다. 비어 있으면 400 이다(플랫폼 기본 모델은 Claude 모델이라 Codex 에 쓸 수 없다)
 
 **ROUTER 스텝 (N-way 동적 라우팅, CR-084)** — `CONDITION`의 true/false 2갈래를 일반화. `routes` 배열을 정의 순서대로 평가해 `when` 표현식이 참인 첫 route의 `to`로 분기, 모두 실패 시 `default:true` route 사용:
 
@@ -3708,6 +3708,7 @@ curl -X POST .../api/v1/conversations/purge -H "X-API-Key: $API_KEY" -H "Content
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.49.1 | 2026-12-02 | **CR-212 Codex CLI 커넥터 첨부와 LLM_CALL 도구** (§ 4-1). Codex 연결의 `LLM_CALL` 은 도구 없이 돌고, 단계 첨부 그림은 그대로, PDF 는 쪽 그림과 뽑은 글로 싣는다 |
 | v3.49.0 | 2026-11-30 | **CR-210 Codex CLI 커넥터와 실패 종류** (§ 4-1, § 4-4, § 4-6). 연결 종류 `codex-cli` 로 ChatGPT 구독 Codex CLI 를 실행기에서 돌린다. run 실패 결과 `error` 에 `message`(늘), `kind`(`USAGE_LIMIT`, `TIMEOUT`)를 싣는다 |
 | v3.48.3 | 2026-11-30 | **CR-192 AGENT_CALL 단계 시한** (§ 12-5). `timeout_ms` 를 적은 AGENT_CALL 은 Claude CLI 실행기도 그 시간까지 작업을 이어 가고, 실행기 상한(기본 3600초)에서 끊긴다 |
 | v3.48.2 | 2026-11-29 | **CR-208 비스트림 출처와 응답 캐시** (§ 17-4). 비스트림 응답 본문에 `citations`, `rag_used` 를 싣습니다. 세션 없는 비스트림 요청의 응답 캐시는 모델에 가는 입력이 모두 같을 때만 답을 다시 쓰고, 캐시 답에도 출처를 싣습니다 |
