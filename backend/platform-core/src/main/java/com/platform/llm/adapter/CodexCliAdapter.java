@@ -47,10 +47,10 @@ public class CodexCliAdapter extends ClaudeCliAdapter {
         return false;
     }
 
-    /** 첨부는 서버가 글로 바꿔 싣는다. 실행기 Codex 일꾼은 그림, 문서 블록을 받지 않는다. */
+    /** Codex CLI 는 그림만 받는다({@code --image}). PDF 는 서버가 쪽 그림과 뽑은 글로 바꿔 싣는다(CR-212). */
     @Override
     public AdapterCapability capabilities() {
-        return AdapterCapability.NONE;
+        return AdapterCapability.IMAGE_AND_PDF_TEXT;
     }
 
     @Override

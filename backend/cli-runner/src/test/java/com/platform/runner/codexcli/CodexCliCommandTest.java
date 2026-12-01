@@ -25,7 +25,7 @@ class CodexCliCommandTest {
     @Test
     void first_turn_command_runs_read_only_with_required_server_and_allow_list() {
         CodexCliCommand.Built built = CodexCliCommand.build("/usr/bin/codex", "gpt-6.1-sol", null, null,
-                List.of(server(List.of("search_docs", "read_page"))), Duration.ofSeconds(30), Duration.ofSeconds(600));
+                List.of(server(List.of("search_docs", "read_page"))), Duration.ofSeconds(30), Duration.ofSeconds(600), List.of());
         List<String> cmd = built.command();
 
         assertThat(cmd.subList(0, 5)).containsExactly(
@@ -56,9 +56,9 @@ class CodexCliCommandTest {
     @Test
     void logged_command_carries_no_header_values() {
         CodexCliCommand.Built first = CodexCliCommand.build("codex", null, null, null,
-                List.of(server(null)), null, null);
+                List.of(server(null)), null, null, List.of());
         CodexCliCommand.Built next = CodexCliCommand.build("codex", null, "th-1", null,
-                List.of(server(null)), null, null);
+                List.of(server(null)), null, null, List.of());
 
         for (CodexCliCommand.Built built : List.of(first, next)) {
             assertThat(built.command()).noneMatch(arg -> arg.contains(SERVER_KEY) || arg.contains(WORK_DIR));
@@ -69,12 +69,28 @@ class CodexCliCommandTest {
 
     @Test
     void next_turn_resumes_thread_and_reads_question_from_stdin() {
-        List<String> cmd = CodexCliCommand.build("codex", "gpt-6.1-sol", "th-1", List.of(), List.of(), null, null)
+        List<String> cmd = CodexCliCommand.build("codex", "gpt-6.1-sol", "th-1", List.of(), List.of(), null, null, List.of())
                 .command();
 
         assertThat(cmd.subList(0, 3)).containsExactly("codex", "exec", "resume");
         assertThat(cmd.subList(cmd.size() - 2, cmd.size())).containsExactly("th-1", "-");
         assertThat(String.join(" ", cmd)).contains("-c sandbox_mode=\"read-only\"").doesNotContain("--disable");
+    }
+
+    /** CR-212 TC-CODEX-014: --image 는 값을 여럿 받으므로 대화 번호와 표준입력 앞, 다른 칸 앞에 둔다. */
+    @Test
+    void images_come_one_flag_each_before_other_options() {
+        for (String thread : new String[] {null, "th-1"}) {
+            List<String> cmd = CodexCliCommand.build("codex", null, thread, List.of(), List.of(server(null)),
+                    null, null, List.of("/tmp/a.png", "/tmp/b.jpg")).command();
+            int start = thread == null ? 2 : 3;
+
+            assertThat(cmd.subList(start, start + 5))
+                    .containsExactly("--image", "/tmp/a.png", "--image", "/tmp/b.jpg", "--json");
+            assertThat(cmd.get(cmd.size() - 1)).isEqualTo("-");
+        }
+        assertThat(CodexCliCommand.build("codex", null, null, List.of(), List.of(), null, null, List.of())
+                .command()).doesNotContain("--image");
     }
 
     @Test

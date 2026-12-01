@@ -481,6 +481,10 @@ public class ClaudeCliRunnerClient {
         // CR-129(갭A): 요청 도구 목록이 없으면 커넥션 exposed_tools 화이트리스트로 폴백한다.
         // 우선순위: 요청 tools(tool_filter 반영) > 커넥션 exposed_tools > 미전송(전체 노출, 기존 동작).
         // 소비앱과 무관한 builtin(입찰/RAG/문서 등 ~110개)이 CLI 에 통째로 실리던 문제를 커넥션 단위로 좁힌다.
+        // CR-212: Codex 의 LLM_CALL 은 실행기가 그 턴에 MCP 서버를 붙이지 않게 한다(BIZ-308). Claude 연결 요청은 그대로다.
+        boolean noTools = CodexCliAdapter.ENGINE.equals(engine)
+                && LLMRequest.TOOL_CHOICE_NONE.equals(request.toolChoice());
+        if (noTools) body.put("tool_choice", LLMRequest.TOOL_CHOICE_NONE);
         List<String> allowedTools = null;
         if (request.tools() != null && !request.tools().isEmpty()) {
             List<String> toolNames = request.tools().stream()
@@ -495,7 +499,7 @@ public class ClaudeCliRunnerClient {
         if (allowedTools == null && exposedTools != null && !exposedTools.isEmpty()) {
             allowedTools = exposedTools;
         }
-        if (allowedTools != null) {
+        if (allowedTools != null && !noTools) {
             body.put("allowed_tools", allowedTools);
         }
         List<Map<String, Object>> rawMessages = toRawMessages(request.messages());

@@ -15,6 +15,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -149,15 +150,64 @@ class CodexCliWorkerTest {
     }
 
     @Test
-    void attachment_is_refused_without_starting_codex() throws Exception {
+    void document_attachment_is_refused_without_starting_codex() throws Exception {
         Path home = FakeCodex.home(tempDir, "acct", "ok");
-        UnifiedMessage withImage = UnifiedMessage.ofUserContent(List.of(
-                new ContentBlock.Text("이 그림을 보세요"), new ContentBlock.Image("image/png", "AAAA", null)));
+        UnifiedMessage withPdf = UnifiedMessage.ofUserContent(List.of(
+                new ContentBlock.Text("이 문서를 보세요"), ContentBlock.Document.ofBase64("application/pdf", "AAAA", "a.pdf")));
 
-        assertThatThrownBy(() -> worker(home, Duration.ofSeconds(10)).turn(List.of(withImage), settings, null, null))
+        assertThatThrownBy(() -> worker(home, Duration.ofSeconds(10)).turn(List.of(withPdf), settings, null, null))
                 .isInstanceOf(ClaudeCliException.class)
                 .hasMessage(CodexCliWorker.REJECT_ATTACHMENT);
         assertThat(FakeCodex.turns(home)).isZero();
+    }
+
+    private static UnifiedMessage withImage(String text, byte[] png) {
+        return UnifiedMessage.ofUserContent(List.of(new ContentBlock.Text(text),
+                ContentBlock.Image.ofBase64("image/png", Base64.getEncoder().encodeToString(png))));
+    }
+
+    private static boolean anyImageDirLeft(Path home, int turn) throws IOException {
+        Path list = home.resolve("imgpath-" + turn);
+        if (!Files.exists(list)) return false;
+        return Files.readAllLines(list).stream().anyMatch(p -> Files.exists(Path.of(p).getParent()));
+    }
+
+    /** CR-212 TC-CODEX-015: 첫 턴은 지난 질문 그림까지, 이어 가는 턴은 이번 질문 그림만. 끝나면 임시 폴더가 없다. */
+    @Test
+    void images_are_passed_as_files_and_removed_after_turn() throws Exception {
+        Path home = FakeCodex.home(tempDir, "acct", "ok");
+        CodexCliWorker worker = worker(home, Duration.ofSeconds(10));
+        byte[] older = {1, 2, 3};
+        byte[] current = {4, 5, 6, 7};
+        List<UnifiedMessage> messages = new ArrayList<>(List.of(
+                withImage("앞 질문", older), text(UnifiedMessage.Role.ASSISTANT, "앞 답"), withImage("이번 질문", current)));
+
+        worker.turn(messages, settings, null, null);
+
+        assertThat(Files.readAllBytes(home.resolve("img-1-1"))).isEqualTo(older);
+        assertThat(Files.readAllBytes(home.resolve("img-1-2"))).isEqualTo(current);
+        assertThat(FakeCodex.read(home, "stdin-1")).contains("앞 질문").contains("이번 질문");
+        assertThat(anyImageDirLeft(home, 1)).isFalse();
+
+        messages.add(text(UnifiedMessage.Role.ASSISTANT, "answer 1"));
+        messages.add(withImage("셋째 질문", older));
+        worker.turn(messages, settings, null, null);
+
+        assertThat(FakeCodex.args(home, 2)).containsSubsequence("resume", "--image");
+        assertThat(Files.readAllLines(home.resolve("imgpath-2"))).hasSize(1);
+        assertThat(Files.readAllBytes(home.resolve("img-2-1"))).isEqualTo(older);
+        assertThat(anyImageDirLeft(home, 2)).isFalse();
+    }
+
+    @Test
+    void image_dir_is_removed_when_turn_fails() throws Exception {
+        Path home = FakeCodex.home(tempDir, "acct", "failed");
+
+        assertThatThrownBy(() -> worker(home, Duration.ofSeconds(10))
+                .turn(List.of(withImage("q", new byte[] {9})), settings, null, null))
+                .isInstanceOf(ClaudeCliException.class);
+        assertThat(Files.exists(home.resolve("img-1-1"))).isTrue();
+        assertThat(anyImageDirLeft(home, 1)).isFalse();
     }
 
     @Test

@@ -24,6 +24,11 @@ final class FakeCodex {
             pwd -P > "$dir/cwd-$n"
             cat > "$dir/stdin-$n"
             env | grep '^AIMBASE_CODEX_MCP_' > "$dir/env-$n"
+            prev=""; i=0
+            for a in "$@"; do
+              if [ "$prev" = "--image" ]; then i=$((i+1)); cp "$a" "$dir/img-$n-$i"; echo "$a" >> "$dir/imgpath-$n"; fi
+              prev="$a"
+            done
             mode=$(cat "$dir/mode" 2>/dev/null || echo ok)
             case "$mode" in
               ok)

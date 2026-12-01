@@ -71,7 +71,7 @@ bp-office 는 LLM_CALL 단계와 연결 묶음(`connection_group_id`)으로 부�
 ### 8.3 배포와 59 설정
 
 - `docker-compose.prod.yml` `aimbase-agent-bp-office` 에 `./codex-accounts:/home/appuser/.codex-accounts` 를 단다
-- 59 반영: `./deploy.sh be`(서버 api), `./deploy.sh agent-only aimbase-agent-bp-office`(bp-office 실행기만 새 이미지). 입찰대행 실행기(`aimbase-agent`)는 다시 올리지 않는다
+- 59 반영: `./deploy.sh be`(서버 api), `./deploy.sh agent-bp-office`(bp-office 실행기만 새 이미지. 이 대상을 배포 스크립트에 더하고, 계정 폴더 `bp-office` 를 실행 계정 소유로 먼저 만든다). 입찰대행 실행기(`aimbase-agent`)는 다시 올리지 않는다
 - 로그인: `docker exec -it aimbase-aimbase-agent-bp-office-1 env CODEX_HOME=/home/appuser/.codex-accounts/bp-office codex login --device-auth` 의 주소와 코드를 사용자가 브라우저에 넣는다
 - 연결과 묶음: bp_office 테넌트에 7절 3, 4 를 관리자 API 로 만든다
 

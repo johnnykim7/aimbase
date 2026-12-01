@@ -293,7 +293,10 @@ public class RunnerController {
         org.slf4j.LoggerFactory.getLogger(RunnerController.class)
                 .info("[CR107-DEBUG] toLlmRequest: runId={}, working_directory(received)={}",
                         req.getRunId(), req.getWorkingDirectory());
-        return new LLMRequest(model, messages, null, config, true, req.getRunId())
+        // CR-212: 도구 없음 표시는 Codex 일꾼만 본다. Claude 요청은 지금처럼 비워 둔다.
+        String toolChoice = ENGINE_CODEX.equals(engine) && LLMRequest.TOOL_CHOICE_NONE.equals(req.getToolChoice())
+                ? LLMRequest.TOOL_CHOICE_NONE : null;
+        return new LLMRequest(model, messages, null, config, true, req.getRunId(), toolChoice)
                 .withWorkingDirectory(req.getWorkingDirectory())
                 .withSkillSet(toSkillSet(req.getSkillSet()))
                 .withDataChannel(req.getDataSessionId(), DataChannelTools.open(req.getChannelTools()))

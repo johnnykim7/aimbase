@@ -48,6 +48,8 @@ public record LLMRequest(
         List<String> channelTools,
         Duration turnTimeout
 ) {
+    public static final String TOOL_CHOICE_NONE = "none";
+
     public LLMRequest(String model, List<UnifiedMessage> messages) {
         this(model, messages, null, ModelConfig.defaults(), false, null, null, null, null, null, null, null, null, null);
     }

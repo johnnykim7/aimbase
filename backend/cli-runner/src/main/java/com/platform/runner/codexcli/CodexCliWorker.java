@@ -21,10 +21,17 @@ import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.Deque;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
@@ -33,6 +40,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
+import java.util.stream.Stream;
 
 /**
  * CR-210: run 하나의 Codex 대화. 턴마다 {@code codex exec} 프로세스 하나를 띄우고 끝나면 닫는다.
@@ -57,7 +65,8 @@ public class CodexCliWorker {
     public static String rejectToolMode(String toolMode) {
         return REJECT_TOOL_MODE + " (tool_mode=" + toolMode + ")";
     }
-    static final String REJECT_ATTACHMENT = "Codex 일꾼은 그림, 문서 첨부를 받지 않습니다";
+    static final String REJECT_ATTACHMENT = "Codex 일꾼은 문서 첨부를 받지 않습니다";
+    static final String REJECT_EMPTY_IMAGE = "Codex 일꾼이 받은 그림 첨부에 내용이 없습니다";
 
     /** 묶음 전체에 같은 실행 설정. 턴 시한은 Claude 일꾼과 같은 실행기 설정 한 자리에서 온다(CR-210 7절 8). */
     public record Config(String binary, String mcpConfigJson, Duration turnTimeout, List<String> disabledFeatures,
@@ -138,19 +147,29 @@ public class CodexCliWorker {
             String prompt = resume == null
                     ? firstPrompt(messages, settings.systemPromptOverride())
                     : nextPrompt(messages);
-            CodexCliCommand.Built built = CodexCliCommand.build(config.binary(), model, resume,
-                    config.disabledFeatures(), settings.mcpServers(),
-                    config.mcpStartupTimeout(), config.mcpToolTimeout());
-            slots.acquire(runId);
+            List<ContentBlock.Image> images = resume == null ? firstImages(messages) : nextImages(messages);
+            Path imageDir = null;
             try {
-                long deadline = requested ? requestTimeout.deadlineMs()
-                        : System.currentTimeMillis() + timeout.toMillis();
-                if (deadline <= System.currentTimeMillis()) throw timeoutError(timeout);
-                return runProcess(built, prompt, resume, settings.workingDirectory(), deadline, timeout,
-                        deltaConsumer, observeConsumer);
+                imageDir = images.isEmpty() ? null : Files.createTempDirectory("codex-img-");
+                List<String> imagePaths = writeImages(imageDir, images);
+                CodexCliCommand.Built built = CodexCliCommand.build(config.binary(), model, resume,
+                        config.disabledFeatures(), settings.mcpServers(),
+                        config.mcpStartupTimeout(), config.mcpToolTimeout(), imagePaths);
+                slots.acquire(runId);
+                try {
+                    long deadline = requested ? requestTimeout.deadlineMs()
+                            : System.currentTimeMillis() + timeout.toMillis();
+                    if (deadline <= System.currentTimeMillis()) throw timeoutError(timeout);
+                    return runProcess(built, prompt, resume, settings.workingDirectory(), deadline, timeout,
+                            deltaConsumer, observeConsumer);
+                } finally {
+                    slots.release();
+                    lastActivityMs = System.currentTimeMillis();
+                }
+            } catch (IOException e) {
+                throw new ClaudeCliException("codex image write failed: " + e.getMessage(), e);
             } finally {
-                slots.release();
-                lastActivityMs = System.currentTimeMillis();
+                deleteImages(imageDir);
             }
         } finally {
             turnLock.unlock();
@@ -183,8 +202,11 @@ public class CodexCliWorker {
 
         long start = System.currentTimeMillis();
         // 명령에는 머리글 값이 없고 환경 변수 이름만 있다(CR-154).
-        log.info("CodexCliWorker turn start: run={}, resume={}, cmd={}, codexHome={}, cwd={}",
-                runId, resume, built.command(), configDir, pb.directory() != null ? pb.directory() : "(default)");
+        // 그림 수와 MCP 서버 수는 첨부가 닿았는지, LLM_CALL 턴에 도구가 빠졌는지 보는 근거다(CR-212).
+        log.info("CodexCliWorker turn start: run={}, resume={}, images={}, mcpServers={}, cmd={}, codexHome={}, cwd={}",
+                runId, resume, Collections.frequency(built.command(), CodexCliCommand.IMAGE_FLAG),
+                built.command().stream().filter(a -> a.startsWith("mcp_servers.") && a.contains(".url=")).count(),
+                built.command(), configDir, pb.directory() != null ? pb.directory() : "(default)");
 
         Process p;
         synchronized (processLock) {
@@ -330,11 +352,68 @@ public class CodexCliWorker {
         throw new IllegalArgumentException("messages has no user message");
     }
 
-    /** 말없이 첨부를 버리면 답이 첨부와 상관없이 나가므로 거절한다(CR-210 7절 11). */
+    /**
+     * 말없이 첨부를 버리면 답이 첨부와 상관없이 나가므로 거절한다(CR-210 7절 11). Codex 는 PDF 를 받지 못해
+     * 서버가 쪽 그림과 글로 바꿔 보내므로 여기 오는 문서 블록은 받을 길이 없다(CR-212).
+     */
     private static void rejectAttachments(UnifiedMessage message) {
-        boolean attached = message.content().stream()
-                .anyMatch(b -> b instanceof ContentBlock.Image || b instanceof ContentBlock.Document);
+        boolean attached = message.content().stream().anyMatch(b -> b instanceof ContentBlock.Document);
         if (attached) throw new ClaudeCliException(REJECT_ATTACHMENT);
+    }
+
+    /** 새 Codex 대화는 지난 대화를 글로만 받으므로 지난 사용자 메시지의 그림까지 싣는다(CR-212). */
+    static List<ContentBlock.Image> firstImages(List<UnifiedMessage> messages) {
+        List<ContentBlock.Image> images = new ArrayList<>();
+        for (UnifiedMessage m : messages) {
+            if (m != null && m.role() == UnifiedMessage.Role.USER) images.addAll(images(m));
+        }
+        return images;
+    }
+
+    /** 이어 가는 Codex 대화는 지난 그림을 이미 들고 있어 이번 질문의 그림만 싣는다(CR-212). */
+    static List<ContentBlock.Image> nextImages(List<UnifiedMessage> messages) {
+        List<UnifiedMessage> current = ClaudeCliWorker.trimToCurrentTurn(messages);
+        return images(current.get(lastUserIndex(current)));
+    }
+
+    private static List<ContentBlock.Image> images(UnifiedMessage message) {
+        List<ContentBlock.Image> images = new ArrayList<>();
+        for (ContentBlock b : message.content()) {
+            if (b instanceof ContentBlock.Image image) images.add(image);
+        }
+        return images;
+    }
+
+    /** Codex 는 그림을 파일 경로({@code --image})로만 받는다. 턴이 끝나면 {@link #deleteImages} 로 지운다. */
+    static List<String> writeImages(Path dir, List<ContentBlock.Image> images) throws IOException {
+        List<String> paths = new ArrayList<>();
+        for (int i = 0; i < images.size(); i++) {
+            ContentBlock.Image image = images.get(i);
+            if (image.data() == null || image.data().isBlank()) throw new ClaudeCliException(REJECT_EMPTY_IMAGE);
+            Path file = dir.resolve("image-" + (i + 1) + extension(image.mediaType()));
+            Files.write(file, Base64.getDecoder().decode(image.data()));
+            paths.add(file.toString());
+        }
+        return paths;
+    }
+
+    private static String extension(String mediaType) {
+        if (mediaType == null) return ".png";
+        return switch (mediaType.toLowerCase(Locale.ROOT)) {
+            case "image/jpeg", "image/jpg" -> ".jpg";
+            case "image/gif" -> ".gif";
+            case "image/webp" -> ".webp";
+            default -> ".png";
+        };
+    }
+
+    private void deleteImages(Path dir) {
+        if (dir == null) return;
+        try (Stream<Path> files = Files.walk(dir)) {
+            files.sorted(Comparator.reverseOrder()).forEach(f -> f.toFile().delete());
+        } catch (IOException e) {
+            log.warn("CodexCliWorker: image dir cleanup failed (run={}): {}", runId, e.getMessage());
+        }
     }
 
     private static void append(StringBuilder sb, String part) {
@@ -343,10 +422,14 @@ public class CodexCliWorker {
         sb.append(part);
     }
 
+    /** 첨부 이름, PDF 에서 추출한 글처럼 블록이 나뉘어 오면 줄을 바꿔 잇는다. 붙여 쓰면 앞 문장과 섞인다. */
     private static String text(UnifiedMessage m) {
         StringBuilder sb = new StringBuilder();
         for (ContentBlock b : m.content()) {
-            if (b instanceof ContentBlock.Text t) sb.append(t.text());
+            if (b instanceof ContentBlock.Text t && t.text() != null && !t.text().isEmpty()) {
+                if (sb.length() > 0) sb.append('\n');
+                sb.append(t.text());
+            }
         }
         return sb.toString();
     }

@@ -459,6 +459,8 @@ services:
       - api
     volumes:
       - ./claude-accounts:/home/appuser/.claude-accounts
+      # CR-212: bp-office GPT 작업용 Codex 계정 폴더. 입찰대행 실행기와 같은 폴더를 붙이고 계정은 하위 폴더로 나눈다
+      - ./codex-accounts:/home/appuser/.codex-accounts
       - ./workspace:/data/workspace
     environment:
       AIMBASE_RUNNER_ENABLED: "true"

@@ -229,6 +229,50 @@ class StepAttachmentResolverTest {
     }
 
     @Test
+    @DisplayName("TC-ATT-PDFTXT-001: 쪽 그림과 글을 함께 받는 연결은 추출한 글을 그림 앞에 싣는다. 글이 비면 그림만")
+    void pageImagesWithExtractedText() {
+        byte[] pdf = "%PDF-1.4 contract".getBytes();
+        UUID id = stored("계약서.pdf", "application/pdf", pdf);
+        when(pdfVisionResolver.resolve(pdf, false, true)).thenReturn(new PdfVisionResolver.PdfVisionResult(
+                PdfVisionResolver.Mode.PAGE_IMAGES, null,
+                List.of(new PdfVisionResolver.PageImage(1, "image/jpeg", "AAA"),
+                        new PdfVisionResolver.PageImage(2, "image/jpeg", "BBB")), null, 2));
+        when(pdfTextExtractor.extract(pdf)).thenReturn(new PdfTextExtractor.ExtractResult("계약 금액 3,400만 원", 2));
+
+        StepAttachmentResolver.Resolved r = resolver.resolve("judge", List.of(id.toString()),
+                context(Map.of()), AdapterCapability.IMAGE_AND_PDF_TEXT);
+
+        assertThat(r.blocks()).containsExactly(
+                new ContentBlock.Text("[첨부: 계약서.pdf]"),
+                new ContentBlock.Text("계약 금액 3,400만 원"),
+                ContentBlock.Image.ofBase64("image/jpeg", "AAA"),
+                ContentBlock.Image.ofBase64("image/jpeg", "BBB"));
+        assertThat(r.summary()).contains("쪽 그림 2장과 추출한 글");
+
+        when(pdfTextExtractor.extract(pdf)).thenReturn(new PdfTextExtractor.ExtractResult("", 2));
+        StepAttachmentResolver.Resolved scan = resolver.resolve("judge", List.of(id.toString()),
+                context(Map.of()), AdapterCapability.IMAGE_AND_PDF_TEXT);
+        assertThat(scan.blocks()).hasSize(3);
+        assertThat(scan.summary()).contains("쪽 그림 2장").doesNotContain("추출한 글");
+    }
+
+    @Test
+    @DisplayName("TC-ATT-PDFTXT-001: 그림만 받는 연결은 지금처럼 쪽 그림만 싣고 글을 추출하지 않는다")
+    void pageImagesOnlyForImageOnlyAdapter() {
+        byte[] pdf = "%PDF-1.4 contract".getBytes();
+        UUID id = stored("계약서.pdf", "application/pdf", pdf);
+        when(pdfVisionResolver.resolve(pdf, false, true)).thenReturn(new PdfVisionResolver.PdfVisionResult(
+                PdfVisionResolver.Mode.PAGE_IMAGES, null,
+                List.of(new PdfVisionResolver.PageImage(1, "image/jpeg", "AAA")), null, 1));
+
+        StepAttachmentResolver.Resolved r = resolver.resolve("judge", List.of(id.toString()),
+                context(Map.of()), AdapterCapability.IMAGE_ONLY);
+
+        assertThat(r.blocks()).hasSize(2);
+        verifyNoInteractions(pdfTextExtractor);
+    }
+
+    @Test
     @DisplayName("TC-CR159-009: 쪽 그림을 못 만들고 글도 비면(스캔 PDF) 빈 원문으로 넘어가지 않고 실패")
     void unreadableScanPdfFails() {
         byte[] pdf = "%PDF-1.4 scan".getBytes();

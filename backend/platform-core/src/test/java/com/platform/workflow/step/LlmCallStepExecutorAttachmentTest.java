@@ -131,6 +131,11 @@ class LlmCallStepExecutorAttachmentTest {
         LLMRequest retry = captor.getAllValues().get(1);
         assertThat(retry.messages().get(1).content()).startsWith(photo.get(0), photo.get(1));
         assertThat(result).containsKey("structured_data");
+        // TC-LLMCALL-NOTOOL-001(CR-212): 첫 요청과 다시 요청 모두 도구 없이 부른다
+        assertThat(captor.getAllValues()).allSatisfy(req -> {
+            assertThat(req.toolChoice()).isEqualTo(LLMRequest.TOOL_CHOICE_NONE);
+            assertThat(req.tools()).isNull();
+        });
     }
 
     @Test

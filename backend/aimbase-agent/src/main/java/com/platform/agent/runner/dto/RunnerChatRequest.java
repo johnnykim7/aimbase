@@ -104,6 +104,10 @@ public class RunnerChatRequest {
     @JsonProperty("engine")
     private String engine;
 
+    /** CR-212: none 이면 Codex 턴에 MCP 서버를 붙이지 않는다(워크플로우 LLM_CALL). Claude 일꾼은 보지 않는다. */
+    @JsonProperty("tool_choice")
+    private String toolChoice;
+
     public String getRunId() { return runId; }
     public void setRunId(String runId) { this.runId = runId; }
     public String getModel() { return model; }
@@ -136,4 +140,6 @@ public class RunnerChatRequest {
     public void setThinking(Boolean thinking) { this.thinking = thinking; }
     public String getEngine() { return engine; }
     public void setEngine(String engine) { this.engine = engine; }
+    public String getToolChoice() { return toolChoice; }
+    public void setToolChoice(String toolChoice) { this.toolChoice = toolChoice; }
 }

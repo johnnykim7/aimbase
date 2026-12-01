@@ -133,10 +133,18 @@ public class StepAttachmentResolver {
                 if (vision.note() != null) {
                     blocks.add(new ContentBlock.Text("[첨부 PDF: " + att.getFilename() + ", " + vision.note() + "]"));
                 }
+                boolean withText = false;
+                if (capability.pdfTextWithPageImages()) {
+                    PdfTextExtractor.ExtractResult extracted = pdfTextExtractor.extract(bytes);
+                    if (!extracted.isEmpty()) {
+                        blocks.add(new ContentBlock.Text(extracted.text()));
+                        withText = true;
+                    }
+                }
                 for (PdfVisionResolver.PageImage page : vision.images()) {
                     blocks.add(ContentBlock.Image.ofBase64(page.mediaType(), page.base64()));
                 }
-                return "쪽 그림 " + vision.images().size() + "장";
+                return "쪽 그림 " + vision.images().size() + "장" + (withText ? "과 추출한 글" : "");
             }
             default -> {
                 // 쪽 그림을 못 만들면 글로 대신한다. 스캔 PDF 는 글이 비므로 빈 원문으로 성공시키지 않는다.

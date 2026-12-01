@@ -209,6 +209,9 @@ deploy_agent_only() {
 # CR-194 일반 화면 실행기의 계정 폴더 work01 과 작업 폴더. 계정 폴더는 로그인 파일이 있어 실행 계정만 연다.
 WES_ASSIST_DIRS='mkdir -p /home/appuser/.claude-accounts/work01 /home/appuser/.claude-accounts/work02 /home/appuser/.claude-accounts/work03 /data/workspace-wes-assist && chown -R appuser:appuser /home/appuser/.claude-accounts /data/workspace-wes-assist && chmod 700 /home/appuser/.claude-accounts'
 
+# CR-212 bp-office 실행기의 Codex 계정 폴더 bp-office. 입찰대행 실행기와 같은 폴더를 달고, 입찰대행 계정 폴더는 건드리지 않는다.
+BP_OFFICE_CODEX_DIRS='mkdir -p /home/appuser/.codex-accounts/bp-office && chown appuser:appuser /home/appuser/.codex-accounts /home/appuser/.codex-accounts/bp-office && chmod 700 /home/appuser/.codex-accounts/bp-office'
+
 # CR-174 품고 수리 실행기만 다시 올린다(GitHub 토큰, env 를 바꿨을 때). api 와 다른 실행기는 건드리지 않는다.
 # 실행기 jar 가 바뀌었으면 agents 로 전체를 올린다(한 서비스만 빌드하면 나머지는 옛 이미지로 남는다).
 deploy_agent_3plgw() {
@@ -587,13 +590,14 @@ case "$TARGET" in
   agent)  deploy_agent ;;
   agent-wes-cs) deploy_agent_only aimbase-agent-wes-cs ;;
   agent-wes-assist) deploy_agent_only aimbase-agent-wes-assist "$WES_ASSIST_DIRS" ;;
+  agent-bp-office) deploy_agent_only aimbase-agent-bp-office "$BP_OFFICE_CODEX_DIRS" ;;
   agents) deploy_agents ;;
   agent-3plgw) deploy_agent_3plgw ;;
   mcp)    deploy_mcp ;;
   sandbox) deploy_sandbox ;;
   tts)    deploy_tts ;;
   all)   deploy_fe && deploy_rag && deploy_be ;;
-  *)     echo "사용법: ./deploy.sh [fe|be|rag|agent|agent-wes-cs|agent-wes-assist|agents|agent-3plgw|mcp|sandbox|tts|all|wjbid-sandbox|wjbid-be|wjbid-agent|wjbid|chaws-init|chaws-be|chaws-agent|chaws-agent-wes-cs|chaws-agent-wes-assist|chaws-agent-3plgw|chaws-bootstrap|chaws-tts|chaws]"; exit 1 ;;
+  *)     echo "사용법: ./deploy.sh [fe|be|rag|agent|agent-wes-cs|agent-wes-assist|agent-bp-office|agents|agent-3plgw|mcp|sandbox|tts|all|wjbid-sandbox|wjbid-be|wjbid-agent|wjbid|chaws-init|chaws-be|chaws-agent|chaws-agent-wes-cs|chaws-agent-wes-assist|chaws-agent-3plgw|chaws-bootstrap|chaws-tts|chaws]"; exit 1 ;;
 esac
 
 echo ""

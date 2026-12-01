@@ -29,6 +29,7 @@ public final class CodexCliCommand {
             "browser_use", "computer_use", "skill_search", "sleep_tool", "tool_suggest", "goals", "hooks");
 
     static final String ENV_PREFIX = "AIMBASE_CODEX_MCP_";
+    public static final String IMAGE_FLAG = "--image";
     private static final Pattern BARE_KEY = Pattern.compile("[A-Za-z0-9_-]+");
 
     /** Codex 에 넘길 MCP 서버 항목. {@code enabledTools} 가 null 이면 그 서버의 도구 전체다. */
@@ -45,15 +46,22 @@ public final class CodexCliCommand {
     private CodexCliCommand() {}
 
     /**
-     * @param threadId 이어 갈 Codex 대화. null 이면 새 대화
-     * @param model    비면 Codex 계정의 기본 모델
+     * @param threadId   이어 갈 Codex 대화. null 이면 새 대화
+     * @param model      비면 Codex 계정의 기본 모델
+     * @param imagePaths 질문에 붙일 그림 파일(CR-212). {@code --image} 는 값을 여럿 받아 뒤따르는 대화 번호와
+     *                   표준입력 {@code -} 까지 그림으로 읽으므로, 다른 칸 앞에 하나씩 둔다
      */
     public static Built build(String binary, String model, String threadId, List<String> disabledFeatures,
-                              List<McpServer> servers, Duration startupTimeout, Duration toolTimeout) {
+                              List<McpServer> servers, Duration startupTimeout, Duration toolTimeout,
+                              List<String> imagePaths) {
         List<String> cmd = new ArrayList<>();
         cmd.add(binary == null || binary.isBlank() ? "codex" : binary);
         cmd.add("exec");
         if (threadId != null) cmd.add("resume");
+        for (String path : imagePaths == null ? List.<String>of() : imagePaths) {
+            cmd.add(IMAGE_FLAG);
+            cmd.add(path);
+        }
         cmd.add("--json");
         cmd.add("--ignore-user-config");
         cmd.add("--skip-git-repo-check");

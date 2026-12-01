@@ -900,6 +900,13 @@ public class ChatController {
                 if (vision.note() != null) {
                     blocks.add(new ContentBlock.Text("[첨부 PDF: " + att.getFilename() + " — " + vision.note() + "]"));
                 }
+                if (adapter.capability().pdfTextWithPageImages()) {
+                    PdfTextExtractor.ExtractResult extracted = pdfTextExtractor.extract(bytes);
+                    if (!extracted.isEmpty()) {
+                        pdfFallbackPrefix.append("[첨부 문서: ").append(att.getFilename()).append("]\n")
+                                .append(extracted.text()).append("\n\n");
+                    }
+                }
                 for (PdfVisionResolver.PageImage img : vision.images()) {
                     blocks.add(ContentBlock.Image.ofBase64(img.mediaType(), img.base64()));
                 }

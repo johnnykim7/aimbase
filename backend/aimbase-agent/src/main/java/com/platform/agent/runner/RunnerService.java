@@ -11,6 +11,7 @@ import com.platform.runner.claudecli.ClaudeCliWorkerPool;
 import com.platform.runner.claudecli.TurnTimeout;
 import com.platform.runner.codexcli.CodexCliWorker;
 import com.platform.runner.codexcli.CodexCliWorkerPool;
+import com.platform.runner.codexcli.CodexCliCommand;
 import com.platform.runner.codexcli.CodexMcpServers;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -119,10 +120,12 @@ public class RunnerService {
         }
         CodexCliWorker.TurnSettings settings;
         try {
-            settings = new CodexCliWorker.TurnSettings(
-                    CodexMcpServers.from(codexPool.config().mcpConfigJson(), request.workingDirectory(),
-                            request.skillSet(), runId, request.dataSessionId(), request.channelTools(), allowedTools),
-                    request.workingDirectory(), systemPromptOverride);
+            // CR-212: 워크플로우 LLM_CALL 은 도구 없이 한 번 답한다. 서버 MCP 항목을 붙이지 않는다(BIZ-308).
+            List<CodexCliCommand.McpServer> servers = LLMRequest.TOOL_CHOICE_NONE.equals(request.toolChoice())
+                    ? List.of()
+                    : CodexMcpServers.from(codexPool.config().mcpConfigJson(), request.workingDirectory(),
+                            request.skillSet(), runId, request.dataSessionId(), request.channelTools(), allowedTools);
+            settings = new CodexCliWorker.TurnSettings(servers, request.workingDirectory(), systemPromptOverride);
         } catch (IllegalStateException e) {
             // BIZ-123: 스킬 지정에 서버 항목이 없으면 시작하지 않는다. 사유가 api 에 닿게 CLI 실패로 올린다.
             throw new ClaudeCliException(e.getMessage(), e);

@@ -12,6 +12,7 @@ import com.platform.runner.claudecli.ClaudeCliCommandBuilder;
 import com.platform.runner.claudecli.ClaudeCliException;
 import com.platform.runner.claudecli.ClaudeCliWorkerPool;
 import com.platform.runner.claudecli.TurnTimeout;
+import com.platform.runner.codexcli.CodexCliCommand;
 import com.platform.runner.codexcli.CodexCliWorker;
 import com.platform.runner.codexcli.CodexCliWorkerPool;
 import org.junit.jupiter.api.BeforeEach;
@@ -37,6 +38,7 @@ import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.when;
 
 /** CR-210 TC-CODEX-008(도구 방식), TC-CODEX-009, TC-CODEX-010(실행기 입구 몫), CR-192 턴 시한 전달. */
@@ -177,5 +179,48 @@ class RunnerCodexEngineTest {
         verify(worker).turn(any(), any(), isNull(), isNull(), given.capture());
         assertThat(given.getValue().limit()).isEqualTo(Duration.ofHours(1));
         verify(worker).unlease();
+    }
+
+    /** CR-212 TC-CODEX-016: 도구 없음 표시는 Codex 요청에만 실리고, Claude 요청은 지금처럼 비어 있다. */
+    @Test
+    void tool_choice_none_reaches_codex_request_only() {
+        RunnerChatRequest codex = request("codex");
+        codex.setToolChoice("none");
+        RunnerChatRequest claude = request(null);
+        claude.setToolChoice("none");
+
+        controller.chat("k", codex);
+        controller.chat("k", claude);
+
+        ArgumentCaptor<LLMRequest> toCodex = ArgumentCaptor.forClass(LLMRequest.class);
+        verify(service).chatCodex(toCodex.capture(), any(), any(), any(), any(), any(), any(), any());
+        assertThat(toCodex.getValue().toolChoice()).isEqualTo("none");
+        ArgumentCaptor<LLMRequest> toClaude = ArgumentCaptor.forClass(LLMRequest.class);
+        verify(service).chat(toClaude.capture(), any(), any(), any(), any(), anyBoolean(), any(), any());
+        assertThat(toClaude.getValue().toolChoice()).isNull();
+    }
+
+    @Test
+    void codex_turn_without_tools_gets_no_mcp_server() {
+        CodexCliWorkerPool codexPool = mock(CodexCliWorkerPool.class);
+        CodexCliWorker worker = mock(CodexCliWorker.class);
+        String mcp = "{\"mcpServers\":{\"aimbase-server\":{\"type\":\"sse\",\"url\":\"http://api:8280/mcp/sse\"}}}";
+        when(codexPool.config()).thenReturn(new CodexCliWorker.Config("codex", mcp, Duration.ofSeconds(300),
+                List.of(), Duration.ofSeconds(30), Duration.ofSeconds(60)));
+        when(codexPool.acquire(anyString(), any(), any())).thenReturn(worker);
+        when(worker.turn(any(), any(), any(), any(), any())).thenReturn(OK);
+        RunnerService real = new RunnerService(mock(ClaudeCliWorkerPool.class), codexPool, "claude-sonnet-4-5", 3600);
+        List<UnifiedMessage> q = List.of(UnifiedMessage.ofText(UnifiedMessage.Role.USER, "q"));
+
+        real.chatCodex(new LLMRequest(null, q, null, ModelConfig.defaults(), false, "run-1", "none"),
+                null, null, null, null, null, null);
+        real.chatCodex(new LLMRequest(null, q, null, ModelConfig.defaults(), false, "run-1"),
+                null, null, null, null, null, null);
+
+        ArgumentCaptor<CodexCliWorker.TurnSettings> settings = ArgumentCaptor.forClass(CodexCliWorker.TurnSettings.class);
+        verify(worker, times(2)).turn(any(), settings.capture(), any(), any(), any());
+        assertThat(settings.getAllValues().get(0).mcpServers()).isEmpty();
+        assertThat(settings.getAllValues().get(1).mcpServers()).extracting(CodexCliCommand.McpServer::key)
+                .containsExactly("aimbase-server");
     }
 }

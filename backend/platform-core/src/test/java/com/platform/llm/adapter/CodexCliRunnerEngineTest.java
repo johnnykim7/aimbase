@@ -126,9 +126,25 @@ class CodexCliRunnerEngineTest {
                 .containsEntry("engine", "codex");
     }
 
+    /** CR-212 TC-CODEX-017: LLM_CALL 의 도구 없음은 Codex 요청에만 싣고 그때는 허용 도구 목록을 보내지 않는다. */
+    @Test
+    void codex_llm_call_sends_tool_choice_none_without_allowed_tools() {
+        LLMRequest none = new LLMRequest("gpt-6-astra", request().messages(), null, ModelConfig.defaults(),
+                false, "run-1", LLMRequest.TOOL_CHOICE_NONE);
+        List<String> exposed = List.of("builtin_file_read", "builtin_glob");
+
+        assertThat(ClaudeCliRunnerClient.buildBody(none, "AIMBASE", null, null, true, exposed, "codex"))
+                .containsEntry("tool_choice", "none").doesNotContainKey("allowed_tools");
+        assertThat(ClaudeCliRunnerClient.buildBody(none, "AIMBASE", null, null, true, exposed, null))
+                .doesNotContainKey("tool_choice").containsEntry("allowed_tools", exposed);
+        assertThat(ClaudeCliRunnerClient.buildBody(request(), "AIMBASE", null, null, true, exposed, "codex"))
+                .doesNotContainKey("tool_choice").containsEntry("allowed_tools", exposed);
+    }
+
     @Test
     void codex_adapter_identity() {
         CodexCliAdapter adapter = codex();
+        assertThat(adapter.capabilities()).isEqualTo(AdapterCapability.IMAGE_AND_PDF_TEXT);
         assertThat(adapter.getProvider()).isEqualTo("codex-cli");
         assertThat(ClaudeCliAdapter.runsToolsInRunner("codex-cli")).isTrue();
         assertThat(ClaudeCliAdapter.runsToolsInRunner("anthropic-cli")).isTrue();

@@ -509,7 +509,7 @@ public class LlmCallStepExecutor implements StepExecutor {
         ModelConfig modelConfig = new ModelConfig(null, maxTokens, null, null,
                 extendedThinking, thinkingBudgetTokens);
         LLMRequest request = new LLMRequest(resolvedModel, messages, null,
-                modelConfig, true, context.workflowRunId(), null, null);
+                modelConfig, true, context.workflowRunId(), LLMRequest.TOOL_CHOICE_NONE, null);
 
         StringBuilder textBuf = new StringBuilder();
         java.util.concurrent.atomic.AtomicReference<TokenUsage> usageRef = new java.util.concurrent.atomic.AtomicReference<>();
@@ -673,8 +673,9 @@ public class LlmCallStepExecutor implements StepExecutor {
                                  Boolean extendedThinking, Integer thinkingBudgetTokens) {
         ModelConfig modelConfig = new ModelConfig(null, maxTokens, null, null,
                 extendedThinking, thinkingBudgetTokens);
+        // LLM_CALL 은 도구 없이 한 번 답하는 단계다. CLI 어댑터는 tools 가 비면 연결의 도구 목록을 실으므로 명시한다(CR-212).
         LLMRequest request = new LLMRequest(resolvedModel, messages, null,
-                modelConfig, false, context.workflowRunId(), null, responseSchema);
+                modelConfig, false, context.workflowRunId(), LLMRequest.TOOL_CHOICE_NONE, responseSchema);
 
         try {
             return adapter.chat(request).get();
