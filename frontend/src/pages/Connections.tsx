@@ -72,6 +72,9 @@ const ADAPTERS: Record<string, string[]> = {
   realtime: ["WebSocket", "SSE"],
 };
 
+// 플랫폼 기본 모델을 쓸 수 없어 모델을 꼭 적어야 하는 연결 (CR-210, CR-213)
+const MODEL_REQUIRED_ADAPTERS = ["Codex CLI", "AWS Bedrock"];
+
 const DB_FIELDS = ["연결 ID", "이름", "호스트", "포트", "데이터베이스", "사용자", "비밀번호"];
 
 export default function Connections() {
@@ -238,8 +241,8 @@ export default function Connections() {
   };
 
   const handleSave = () => {
-    if (selectedType === "llm" && selectedAdapter === "Codex CLI" && !(form["모델"] ?? "").trim()) {
-      setModelError("Codex CLI 연결은 모델을 입력해야 합니다.");
+    if (selectedType === "llm" && MODEL_REQUIRED_ADAPTERS.includes(selectedAdapter) && !(form["모델"] ?? "").trim()) {
+      setModelError(`${selectedAdapter} 연결은 모델을 입력해야 합니다.`);
       return;
     }
     setModelError(undefined);
@@ -592,17 +595,17 @@ export default function Connections() {
               </>
             )}
 
-            <FormField label={selectedAdapter === "Codex CLI" ? "모델" : "모델 (선택사항)"}>
+            <FormField label={MODEL_REQUIRED_ADAPTERS.includes(selectedAdapter) ? "모델" : "모델 (선택사항)"}>
               <input
                 style={inputStyle}
                 placeholder={
-                  selectedAdapter === "Claude (Anthropic)" ? "claude-sonnet-4-6" :
-                  selectedAdapter === "Claude CLI" ? "claude-sonnet-4-6 (미지정 시 CLI 기본)" :
+                  selectedAdapter === "Claude (Anthropic)" ? "claude-sonnet-5-5" :
+                  selectedAdapter === "Claude CLI" ? "claude-sonnet-5-5 (미지정 시 CLI 기본)" :
                   selectedAdapter === "Codex CLI" ? "Codex 계정에서 쓸 수 있는 모델 (예: gpt-6.1-sol)" :
                   selectedAdapter === "OpenAI" ? "gpt-4o" :
                   selectedAdapter === "Ollama" ? "llama3.2" :
                   selectedAdapter === "OpenAI Compatible" ? "deepseek-chat" :
-                  selectedAdapter === "AWS Bedrock" ? "anthropic.claude-sonnet-4-5-20250514-v1:0" :
+                  selectedAdapter === "AWS Bedrock" ? "anthropic.claude-sonnet-5-5" :
                   selectedAdapter === "Vertex AI" ? "gemini-2.0-flash" : ""
                 }
                 value={form["모델"] ?? ""}

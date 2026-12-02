@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Modal } from "../common/Modal";
 import { useWorkspaces } from "../../hooks/useWorkspaces";
 import { useConnections } from "../../hooks/useConnections";
+import { AUTO_MODEL } from "../../api/chat";
 import { sessionsApi } from "../../api/sessions";
 
 interface NewChatModalProps {
@@ -24,7 +25,7 @@ export const NewChatModal = ({ open, onClose }: NewChatModalProps) => {
 
   const [workspace, setWorkspace] = useState("");
   const [connectionId, setConnectionId] = useState("");
-  const [model, setModel] = useState("claude-sonnet-4-5");
+  const [model, setModel] = useState("");
   const [title, setTitle] = useState("");
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -37,7 +38,7 @@ export const NewChatModal = ({ open, onClose }: NewChatModalProps) => {
     if (!connectionId && connections.length > 0) setConnectionId(connections[0].id);
   }, [connections, connectionId]);
 
-  const canCreate = !!workspace && !!connectionId && !!model && !creating;
+  const canCreate = !!workspace && !!connectionId && !creating;
 
   const handleCreate = async () => {
     const sessionId = crypto.randomUUID();
@@ -53,7 +54,7 @@ export const NewChatModal = ({ open, onClose }: NewChatModalProps) => {
       });
       sessionStorage.setItem(
         `chat:${sessionId}:init`,
-        JSON.stringify({ workspace, connectionId, model }),
+        JSON.stringify({ workspace, connectionId, model: model.trim() || AUTO_MODEL }),
       );
       queryClient.invalidateQueries({ queryKey: ["sessions"] });
       onClose();
@@ -127,7 +128,7 @@ export const NewChatModal = ({ open, onClose }: NewChatModalProps) => {
             className="w-full rounded border border-border bg-background px-3 py-2 text-sm"
             value={model}
             onChange={(e) => setModel(e.target.value)}
-            placeholder="claude-sonnet-4-5"
+            placeholder="비우면 연결 기본 모델"
           />
         </div>
 

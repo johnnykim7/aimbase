@@ -4,6 +4,8 @@ import com.platform.tool.model.UnifiedToolDef;
 import com.platform.llm.model.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 import java.util.Map;
@@ -23,7 +25,7 @@ import java.util.function.Consumer;
  *   "aws_region": "us-east-1",
  *   "aws_access_key_id": "AKIA...",
  *   "aws_secret_access_key": "...",
- *   "model_id": "anthropic.claude-sonnet-4-5-20250514-v1:0",
+ *   "model_id": "anthropic.claude-sonnet-5-5",
  *   "base_url": "https://bedrock-proxy.example.com/v1"  (선택: 프록시 경유 시)
  * }
  * </pre>
@@ -38,7 +40,7 @@ public class BedrockAdapter implements LLMAdapter {
 
     public BedrockAdapter(Map<String, Object> config) {
         this.config = config;
-        this.modelId = getConfigString(config, "model_id", "anthropic.claude-sonnet-4-5-20250514-v1:0");
+        this.modelId = requireModelId(config);
 
         // Bedrock Gateway/Proxy 경유 방식: base_url이 있으면 OpenAI 호환으로 위임
         String baseUrl = getConfigString(config, "base_url", null);
@@ -97,6 +99,15 @@ public class BedrockAdapter implements LLMAdapter {
     @Override
     public List<ToolCall> parseToolCalls(Object nativeResponse) {
         return delegate != null ? delegate.parseToolCalls(nativeResponse) : List.of();
+    }
+
+    /** CR-213 BIZ-312: 모델 이름을 코드 기본값으로 두지 않는다. 관리 화면은 model 칸에, API 는 model_id 칸에 적는다. */
+    private static String requireModelId(Map<String, Object> config) {
+        String modelId = getConfigString(config, "model_id", getConfigString(config, "model", null));
+        if (modelId == null || modelId.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Bedrock connection requires 'model_id'");
+        }
+        return modelId;
     }
 
     private static String getConfigString(Map<String, Object> config, String key, String defaultValue) {

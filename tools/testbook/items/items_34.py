@@ -209,4 +209,55 @@ dict(id='IT-34-018', flow='다른 연결 그대로', kind='경계', title='Claud
      pair={1: [1, 3], 2: [2, 3]},
      req=['BIZ-308'], src=['CR-212'], pri='Medium'),
 
+dict(id='IT-34-019', flow='Claude 모델 교체', kind='정상', title='59 전 테넌트에 종료된 모델 연결이 없고 바꾼 연결이 답한다',
+     pre='59 개발기 Aimbase 관리자 로그인 토큰 하나. 바꾸기 전 연결 목록은 docs/기록/CR-213_59_연결_모델_바꾸기_전.csv 다',
+     steps='1. 전 테넌트의 연결을 조회해 config.model 이 claude-sonnet-4-5 인 것을 센다\n'
+           '2. 바꾸기 전 목록의 테넌트마다 연결 하나에 모델 auto 로 한 문장을 보낸다',
+     expect='1. claude-sonnet-4-5 연결이 0개다\n'
+            '2. 실행기가 떠 있고 계정이 로그인된 연결은 답이 온다',
+     judge=['서버', '서버'],
+     pair={1: [1], 2: [2]},
+     req=['BIZ-312'], src=['CR-213'], pri='High'),
+
+dict(id='IT-34-020', flow='기본 모델과 예비 모델', kind='경계', title='연결 없이 모델 auto 로 부르면 설정한 기본 모델로 가고 실패하면 예비 순서로 간다',
+     pre='Aimbase api 를 로컬 bootRun 으로 띄운다. llm.default-model 은 anthropic/claude-sonnet-5-5, '
+         'llm.fallback-models 는 anthropic/claude-haiku-4-5-20251001 이다. Claude API 키는 넣지 않는다. 관리자 로그인 토큰 하나',
+     steps='1. 연결을 적지 않고 모델 auto 로 한 문장을 보낸 뒤 서버 기록의 모델 시도 순서를 본다\n'
+           '2. llm.fallback-models 를 비우고 1 을 다시 한다',
+     expect='1. 시도 순서가 claude-sonnet-5-5, claude-haiku-4-5-20251001 이다\n'
+            '2. 시도한 모델이 claude-sonnet-5-5 하나다',
+     judge=['서버', '서버'],
+     pair={1: [1], 2: [2]},
+     req=['PRD-122', 'PRD-125', 'BIZ-312'], src=['CR-213'], pri='Medium'),
+
+dict(id='IT-34-021', flow='Claude API 요청값', kind='예외', title='Claude API 연결이 claude-sonnet-5-5 로 보낸 요청에 거절되는 값이 없다',
+     pre='Claude API 로 나가기 직전의 요청 본문을 단위시험(TC-LLM-213-003, 004)에서 읽는다. 실제 API 키는 쓰지 않는다',
+     steps='1. 온도 0.2 와 생각하기 켬, 도구 선택 required 로 한 문장을 보낸다\n'
+           '2. 모델을 claude-haiku-4-5-20251001 로 바꿔 1 을 다시 한다',
+     expect='1. 요청 본문에 temperature, budget_tokens, tool_choice any 와 tool 이 없다\n'
+            '2. 요청 본문에 온도, 예산 있는 생각하기, tool_choice any 가 교체 전과 같게 있다',
+     judge=['서버', '서버'],
+     pair={1: [1], 2: [2]},
+     req=['BIZ-311'], src=['CR-213'], pri='High'),
+
+dict(id='IT-34-022', flow='실행기 기본 모델', kind='경계', title='모델을 싣지 않고 실행기를 부르면 실행기 설정의 모델로 돈다',
+     pre='실행기(aimbase-agent)를 로컬에서 띄운다. CLI 자리에는 받은 명령 칸을 적는 시험용 실행 파일을 둔다',
+     steps='1. 실행기 /v1/chat 을 model 없이 부른다\n'
+           '2. model 을 claude-haiku-4-5-20251001 로 적어 부른다',
+     expect='1. 적힌 명령 칸에 --model claude-sonnet-5-5 가 있다\n'
+            '2. 적힌 명령 칸에 --model claude-haiku-4-5-20251001 이 있다',
+     judge=['서버', '서버'],
+     pair={1: [1], 2: [2]},
+     req=['BIZ-312'], src=['CR-213'], pri='Medium'),
+
+dict(id='IT-34-023', flow='새 대화의 모델', kind='정상', title='관리 화면에서 모델을 비우고 새 대화를 시작하면 연결 기본 모델로 답한다',
+     pre='관리 화면에 로그인해 있다. LLM 연결이 하나 이상 있고 그 연결에 모델이 적혀 있다',
+     steps='1. 대화 화면에서 새 대화를 누르고 모델 칸을 비운 채 시작을 누른다\n'
+           '2. 한 문장을 보낸다',
+     expect='1. 대화 머리글에 「연결 기본 모델」 이 보인다\n'
+            '2. 답이 표시된다',
+     judge=['화면', '화면'],
+     pair={1: [1], 2: [2]},
+     req=['BIZ-150', 'BIZ-312'], src=['CR-213'], pri='Medium'),
+
 ]

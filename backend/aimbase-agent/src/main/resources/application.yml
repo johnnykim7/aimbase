@@ -19,6 +19,11 @@ agent:
   stun-port: 19302
   disabled-tools: []       # Tool names to exclude (e.g. [bash, zip_extract])
 
+aimbase:
+  runner:
+    # CR-213 BIZ-312: 서버를 거치지 않고 실행기를 직접 부르며 모델을 비웠을 때 쓴다. 환경변수 AIMBASE_RUNNER_DEFAULT_MODEL 로 덮는다.
+    default-model: claude-sonnet-5-5
+
 logging:
   file:
     name: ${user.home}/.aimbase-agent/logs/agent.log

@@ -8,7 +8,7 @@
 - 상태: 진행중
 - 규칙: BIZ-311 신설(Claude API 요청값), BIZ-312 신설(기본 모델과 예비 모델의 출처), BIZ-150 고침(생각하기 기본)
 - 사용자 결정: 2026-12-02 17:06:16 별도 CR 로 59 의 연결 28개와 서버 기본 모델을 claude-sonnet-5-5 로 바꾸고 bp-office 계정 2개를 정비한다
-- 컨타 결정: 2026-12-02 API 키 방식 Claude 연결의 요청값 고치기를 이 CR 에 넣는다(사용자의 권장안 위임 11/08 10:13 에 따름). 실제 API 키 과금 호출은 하지 않고 시험으로 확인한다
+- 컨타 결정: 2026-12-02 API 키 방식 Claude 연결의 요청값 고치기를 이 CR 에 넣는다(사용자의 권장안 위임 11/08 10:13 에 따름). 실제 API 키 과금 호출은 하지 않고 시험으로 확인한다. 사유는 기본 모델 교체로 생기는 실패이기 때문이다. API 키 방식의 사용 기록은 bidding_system 과 axopm 두 테넌트만 조회했고, 나머지 테넌트에서 쓰는지는 [추정]이다
 
 ---
 
@@ -52,7 +52,7 @@
 ### 4.1 서버 api
 
 - `ModelRouter`: `route` 는 `resolveModelId` 가 정한 모델의 어댑터를 준다. 생성자에서 `IntentClassifier` 를 뺀다. `getFallbackChain` 은 기본 모델 뒤에 `llm.fallback-models` 를 잇고, 설정이 비면 기본 모델 하나다
-- `orchestrator/IntentClassifier` 와 시험을 지운다(쓰는 곳이 `ModelRouter` 뿐)
+- `orchestrator/IntentClassifier` 는 부르는 곳이 없어진다(쓰는 곳이 `ModelRouter` 뿐). 파일 삭제는 사용자가 실행하므로 이 CR 커밋에는 남는다
 - `AnthropicRequestProfile`(새 클래스, `llm/adapter`): 모델 이름으로 요청값 방식을 정한다. `claude-3*`, `claude-(opus|sonnet|haiku)-4` 부터 `4-6` 까지(날짜 붙은 이름 포함)는 예전 방식, 그 밖은 새 방식이다. 새 모델이 나와도 코드를 고치지 않도록 예전 모델을 세는 쪽으로 둔다
 - `AnthropicAdapter.chat`, `chatStream`: 새 방식이면
   - `temperature` 를 싣지 않는다
@@ -123,6 +123,8 @@
 | TC-LLM-213-003 | 새 방식 요청값(온도, 생각하기, 도구) | `AnthropicAdapterRequestTest` |
 | TC-LLM-213-004 | 예전 모델의 요청값은 지금과 같다 | `AnthropicAdapterRequestTest` |
 | TC-LLM-213-005 | 모델 없는 Bedrock 연결은 400 | `BedrockAdapterTest` |
+| TC-CHT-185 | 새 대화에서 모델을 비우면 연결 기본 모델로 시작하고 머리글이 「연결 기본 모델」 | `NewChatModal.test.tsx` |
+| TC-CHT-186 | Bedrock 연결은 모델이 비면 저장하지 않고 안내 | `Connections.test.tsx` |
 | TC-RUN-213-001 | 실행기 기본 모델을 `application.yml` 에서 읽는다 | `RunnerPropertiesDefaultModelTest` |
 
 ### 8.2 통합 시험항목
@@ -147,7 +149,7 @@
 | 6 | 코드에 적힌 Haiku 4.5(대화 요약, 세션 브리핑, 연결 시험, 평가 도구) | `ConversationSummarizer`, `SessionBriefService`, `ConnectionAdapterFactory`, `python-sidecar` evaluator. 지금 쓸 수 있는 모델이다 |
 | 7 | 실행 방식 안내용 모델 목록의 `claude-sonnet-4-20250514` | `LlmApiRuntimeAdapter` |
 | 8 | 비용 표의 Opus 4.6, Haiku 4.5 단가가 공개 단가와 다름 | `AnthropicAdapter` |
-| 9 | 아무도 쓰지 않는 난이도 나누기 클래스 하나 | `llm/router/IntentClassifier` |
+| 9 | 부르는 곳이 없는 난이도 분류 클래스 둘 | `llm/router/IntentClassifier`, `orchestrator/IntentClassifier` 와 그 시험(이 CR 로 사용 중지) |
 | 10 | claude-opus-4-5 종료 예정 2027-01-22 | 1번 목록에 들어 있음 |
 
 ## 10. 계정 정비
@@ -169,3 +171,6 @@
 | 2026-12-02 | 묶음 `cli-runner-bp-office-rr`: 캐시가 아닌 호출 4번 가운데 3번 성공. work02 차례 1번이 500 으로 실패하고, work03 차례는 서버가 건너뜀 |
 | 2026-12-02 | 59 조회 중 `SKILL_SANDBOX_API_KEY` 값이 Aimbase 작업 창 기록에 찍힘. 값은 옮기지 않았고 교체 여부를 컨타가 사용자께 여쭙는 중 |
 | 2026-12-02 | 설계 |
+| 2026-12-02 | 구현. 단위시험 통과: platform-core 전체, aimbase-agent 전체, 화면 12건 |
+| 2026-12-02 | 로컬 확인: 서버를 18213 으로 띄워 master V98 이 Flyway 로 적용되고 두 설정이 바뀜. 설정 API 에 두 값이 보임. 모델 `auto` 대화가 연결의 모델로 감(가짜 모델). 모델 없는 Bedrock 연결은 400. 실행기를 모델 없이 부르면 `--model claude-sonnet-5-5`, 모델을 적으면 그 모델로 뜸(명령 칸을 적는 시험용 실행 파일) |
+| 2026-12-02 | 화면은 브라우저로 누르지 않고 부품 시험(TC-CHT-185, 186)으로 봄. 브라우저 조작 명령이 품고 조작 방지 훅(`gate-sim-vnc.py`)에 막힘 |

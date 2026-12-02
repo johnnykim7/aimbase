@@ -17,8 +17,11 @@ public class RunnerProperties {
     /** Runner 인증 API Key. 호출자(Aimbase 서버 ClaudeCliAdapter) 가 X-Api-Key 헤더로 송신. */
     private String apiKey;
 
-    /** 기본 Claude CLI 모델 (connection.config.model 미지정 시 폴백). */
-    private String defaultModel = "claude-sonnet-4-5";
+    /**
+     * 모델을 싣지 않은 Claude 요청에 쓰는 모델. 값은 실행기 application.yml 에 둔다(CR-213 BIZ-312).
+     * 비면 {@code --model} 없이 띄워 CLI 기본 모델로 돈다.
+     */
+    private String defaultModel;
 
     /** Claude CLI 바이너리 경로 (없으면 PATH 의 'claude'). */
     private String claudeBinary = "claude";

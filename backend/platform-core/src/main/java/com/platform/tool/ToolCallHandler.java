@@ -128,7 +128,7 @@ public class ToolCallHandler {
      * toolFilter와 toolChoice를 지원하는 확장 버전.
      *
      * @param adapter       선택된 LLM 어댑터
-     * @param resolvedModel 실제 모델 ID (예: "claude-sonnet-4-5")
+     * @param resolvedModel 실제 모델 ID (예: "claude-sonnet-5-5")
      * @param messages      현재까지의 메시지 목록 (trimmed)
      * @param config        ModelConfig
      * @param sessionId     세션 ID

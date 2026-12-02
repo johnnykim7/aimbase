@@ -63,7 +63,7 @@ public class AnthropicAdapter implements LLMAdapter {
     private static final Map<String, double[]> COSTS = Map.of(
             "claude-opus-4-6",           new double[]{15.0,  75.0, 18.75, 1.50},
             "claude-sonnet-4-6",         new double[]{ 3.0,  15.0,  3.75, 0.30},
-            "claude-sonnet-4-5",         new double[]{ 3.0,  15.0,  3.75, 0.30},
+            "claude-sonnet-5-5",         new double[]{ 2.0,  10.0,  2.50, 0.10},
             "claude-haiku-4-5-20251001", new double[]{ 0.25,  1.25, 0.30, 0.03}
     );
 
@@ -99,7 +99,7 @@ public class AnthropicAdapter implements LLMAdapter {
 
     @Override
     public List<String> getSupportedModels() {
-        return List.of("claude-opus-4-6", "claude-sonnet-4-5", "claude-haiku-4-5-20251001");
+        return List.of("claude-opus-4-6", "claude-sonnet-5-5", "claude-haiku-4-5-20251001");
     }
 
     @Override
@@ -107,6 +107,7 @@ public class AnthropicAdapter implements LLMAdapter {
         return CompletableFuture.supplyAsync(() -> {
             long start = Instant.now().toEpochMilli();
             String modelId = extractModelId(request.model());
+            AnthropicRequestProfile profile = AnthropicRequestProfile.of(modelId);
 
             MessageCreateParams.Builder builder = MessageCreateParams.builder()
                     .model(Model.of(modelId))
@@ -138,6 +139,7 @@ public class AnthropicAdapter implements LLMAdapter {
                     log.warn("Failed to serialize schema for Anthropic prompt injection: {}", e.getMessage());
                 }
             }
+            appendForcedToolInstruction(systemText, request, profile);
             // CR-047 PRD-300: System prompt → 1h TTL (long-lived)
             if (!systemText.isEmpty()) {
                 builder.systemOfTextBlockParams(List.of(
@@ -154,7 +156,9 @@ public class AnthropicAdapter implements LLMAdapter {
                     ? request.config().resolveThinkingMode()
                     : com.platform.llm.model.ThinkingMode.DISABLED;
 
-            if (thinkingMode == com.platform.llm.model.ThinkingMode.ADAPTIVE) {
+            if (!profile.legacy()) {
+                applyAdaptiveThinking(builder, profile, thinkingMode);
+            } else if (thinkingMode == com.platform.llm.model.ThinkingMode.ADAPTIVE) {
                 // CR-048 PRD-302: 직전 턴 지표 기반 동적 budget 계산
                 com.platform.llm.thinking.AdaptiveThinkingInputs inputs = collectAdaptiveInputs(request);
                 int dynamicBudget = adaptiveThinkingPolicy.calculate(inputs);
@@ -215,13 +219,13 @@ public class AnthropicAdapter implements LLMAdapter {
                 builder.tools(toolUnions);
 
                 // tool_choice 정책:
-                // - structured 단독: any 강제 (CR-007 기존 동작)
+                // - structured 단독: any 강제 (CR-007 기존 동작). 강제를 받지 않는 모델은 auto (CR-213 BIZ-311)
                 // - 결합(structured + 진짜 도구): auto — 모델이 도구 사용 마치면 structured_output 호출하도록 prompt 가이드에 의존
                 // - 진짜 도구 단독: 요청 toolChoice 매핑 (CR-006)
                 if (structuredMode && !hasRealTools) {
-                    builder.toolChoice(ToolChoice.ofAny(ToolChoiceAny.builder().build()));
+                    builder.toolChoice(mapToolChoice("required", profile));
                 } else if (hasRealTools && request.toolChoice() != null) {
-                    ToolChoice choice = mapToolChoice(request.toolChoice());
+                    ToolChoice choice = mapToolChoice(request.toolChoice(), profile);
                     if (choice != null) {
                         builder.toolChoice(choice);
                     }
@@ -245,6 +249,7 @@ public class AnthropicAdapter implements LLMAdapter {
             try {
             long start = Instant.now().toEpochMilli();
             String modelId = extractModelId(request.model());
+            AnthropicRequestProfile profile = AnthropicRequestProfile.of(modelId);
             String responseId = "msg_" + System.currentTimeMillis();
 
             MessageCreateParams.Builder builder = MessageCreateParams.builder()
@@ -262,6 +267,7 @@ public class AnthropicAdapter implements LLMAdapter {
                     userMessages.add(toAnthropicMessage(msg));
                 }
             }
+            appendForcedToolInstruction(streamSystemText, request, profile);
             if (!streamSystemText.isEmpty()) {
                 builder.systemOfTextBlockParams(List.of(
                         TextBlockParam.builder()
@@ -288,7 +294,7 @@ public class AnthropicAdapter implements LLMAdapter {
                         .toList();
                 builder.tools(toolUnions);
                 if (request.toolChoice() != null) {
-                    ToolChoice choice = mapToolChoice(request.toolChoice());
+                    ToolChoice choice = mapToolChoice(request.toolChoice(), profile);
                     if (choice != null) builder.toolChoice(choice);
                 }
             }
@@ -298,7 +304,9 @@ public class AnthropicAdapter implements LLMAdapter {
                     ? request.config().resolveThinkingMode()
                     : com.platform.llm.model.ThinkingMode.DISABLED;
 
-            if (streamThinkingMode == com.platform.llm.model.ThinkingMode.ADAPTIVE) {
+            if (!profile.legacy()) {
+                applyAdaptiveThinking(builder, profile, streamThinkingMode);
+            } else if (streamThinkingMode == com.platform.llm.model.ThinkingMode.ADAPTIVE) {
                 String reqModel = request.model() != null ? request.model() : "";
                 if (reqModel.contains("opus-4-6") || reqModel.contains("sonnet-4-6")) {
                     builder.enabledThinking(0);
@@ -405,8 +413,14 @@ public class AnthropicAdapter implements LLMAdapter {
      * - "none" → null (tools 전달하되 tool_choice 미설정 → Anthropic 기본 동작)
      * - "required" → ToolChoice.ofAny
      * - 그 외 → ToolChoice.ofTool (특정 도구 강제)
+     *
+     * <p>CR-213 BIZ-311: 강제를 받지 않는 모델은 required 와 도구 이름도 auto 로 보낸다.
+     * 부르게 하는 것은 시스템 글 지시가 맡는다({@link #appendForcedToolInstruction}).
      */
-    private ToolChoice mapToolChoice(String toolChoice) {
+    private ToolChoice mapToolChoice(String toolChoice, AnthropicRequestProfile profile) {
+        if (!profile.legacy() && !"none".equals(toolChoice)) {
+            return ToolChoice.ofAuto(ToolChoiceAuto.builder().build());
+        }
         return switch (toolChoice) {
             case "auto" -> ToolChoice.ofAuto(ToolChoiceAuto.builder().build());
             case "none" -> ToolChoice.ofNone(ToolChoiceNone.builder().build());
@@ -414,6 +428,27 @@ public class AnthropicAdapter implements LLMAdapter {
             default -> ToolChoice.ofTool(
                     ToolChoiceTool.builder().name(toolChoice).build());
         };
+    }
+
+    private static void appendForcedToolInstruction(StringBuilder systemText, LLMRequest request,
+                                                    AnthropicRequestProfile profile) {
+        String choice = request.toolChoice();
+        boolean hasTools = request.tools() != null && !request.tools().isEmpty();
+        if (profile.legacy() || !hasTools || choice == null
+                || "auto".equals(choice) || "none".equals(choice)) {
+            return;
+        }
+        if (!systemText.isEmpty()) systemText.append("\n\n");
+        systemText.append("[TOOL USE INSTRUCTION]\n").append("required".equals(choice)
+                ? "You MUST call at least one of the provided tools before answering."
+                : "You MUST call the '" + choice + "' tool before answering.");
+    }
+
+    /** CR-213 BIZ-311: 생각 예산을 받지 않는 모델의 생각하기. SDK 2.12.0 에 이 값들의 타입이 없어 본문 칸으로 싣는다. */
+    private static void applyAdaptiveThinking(MessageCreateParams.Builder builder, AnthropicRequestProfile profile,
+                                              com.platform.llm.model.ThinkingMode mode) {
+        profile.thinkingBody(mode != com.platform.llm.model.ThinkingMode.DISABLED)
+                .forEach((key, value) -> builder.putAdditionalBodyProperty(key, JsonValue.from(value)));
     }
 
     private String extractModelId(String model) {

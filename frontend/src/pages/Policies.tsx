@@ -48,7 +48,7 @@ function generateRuleTemplate(ruleType: string): object[] {
     case "rate_limit":
       return [{ type: "rate_limit", max_requests: 100, window_seconds: 3600, action: "DENY" }];
     case "model_filter":
-      return [{ type: "model_filter", allowed_models: ["claude-sonnet-4-20250514"], action: "DENY" }];
+      return [{ type: "model_filter", allowed_models: ["claude-sonnet-5-5"], action: "DENY" }];
     case "time_restriction":
       return [{ type: "time_restriction", allowed_hours_start: 9, allowed_hours_end: 18, action: "DENY" }];
     default:
@@ -391,7 +391,7 @@ function RuleTypeForm({ ruleType, onUpdate }: { ruleType: string; onUpdate: (rul
         <>
           <div className="flex flex-col gap-1 mb-2">
             <div className="text-[11px] font-mono text-muted-foreground uppercase tracking-tight">허용 모델 (쉼표 구분)</div>
-            <input style={inputStyle} placeholder="claude-sonnet-4-20250514, gpt-4o" value={params.allowed_models || ""} onChange={(e) => update("allowed_models", e.target.value)} />
+            <input style={inputStyle} placeholder="claude-sonnet-5-5, gpt-4o" value={params.allowed_models || ""} onChange={(e) => update("allowed_models", e.target.value)} />
           </div>
           <div className="flex flex-col gap-1 mb-2">
             <div className="text-[11px] font-mono text-muted-foreground uppercase tracking-tight">차단 모델 (쉼표 구분)</div>

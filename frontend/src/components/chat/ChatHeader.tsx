@@ -1,4 +1,5 @@
 import { MessageCircle } from "lucide-react";
+import { AUTO_MODEL } from "../../api/chat";
 
 interface ChatHeaderProps {
   sessionId?: string;
@@ -22,7 +23,7 @@ export const ChatHeader = ({ sessionId, workspaceRef, model }: ChatHeaderProps) 
         <span className="text-xs text-muted-foreground">새 대화</span>
       )}
       {model && (
-        <span className="text-xs text-muted-foreground">{model}</span>
+        <span className="text-xs text-muted-foreground">{model === AUTO_MODEL ? "연결 기본 모델" : model}</span>
       )}
       {sessionId && (
         <span className="ml-auto font-mono text-[10px] text-muted-foreground" title={sessionId}>

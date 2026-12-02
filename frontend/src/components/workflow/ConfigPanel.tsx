@@ -516,7 +516,7 @@ function getConfigFields(type: string, ctx: FieldContext): ConfigField[] {
           type: ctx.connError ? "text" : "select",
           options: ctx.connectionOptions,
         },
-        { key: "model", label: "모델", placeholder: "예: claude-sonnet-4-20250514, auto" },
+        { key: "model", label: "모델", placeholder: "예: claude-sonnet-5-5, auto" },
         { key: "prompt", label: "프롬프트", placeholder: "{{input}} 변수 사용 가능", multiline: true },
         { key: "system", label: "시스템 메시지", placeholder: "선택사항", multiline: true },
         { key: "skills", label: "스킬", type: "skills" },

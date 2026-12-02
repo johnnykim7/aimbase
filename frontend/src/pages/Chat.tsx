@@ -1,5 +1,6 @@
 import { useEffect, useMemo } from "react";
 import { useParams } from "react-router-dom";
+import { AUTO_MODEL } from "../api/chat";
 import { useConversation } from "../hooks/useConversation";
 import { useChatStream, type StreamMessage } from "../hooks/useChatStream";
 import { useConnections } from "../hooks/useConnections";
@@ -61,7 +62,7 @@ export default function Chat() {
 
   const workspaceRef = conversation?.session.workspaceRef ?? init?.workspace;
   const connectionId = init?.connectionId ?? fallbackConnection?.id;
-  const model = init?.model ?? "claude-sonnet-4-5";
+  const model = init?.model ?? AUTO_MODEL;
 
   // CR-046: 스트림 중에도 전송 허용(끼어들기). BE가 이전 스트림을 자동 abort한다.
   const canSend = !!sessionId && !!connectionId;

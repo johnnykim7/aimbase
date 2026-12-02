@@ -134,7 +134,6 @@ services:
       # 이 서버의 계정 폴더는 Aimbase 가 빌려준 계정을 여러 실행기가 같이 붙인다. 소비앱 관리자가 토큰을 바꾸지 못하게 한다(CR-196).
       AIMBASE_RUNNER_TOKEN_MANAGED_BY: "platform"
       AIMBASE_RUNNER_API_KEY: "${RUNNER_API_KEY:?RUNNER_API_KEY 값이 .env 에 없습니다}"
-      AIMBASE_RUNNER_DEFAULT_MODEL: "claude-sonnet-4-5"
       AIMBASE_RUNNER_MAX_WORKERS: "5"
       # CR-111 후속: turn timeout 300→600s. agent async(600s)와 마개-그릇 정렬 — 이전엔 async 만 600s 라
       # turn 300s 에 먼저 샜다. 정확도 요구로 긴 추론이 정상(실측 268s+). 600s 넘으면 retry 이어하기(CR-106)가 누적 완주.
@@ -183,7 +182,6 @@ services:
       # 이 서버의 계정 폴더는 Aimbase 가 빌려준 계정을 여러 실행기가 같이 붙인다. 소비앱 관리자가 토큰을 바꾸지 못하게 한다(CR-196).
       AIMBASE_RUNNER_TOKEN_MANAGED_BY: "platform"
       AIMBASE_RUNNER_API_KEY: "${RUNNER_API_KEY:?RUNNER_API_KEY 값이 .env 에 없습니다}"   # 키 공유
-      AIMBASE_RUNNER_DEFAULT_MODEL: "claude-sonnet-4-5"
       AIMBASE_RUNNER_MAX_WORKERS: "5"
       AIMBASE_RUNNER_TURN_TIMEOUT_SECONDS: "600"
       AIMBASE_RUNNER_SERVER_MCP_BASE_URL: "http://aimbase-api:8080"
@@ -225,7 +223,6 @@ services:
       # 이 서버의 계정 폴더는 Aimbase 가 빌려준 계정을 여러 실행기가 같이 붙인다. 소비앱 관리자가 토큰을 바꾸지 못하게 한다(CR-196).
       AIMBASE_RUNNER_TOKEN_MANAGED_BY: "platform"
       AIMBASE_RUNNER_API_KEY: "${RUNNER_API_KEY:?RUNNER_API_KEY 값이 .env 에 없습니다}"   # 키 공유
-      AIMBASE_RUNNER_DEFAULT_MODEL: "claude-sonnet-4-5"
       AIMBASE_RUNNER_MAX_WORKERS: "5"
       AIMBASE_RUNNER_TURN_TIMEOUT_SECONDS: "600"
       AIMBASE_RUNNER_SERVER_MCP_BASE_URL: "http://aimbase-api:8080"
@@ -267,7 +264,6 @@ services:
       # 이 서버의 계정 폴더는 Aimbase 가 빌려준 계정을 여러 실행기가 같이 붙인다. 소비앱 관리자가 토큰을 바꾸지 못하게 한다(CR-196).
       AIMBASE_RUNNER_TOKEN_MANAGED_BY: "platform"
       AIMBASE_RUNNER_API_KEY: "${RUNNER_API_KEY:?RUNNER_API_KEY 값이 .env 에 없습니다}"   # 키 공유
-      AIMBASE_RUNNER_DEFAULT_MODEL: "claude-sonnet-4-5"
       AIMBASE_RUNNER_MAX_WORKERS: "5"
       AIMBASE_RUNNER_TURN_TIMEOUT_SECONDS: "600"
       AIMBASE_RUNNER_SERVER_MCP_BASE_URL: "http://aimbase-api:8080"
@@ -323,7 +319,6 @@ services:
       # 이 서버의 계정 폴더는 Aimbase 가 빌려준 계정을 여러 실행기가 같이 붙인다. 소비앱 관리자가 토큰을 바꾸지 못하게 한다(CR-196).
       AIMBASE_RUNNER_TOKEN_MANAGED_BY: "platform"
       AIMBASE_RUNNER_API_KEY: "${RUNNER_API_KEY:?RUNNER_API_KEY 값이 .env 에 없습니다}"
-      AIMBASE_RUNNER_DEFAULT_MODEL: "claude-sonnet-4-5"
       AIMBASE_RUNNER_MAX_WORKERS: "2"
       # 실행기 전체 Claude 프로세스 상한(CR-173 14절). 운영 chaws 와 같게 두어 59 에서 같은 줄서기를 본다.
       AIMBASE_RUNNER_MAX_PROCESSES: "2"
@@ -375,7 +370,6 @@ services:
       # 이 서버의 계정 폴더는 Aimbase 가 빌려준 계정을 여러 실행기가 같이 붙인다. 소비앱 관리자가 토큰을 바꾸지 못하게 한다(CR-196).
       AIMBASE_RUNNER_TOKEN_MANAGED_BY: "platform"
       AIMBASE_RUNNER_API_KEY: "${RUNNER_API_KEY:?RUNNER_API_KEY 값이 .env 에 없습니다}"
-      AIMBASE_RUNNER_DEFAULT_MODEL: "claude-sonnet-4-5"
       AIMBASE_RUNNER_MAX_WORKERS: "2"
       AIMBASE_RUNNER_MAX_PROCESSES: "2"
       AIMBASE_RUNNER_TURN_TIMEOUT_SECONDS: "600"
@@ -424,7 +418,6 @@ services:
       # 이 서버의 계정 폴더는 Aimbase 가 빌려준 계정을 여러 실행기가 같이 붙인다. 소비앱 관리자가 토큰을 바꾸지 못하게 한다(CR-196).
       AIMBASE_RUNNER_TOKEN_MANAGED_BY: "platform"
       AIMBASE_RUNNER_API_KEY: "${RUNNER_API_KEY:?RUNNER_API_KEY 값이 .env 에 없습니다}"
-      AIMBASE_RUNNER_DEFAULT_MODEL: "claude-sonnet-4-5"
       AIMBASE_RUNNER_MAX_WORKERS: "3"
       AIMBASE_RUNNER_TURN_TIMEOUT_SECONDS: "600"
       AIMBASE_RUNNER_SERVER_MCP_BASE_URL: "http://aimbase-api:8080"
@@ -467,7 +460,6 @@ services:
       # 이 서버의 계정 폴더는 Aimbase 가 빌려준 계정을 여러 실행기가 같이 붙인다. 소비앱 관리자가 토큰을 바꾸지 못하게 한다(CR-196).
       AIMBASE_RUNNER_TOKEN_MANAGED_BY: "platform"
       AIMBASE_RUNNER_API_KEY: "${RUNNER_API_KEY:?RUNNER_API_KEY 값이 .env 에 없습니다}"
-      AIMBASE_RUNNER_DEFAULT_MODEL: "claude-sonnet-4-5"
       AIMBASE_RUNNER_MAX_WORKERS: "3"
       AIMBASE_RUNNER_TURN_TIMEOUT_SECONDS: "600"
       AIMBASE_RUNNER_SERVER_MCP_BASE_URL: "http://aimbase-api:8080"
@@ -510,7 +502,6 @@ services:
       # 이 서버의 계정 폴더는 Aimbase 가 빌려준 계정을 여러 실행기가 같이 붙인다. 소비앱 관리자가 토큰을 바꾸지 못하게 한다(CR-196).
       AIMBASE_RUNNER_TOKEN_MANAGED_BY: "platform"
       AIMBASE_RUNNER_API_KEY: "${RUNNER_API_KEY:?RUNNER_API_KEY 값이 .env 에 없습니다}"
-      AIMBASE_RUNNER_DEFAULT_MODEL: "claude-sonnet-4-5"
       AIMBASE_RUNNER_MAX_WORKERS: "1"
       AIMBASE_RUNNER_TURN_TIMEOUT_SECONDS: "1800"
       AIMBASE_RUNNER_SERVER_MCP_BASE_URL: "http://aimbase-api:8080"

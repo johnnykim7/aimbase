@@ -1,6 +1,9 @@
 import { apiClient } from "./client";
 import type { ApiResponse } from "../types/api";
 
+/** 연결에 적힌 기본 모델로 답하게 하는 요청 값 (BIZ-150) */
+export const AUTO_MODEL = "auto";
+
 export interface ChatMessageContent {
   type: "text" | "thinking" | "tool_use" | "tool_result";
   text?: string;

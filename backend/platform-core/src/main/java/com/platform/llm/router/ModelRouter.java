@@ -5,43 +5,32 @@ import com.platform.llm.ConnectionAdapterFactory;
 import com.platform.llm.LLMAdapterRegistry;
 import com.platform.llm.adapter.LLMAdapter;
 import com.platform.llm.model.LLMRequest;
-import com.platform.orchestrator.IntentClassifier;
-import com.platform.orchestrator.IntentClassifier.Complexity;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
-import java.util.Map;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
- * 모델 라우터 (PRD-125 확장).
+ * 모델 라우터 (PRD-125).
  *
- * Phase 1: model 문자열 기반 단순 라우팅
- * Phase 2 (PRD-125): model="auto"일 때 IntentClassifier 결과에 따라 최적 모델 자동 선택
- *   SIMPLE → Haiku ($0.25/1M)
- *   MODERATE → Sonnet ($3/1M)
- *   COMPLEX → Opus ($15/1M)
+ * <p>요청에 모델이 있으면 그 모델, 비었거나 "auto" 면 런타임 설정 {@code llm.default-model} 의 어댑터를 고른다.
+ * 모델 이름은 설정에서만 읽는다(BIZ-312).
  */
 @Component
 public class ModelRouter {
 
     private static final Logger log = LoggerFactory.getLogger(ModelRouter.class);
 
-    /** 복잡도별 기본 모델 매핑 */
-    private static final Map<Complexity, String> COMPLEXITY_MODEL_MAP = Map.of(
-            Complexity.SIMPLE, "anthropic/claude-haiku-4-5",
-            Complexity.MODERATE, "anthropic/claude-sonnet-4-5",
-            Complexity.COMPLEX, "anthropic/claude-opus-4-5"
-    );
+    /** CR-213 BIZ-312: 기본 모델 호출이 실패했을 때 차례로 부를 예비 모델(쉼표 목록). */
+    public static final String FALLBACK_MODELS_SETTING_KEY = "llm.fallback-models";
 
     private final LLMAdapterRegistry registry;
-    private final IntentClassifier intentClassifier;
     private final PlatformSettingsService platformSettings;
 
-    public ModelRouter(LLMAdapterRegistry registry, IntentClassifier intentClassifier,
-                       PlatformSettingsService platformSettings) {
+    public ModelRouter(LLMAdapterRegistry registry, PlatformSettingsService platformSettings) {
         this.registry = registry;
-        this.intentClassifier = intentClassifier;
         this.platformSettings = platformSettings;
     }
 
@@ -58,17 +47,9 @@ public class ModelRouter {
         return model;
     }
 
-    /**
-     * 요청에서 사용할 어댑터를 선택한다.
-     * model이 "auto"면 IntentClassifier로 스마트 라우팅.
-     */
+    /** 요청에서 사용할 어댑터를 선택한다. 보내는 모델과 어댑터가 어긋나지 않도록 같은 이름으로 고른다. */
     public LLMAdapter route(LLMRequest request) {
-        String model = request.model();
-
-        if (model == null || model.isBlank() || "auto".equalsIgnoreCase(model)) {
-            return routeByIntent(request);
-        }
-
+        String model = resolveModelId(request.model());
         log.debug("Routing model: {}", model);
         return registry.getAdapter(model);
     }
@@ -84,47 +65,11 @@ public class ModelRouter {
         return model;
     }
 
-    /** 활성 routing_config에서 fallback chain을 조회한다. */
-    public java.util.List<String> getFallbackChain() {
-        // RoutingConfigRepository는 향후 DI로 주입. 현재는 기본 fallback 반환.
-        return java.util.List.of(
-                "anthropic/claude-sonnet-4-5",
-                "anthropic/claude-haiku-4-5-20251001"
-        );
-    }
-
-    /**
-     * 의도 기반 모델 라우팅 (PRD-125).
-     * 요청의 마지막 사용자 메시지에서 복잡도를 분류하여 모델을 선택한다.
-     */
-    private LLMAdapter routeByIntent(LLMRequest request) {
-        String userMessage = extractLastUserMessage(request);
-        Complexity complexity = intentClassifier.classify(userMessage);
-        String targetModel = COMPLEXITY_MODEL_MAP.get(complexity);
-
-        // 대상 모델의 어댑터가 없으면 기본 모델로 폴백
-        if (targetModel == null || !registry.hasAdapter(targetModel)) {
-            log.warn("Smart routing 대상 모델 없음: {} → 기본 모델 사용", targetModel);
-            targetModel = defaultModel();
-        }
-
-        log.info("Smart routing: complexity={}, model={}", complexity, targetModel);
-        return registry.getAdapter(targetModel);
-    }
-
-    private String extractLastUserMessage(LLMRequest request) {
-        if (request.messages() == null || request.messages().isEmpty()) {
-            return "";
-        }
-        for (int i = request.messages().size() - 1; i >= 0; i--) {
-            var msg = request.messages().get(i);
-            if (msg.role() == com.platform.llm.model.UnifiedMessage.Role.USER) {
-                return msg.content().stream()
-                        .filter(cb -> cb instanceof com.platform.llm.model.ContentBlock.Text)
-                        .map(cb -> ((com.platform.llm.model.ContentBlock.Text) cb).text())
-                        .findFirst().orElse("");
-            }
-        }
-        return "";
+    /** 예비 모델 순서: 기본 모델, llm.fallback-models 순 (PRD-122). */
+    public List<String> getFallbackChain() {
+        List<String> chain = new ArrayList<>();
+        chain.add(defaultModel());
+        chain.addAll(platformSettings.getStringList(FALLBACK_MODELS_SETTING_KEY, List.of()));
+        return chain;
     }
 }
