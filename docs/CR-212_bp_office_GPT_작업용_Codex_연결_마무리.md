@@ -142,6 +142,7 @@ bp-office 는 LLM_CALL 단계와 연결 묶음(`connection_group_id`)으로 부�
 | 2026-12-02 | 설계 |
 | 2026-12-02 | 구현 49c9da98. 배포 스크립트에 `agent-bp-office` 대상을 더함 |
 | 2026-12-02 | 로컬 확인(서버 18212, 실행기 17212, PDF 변환 대역 18213). Codex 묶음 LLM_CALL 에 2쪽 계약서 PDF(1쪽 글, 2쪽 그림만)를 첨부해 실행. 실행기가 받은 요청은 `engine` codex, `tool_choice` none, `allowed_tools` 없음, 블록은 첨부 이름, 추출한 글, 쪽 그림 2장, 지시 순. Codex 명령에 `--image` 2개가 붙고 MCP 서버 0개, 턴이 끝나면 그림 임시 폴더가 지워짐. Codex 기록에 글(12,500,000)과 그림 2장이 들어감. 같은 입력의 Claude CLI LLM_CALL 요청에는 `tool_choice` 가 없고 PDF 가 문서로 감. Codex 답은 로컬 계정 사용 한도로 10:33 뒤 확인 |
+| 2026-12-02 | 로컬 Codex 실제 답(10:34, gpt-6-astra, 7.5초, 입력 4,452 토큰). 같은 계약서 PDF 로 `contract_amount` 12500000, `end_date` 2027-05-31, `termination_notice_days` 45, `signed_date` 2026-11-28 을 돌려줌. 45 는 2쪽 그림에만 있는 값이라 쪽 그림을 읽은 것. 응답 형식(`response_schema`)대로 `structured_data` 가 채워짐 |
 
 ## 14. 요청서 회신 (bp-office CR-064 4절 3)
 
