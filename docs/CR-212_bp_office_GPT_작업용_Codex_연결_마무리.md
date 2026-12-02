@@ -164,3 +164,56 @@ bp-office 는 LLM_CALL 단계와 연결 묶음(`connection_group_id`)으로 부�
 | 3 | 크기 | 올리기 한도는 PDF 한 파일 32MB, 그림 한 파일 10MB, 한 대화(`session_id`)에 첨부 10개, 보관 24시간. 그림은 긴 변이 1568px 를 넘으면 줄여 보낸다. 20쪽을 넘는 PDF 는 앞 20쪽만 그림으로 가고, 글은 문서 전체에서 32,000자까지 간다 |
 | 4 | 실행 시간 | Codex 한 번 호출은 bp-office 실행기 턴 시한 600초, 서버는 660초까지 기다린다. LLM_CALL 단계의 `timeout_ms` 는 실행기에 실리지 않는다(AGENT_CALL 만 해당). 실패하면 단계가 3초 간격으로 2번 더 시도한다. `response_schema` 에 맞지 않는 답은 같은 시도 안에서 최대 2번 다시 묻는다. 끝까지 맞지 않으면 한 실행에서 Codex 를 9번까지 부른다(시도 3번, 시도마다 3번. 로컬에서 확인) |
 | 5 | 동시 실행 | Aimbase 쪽 Codex 동시 실행 상한은 없다(bp-office 실행기 Codex 프로세스 상한 0). 실제 상한은 Codex 계정의 사용 한도다. 한도에 걸린 연결은 묶음에서 5분 빠지고, 묶음에 다른 연결이 없으면 단계가 `connection_group_unavailable` 로 실패한다 |
+
+## 15. 59 bp_office Claude 묶음 실패 (이 건의 범위 밖, 사용자 결정 대기)
+
+2026-12-02 15:21 에 임시 워크플로우로 본 결과와 15:24 의 읽기 조회다. 연결과 계정은 고치지 않았다.
+
+### 15.1 계정별 오류 원문
+
+묶음 `cli-runner-bp-office-rr`, 모델 claude-sonnet-4-5, 실행 7569918a. 단계 시도 3번에 계정 호출은 4번이다.
+
+| 순번 | 시각 | 계정 폴더 | 오류 원문 |
+|---|---|---|---|
+| 1 | 15:21:20 | work01 | There's an issue with the selected model (claude-sonnet-4-5). It may not exist or you may not have access to it. Run --model to pick a different model. |
+| 2 | 15:21:25 | work02 | Your organization has disabled Claude subscription access for Claude Code · Use an Anthropic API key instead, or ask your admin to enable access |
+| 3 | 15:21:29 | work03 | cli_account_token_missing:/home/appuser/.claude-accounts/work03 |
+| 4 | 15:21:31 | work01 | 1번과 같다(work03 이 빠져 다음 멤버로 넘어감) |
+
+### 15.2 바꿀 모델과 근거
+
+바꿀 모델은 `claude-sonnet-5-5` 다.
+
+| 순번 | 근거 |
+|---|---|
+| 1 | Anthropic 모델 종료 안내(https://platform.claude.com/docs/en/about-claude/model-deprecations, 12/02 조회)에 claude-sonnet-4-5 는 2026-11-30 종료, 대체 모델은 claude-sonnet-5-5 로 나온다 |
+| 2 | 59 에서 claude-sonnet-4-5 로 끝까지 간 마지막 실행은 axopm_companyA 11/30 18:12, bp_wes 11/30 11:50 이다. 12/01 08:50 부터 같은 오류가 난다 |
+| 3 | 같은 계정 폴더 local-agent-1 과 같은 CLI 2.1.325 로 lexflow 가 claude-opus-5-5 를 써 12/02 14:37 실행이 completed 다. 계정이 아니라 모델 종료가 원인이라는 쪽의 근거다 |
+
+claude-sonnet-5-5 를 59 계정으로 실제 부른 적은 없다. 바꾼 뒤 한 번 실행해 확인해야 한다.
+
+### 15.3 계정별로 할 일
+
+| 순번 | 연결 | 모델 교체 | 그 밖에 |
+|---|---|---|---|
+| 1 | cli-runner-bp-office-work01 | 필요 | 없음(오류가 모델뿐) |
+| 2 | cli-runner-bp-office-work02 | 필요 | 계정 조직의 관리자가 Claude Code 구독 사용을 켜거나 다른 계정으로 바꿔야 한다 |
+| 3 | cli-runner-bp-office-work03 | 필요 | 계정 로그인 토큰(oauth-token.json)을 넣어야 한다 |
+| 4 | cli-runner-bp-office-001 | 필요 | 15.4 |
+
+### 15.4 cli-runner-bp-office-001
+
+실제로 부르지 않았다. 같은 오류가 날 것으로 예상한다. 모델이 claude-sonnet-4-5 이고 계정 폴더가 local-agent-1 이다. axopm 실행기가 같은 호스트 폴더(`/home/therecommerce/aimbase/claude-accounts`)의 local-agent-1 로 같은 모델을 불러 지금 실행기 기록에 있는 143번이 모두 이 오류다(15:26 조회). 이 연결을 쓰는 bp-office 워크플로우는 `bp-office-lead-report`, `bp-office-debate-fact-check` 다.
+
+### 15.5 같은 모델을 쓰는 59 의 다른 연결
+
+| 순번 | 테넌트 | 연결 수 |
+|---|---|---|
+| 1 | axopm_companyA | 2 |
+| 2 | bidding_system | 1 |
+| 3 | bp_3plgw | 3 |
+| 4 | bp_office | 4 |
+| 5 | bp_wes | 17 |
+| 6 | workmap | 1 |
+
+입찰대행(`bidding_system`)은 Codex 연결은 바꾸지 않았고 로그인도 유지되지만, Claude 연결 `cli-runner-bidding-001` 은 같은 모델이라 실패할 것으로 예상한다. 서버 코드의 기본 모델(`ModelRouter`, `FallbackChainExecutor`, `LLMAdapterRegistry`, 실행기 `RunnerProperties` 등)에도 claude-sonnet-4-5 가 있어 별도 CR 에서 함께 봐야 한다. 운영 서버는 보지 않았다.
