@@ -149,6 +149,9 @@ bp-office 는 LLM_CALL 단계와 연결 묶음(`connection_group_id`)으로 부�
 | 2026-12-02 | 로컬 추가 확인(13:26, 실제 Codex). ① Codex 연결 AGENT_CALL 은 도구가 그대로 붙어 `calculate` 를 한 번 부르고 7006652 로 답함(run e10dd499, mcpServers=1, toolCalls=1). IT-34-018 의 2번은 같은 성질을 다른 도구로 본 것이고 `builtin_file_read` 로는 보지 않았다 ② 결과 검사와 다시 묻기: 맞출 수 없는 `response_schema`(최소 10, 최대 5)로 돌리면 같은 Codex 대화를 이어 다시 묻고, 단계 시도 3번에 걸쳐 모두 9턴 뒤 BIZ-034 사유로 failed(run 7f7b450f). 맞출 수 있는 형식은 세 번 모두 첫 답에서 맞아(run e6c99c0a, 85076492, ec0d1d93), 어긋난 답이 다시 묻기로 고쳐지는 경우는 실제 모델로 보지 못했다 |
 | 2026-12-02 | 59 bp-office Codex 로그인 두 번 모두 입력 없이 15분이 지나 끝남(12:52, 13:09 코드). 13:25 조회에서 bp-office 로그인 전, 입찰대행 `bidding-review` 는 로그인 유지. 컨타 지시로 새 코드는 사용자가 로그인할 수 있다고 알릴 때 만든다. 59 확인용 임시 워크플로우도 사용자 결정 전에는 만들지 않는다 |
 | 2026-12-02 | 세 번째 로그인 코드(14:37)도 15분이 지나 끝남. 14:53 조회에서 bp-office 는 로그인 전, 입찰대행 `bidding-review` 는 로그인 유지. 59 확인용 임시 워크플로우 2개는 사용자가 14:36 에 승인했고, 로그인 뒤에 돌리기로 해 아직 넣지 않았다 |
+| 2026-12-02 | 네 번째 코드(15:19, 사용자 15:19:28 승인)로 15:20 에 bp-office Codex 로그인 성공. 입찰대행 `bidding-review` 로그인도 그대로다 |
+| 2026-12-02 | 59 bp_office 실제 확인(사용자 14:36:49 승인). 임시 워크플로우 `cr212-tmp-codex-pdf`(묶음 `cli-runner-bp-office-codex`, 2쪽 시험 계약서 PDF, `response_schema`)를 한 번 실행해 15.1초에 completed, `contract_amount` 12500000, `end_date` 2027-05-31, `termination_notice_days` 45, `signed_date` 2026-11-28(run 151bae2d, gpt-6-astra, 실행기 기록 images=2, mcpServers=0, toolCalls=0, 6.3초). 임시 워크플로우 `cr212-tmp-claude`(묶음 `cli-runner-bp-office-rr`, PDF 없음)는 시도 3번 뒤 failed(run 7569918a). 사유는 CLI 의 「issue with the selected model (claude-sonnet-4-5)」 로 bp_wes, axopm_companyA 와 같다. 두 워크플로우는 삭제 API 로 지워 조회가 404 이고, 행은 `is_active` false 로 남는다(BIZ-116). 실행 기록 2건과 첨부 1건은 남는다. bp_office 의 사용 중인 워크플로우는 18개다 |
+| 2026-12-02 | 입찰대행 확인(15:22). 실행기는 12/01 20:34 기동 그대로 재기동 0회, Codex 로그인 유지, 연결 `cli-runner-bidding-codex-001` 은 바꾸지 않았다. 이 반영 뒤 입찰대행 테넌트에서 시작한 실행이 0건이라 실제 호출로 도는지는 보지 못했다 |
 
 ## 14. 요청서 회신 (bp-office CR-064 4절 3)
 
