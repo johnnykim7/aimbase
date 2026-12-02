@@ -74,7 +74,7 @@ X-Tenant-Id: <테넌트 ID>
 Content-Type: application/json
 
 {
-  "model": "claude-sonnet-4-5",
+  "model": "claude-sonnet-5-5",
   "connection_id": "cli-runner-wes-pc-01",
   "messages": [
     { "role": "user", "content": "3번 반품 건 처리 시작해줘" }
@@ -97,7 +97,7 @@ Content-Type: application/json
 **2턴 이후 — `session_id` 를 넣는다**
 ```json
 {
-  "model": "claude-sonnet-4-5",
+  "model": "claude-sonnet-5-5",
   "connection_id": "cli-runner-wes-pc-01",
   "session_id": "21a14c0b-142d-4f0c-b7a9-66439d7c1edc",
   "messages": [{ "role": "user", "content": "파손으로 처리해줘" }]
@@ -214,7 +214,7 @@ POST /api/v1/connections
   "adapter": "anthropic-cli",
   "type": "llm",
   "config": {
-    "model": "claude-sonnet-4-5",
+    "model": "claude-sonnet-5-5",
     "tool_mode": "HYBRID",
     "agent_name": "wes-pc-01",
     "runner_api_key": "<러너 키>",

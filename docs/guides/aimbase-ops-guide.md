@@ -1,6 +1,6 @@
 # Aimbase 운용 가이드
 
-> **v3.49.1** | 2026-12-02 | Aimbase v8.18.0 기준
+> **v3.49.2** | 2026-12-02 | Aimbase v8.18.0 기준
 
 Aimbase 플랫폼을 운영하기 위한 관리자 가이드입니다.
 소비앱 연동은 [aimbase-api-guide.md](aimbase-api-guide.md)를 참조하세요.
@@ -789,13 +789,18 @@ SELECT config_key, config_value FROM global_config WHERE config_key LIKE 'tts.%'
 
 | 키 | 처음 값 | 뜻 |
 |---|---|---|
-| `llm.default-model` | `anthropic/claude-sonnet-4-5` | 연결도 모델도 정해지지 않았을 때 쓰는 모델 |
+| `llm.default-model` | `anthropic/claude-sonnet-5-5` | 연결도 모델도 정해지지 않았을 때 쓰는 모델 |
+| `llm.fallback-models` | `anthropic/claude-haiku-4-5-20251001` | 연결 없이 부른 API 방식 호출이 실패했을 때 차례로 부를 예비 모델. 쉼표로 나눕니다. 비우면 기본 모델만 한 번 더 부릅니다 |
 | `widget.feedback-reasons` | 틀린 정보, 조회를 안 함, 너무 김, 질문과 다름, 기타 | 아쉬워요 이유. `[{"code": ..., "label": ..., "labels": {"en": ...}}]`. 저장은 code 만 하므로 쓰던 code 는 지우지 말고 이름만 고칩니다. `labels` 는 화면 언어별 이름이고(CR-177), 없는 언어는 `label` 로 보입니다 |
 | `widget.feedback-comment-max-chars` | 500 | 한 줄 의견 최대 글자 수 |
 | `widget.follow-ups-enabled` | true | 후속 질문과 대화 제목 만들기 |
 | `widget.follow-ups-count` | 3 | 후속 질문 개수 |
 | `widget.follow-ups-model` | (비움) | 후속 질문과 제목을 만들 모델. 비면 연결 기본 모델 |
 | `widget.follow-ups-timeout-ms` | 8000 | 후속 질문 호출 시간 한도 |
+
+**모델이 종료될 때.** 바꿀 곳은 연결마다의 모델, `llm.default-model`, `llm.fallback-models`, 실행기 `application.yml` 의 `aimbase.runner.default-model`(실행기를 직접 부를 때만 쓰임)입니다. 위젯 모델 선택 목록과 워크플로우에 직접 적은 모델도 함께 봅니다.
+
+**API 키 방식 Claude 연결의 요청값.** 4.6 뒤의 모델(claude-sonnet-5-5 등)은 온도와 생각 예산, 도구 강제를 받지 않습니다. 서버가 온도는 빼고, 생각하기는 적응 방식으로, 도구 강제는 지시문으로 바꿔 보냅니다.
 
 **프롬프트 틀.** 후속 질문과 제목의 지시문은 테넌트 「프롬프트 템플릿」의 `widget.follow-ups` 입니다. 입력 칸은 `{{question}}`, `{{answer}}`, `{{count}}`, `{{need_title}}` 이고, 답은 `{"follow_ups": [...], "title": "..."}` JSON 이어야 합니다. Claude CLI 연결은 요청마다 도구를 끌 수 없어 이 틀의 지시로만 도구를 막습니다.
 
@@ -2362,6 +2367,7 @@ psql -U platform -h localhost -p 5432 aimbase_master \
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.49.2 | 2026-12-02 | **CR-213 기본 모델과 예비 모델** (§ 2-14). 기본 모델 claude-sonnet-5-5, 예비 모델 설정 `llm.fallback-models`, 모델이 종료될 때 바꿀 곳, API 키 방식 Claude 연결의 요청값 |
 | v3.49.1 | 2026-12-02 | **CR-212 Codex LLM_CALL 도구 없음** (§ 2-9). Codex 연결의 워크플로우 `LLM_CALL` 단계는 도구 없이 돈다 |
 | v3.49.0 | 2026-11-30 | **CR-210 실행기 Codex CLI 계정** (§ 2-9). Codex 계정 로그인, Codex CLI 연결 만들기, 실행기 Codex 설정, 사용 한도 확인 |
 | v3.48.0 | 2026-11-30 | **CR-192 단계 시한과 실행기 턴 시한** (시나리오 장기 AGENT_CALL turn timeout 정렬). 실행기 `AIMBASE_RUNNER_MAX_TURN_TIMEOUT_SECONDS`(3600), api `ANTHROPIC_CLI_TURN_TIMEOUT_MARGIN_SECONDS`(60). AGENT_CALL 단계 `timeout_ms` 가 실행기 턴 시한이 된다 |

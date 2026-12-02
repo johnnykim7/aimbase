@@ -1,6 +1,6 @@
 # T1-7. Sprint 구조도
 
-> 설계 버전: 3.40 | 최종 수정: 2026-12-02 | 관련 CR: CR-006, CR-007, CR-011, CR-015, CR-016, CR-017, CR-026, CR-031, CR-032, CR-035, CR-037, CR-038, CR-147, CR-161, CR-164, CR-165, CR-166, CR-167, CR-169, CR-170, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-193, CR-194, CR-198, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192, CR-210, CR-212
+> 설계 버전: 3.41 | 최종 수정: 2026-12-02 | 관련 CR: CR-006, CR-007, CR-011, CR-015, CR-016, CR-017, CR-026, CR-031, CR-032, CR-035, CR-037, CR-038, CR-147, CR-161, CR-164, CR-165, CR-166, CR-167, CR-169, CR-170, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-193, CR-194, CR-198, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192, CR-210, CR-212, CR-213
 
 > **프로젝트**: Aimbase
 > **작성일**: 2026-03-10 (역설계)
@@ -980,6 +980,19 @@ flowchart LR
 | PRD-670 | api: 첨부 능력 셋째 칸과 Codex 연결 능력, PDF 를 쪽 그림과 뽑은 글로(단계 첨부, 대화 첨부), LLM_CALL `toolChoice` none, Codex 실행기 요청 `tool_choice` | 위 실행기 | 단위시험 TC-CODEX-017, TC-ATT-PDFTXT-001, TC-LLMCALL-NOTOOL-001, 시험항목 IT-34-016, 017, 018 | BE | 설계중 |
 | PRD-670 | 59: bp-office 실행기 Codex 계정 볼륨과 새 이미지, Codex 계정 `bp-office` 기기 코드 로그인, bp_office 연결 `cli-runner-bp-office-codex-001` 과 묶음 `cli-runner-bp-office-codex` | 위 api | bp-office 실행기 `codex --version`, 연결 묶음 LLM_CALL completed | 인프라 | 설계중 |
 | (레포 간) | bp-office CR-064: GPT 워크플로우 넷의 `connection_group_id` | 59 반영 뒤 | bp-office 창이 실제 GPT 로 확인 | bp-office | 요청 |
+
+### CR-213: 59 Claude 모델 교체와 bp-office 계정 정비 (BE + 실행기 + FE + 59 설정) [v3.41, CR-213]
+
+설계 상세: [CR-213_59_Claude_모델_교체와_bp_office_계정_정비.md](CR-213_59_Claude_모델_교체와_bp_office_계정_정비.md) 3절, 4절.
+
+| 기능ID | 작업내용 | 의존관계 | 검증기준 | 담당 | 상태 |
+|--------|---------|---------|---------|------|------|
+| BIZ-312 | 59: 연결 28개와 `llm.default-model` 을 claude-sonnet-5-5 로 | - | 전 테넌트 재조회 0개, 테넌트마다 실제 호출 1건 이상(IT-34-019) | 인프라 | 완료 |
+| PRD-122, PRD-125, BIZ-312 | api: 기본 모델과 예비 모델을 런타임 설정에서 읽기, 난이도별 모델 표와 분류 제거, master V98, Bedrock 모델 필수 | - | 단위시험 TC-CHT-010, TC-LLM-213-001, 005, 시험항목 IT-34-020 | BE | 설계중 |
+| BIZ-311 | api: Claude API 연결의 모델별 요청값, 비용 표 | - | 단위시험 TC-LLM-213-002 ~ 004, 시험항목 IT-34-021 | BE | 설계중 |
+| BIZ-312 | 실행기 기본 모델을 `application.yml` 한 곳으로, 59 compose 9줄 제거 | - | 단위시험 TC-RUN-213-001, 시험항목 IT-34-022 | 실행기 | 설계중 |
+| BIZ-312 | 관리 화면 새 대화의 모델 기본값 제거, 예시 모델 이름 | - | 시험항목 IT-34-023 | FE | 설계중 |
+| (계정) | bp-office work02, work03 계정 정비 | 사용자 로그인 | 두 계정 연결 실제 호출 성공 | 사용자 | 대기 |
 
 ---
 

@@ -1,6 +1,6 @@
 # Aimbase REST API 통합 가이드
 
-> **v3.49.1** | 2026-12-02 | Aimbase v8.18.0 기준
+> **v3.49.2** | 2026-12-02 | Aimbase v8.18.0 기준
 
 Swagger만으로는 알 수 없는 시나리오별 흐름, 파라미터 조합, 주의사항을 다룹니다.
 
@@ -2616,7 +2616,7 @@ curl -X POST /api/v1/dev-work-items/W-1/status \
 
 ```
 event: done
-data: {"done": true, "turn_id": "0b6f2c1e-...", "turn_seq": 7, "model": "claude-sonnet-4-5"}
+data: {"done": true, "turn_id": "0b6f2c1e-...", "turn_seq": 7, "model": "claude-sonnet-5-5"}
 ```
 
 | 칸 | 뜻 |
@@ -2643,8 +2643,8 @@ data: {"done": true, "turn_id": "0b6f2c1e-...", "turn_seq": 7, "model": "claude-
 
 ```json
 {
-  "models": [{"id": "claude-opus-4-5", "label": "Opus 4.5"}, {"id": "claude-sonnet-4-5", "label": "Sonnet 4.5"}],
-  "default_model": "claude-sonnet-4-5",
+  "models": [{"id": "claude-opus-5-5", "label": "Opus 5.5"}, {"id": "claude-sonnet-5-5", "label": "Sonnet 5.5"}],
+  "default_model": "claude-sonnet-5-5",
   "thinking_supported": true,
   "thinking_default": true,
   "feedback_reasons": [{"code": "WRONG_INFO", "label": "틀린 정보"}],
@@ -3708,6 +3708,7 @@ curl -X POST .../api/v1/conversations/purge -H "X-API-Key: $API_KEY" -H "Content
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.49.2 | 2026-12-02 | **CR-213 예시 모델** (§ 28). 종료된 claude-sonnet-4-5 예시를 claude-sonnet-5-5 로 바꿈 |
 | v3.49.1 | 2026-12-02 | **CR-212 Codex CLI 커넥터 첨부와 LLM_CALL 도구** (§ 4-1). Codex 연결의 `LLM_CALL` 은 도구 없이 돌고, 단계 첨부 그림은 그대로, PDF 는 쪽 그림과 뽑은 글로 싣는다 |
 | v3.49.0 | 2026-11-30 | **CR-210 Codex CLI 커넥터와 실패 종류** (§ 4-1, § 4-4, § 4-6). 연결 종류 `codex-cli` 로 ChatGPT 구독 Codex CLI 를 실행기에서 돌린다. run 실패 결과 `error` 에 `message`(늘), `kind`(`USAGE_LIMIT`, `TIMEOUT`)를 싣는다 |
 | v3.48.3 | 2026-11-30 | **CR-192 AGENT_CALL 단계 시한** (§ 12-5). `timeout_ms` 를 적은 AGENT_CALL 은 Claude CLI 실행기도 그 시간까지 작업을 이어 가고, 실행기 상한(기본 3600초)에서 끊긴다 |

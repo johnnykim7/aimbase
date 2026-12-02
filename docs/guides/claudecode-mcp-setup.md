@@ -81,7 +81,7 @@ curl -X POST https://aimbase.your-org.com/api/v1/agents/register \
 ```bash
 java -jar aimbase-agent.jar \
   --aimbase.runner.api-key=<RUNNER_API_KEY> \
-  --aimbase.runner.default-model=claude-sonnet-4-5 \
+  --aimbase.runner.default-model=claude-sonnet-5-5 \
   --aimbase.runner.claude-binary=/usr/local/bin/claude \
   --aimbase.runner.max-workers=5 \
   --server.port=8290
@@ -93,7 +93,7 @@ java -jar aimbase-agent.jar \
 aimbase:
   runner:
     api-key: <RUNNER_API_KEY>           # 호출자(Aimbase 서버) X-Api-Key 인증
-    default-model: claude-sonnet-4-5
+    default-model: claude-sonnet-5-5
     claude-binary: /usr/local/bin/claude
     max-workers: 5
     aimbase-mcp-jar: /opt/aimbase-agent/aimbase-agent.jar  # AIMBASE/HYBRID 도구 모드 시 SDK MCP 서버 jar
@@ -232,6 +232,7 @@ Connection 의 `config.tool_mode` 값에 따라 CLI 가 사용할 수 있는 도
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v1.3.1 | 2026-12-02 | **CR-213** § 3 기동 예시의 모델을 claude-sonnet-5-5 로 바꿈. 값을 주지 않으면 실행기 `application.yml` 의 값으로 돈다 |
 | v1.3.0 | 2026-10-25 | **CR-154** § 4 CLI 설정 예시의 키 머리글을 `Authorization: ApiKey <키>` 로 바꿈. `X-API-Key` 로 두면 CLI 가 MCP 접속 기록 파일에 키를 그대로 남긴다 |
 | v1.2.0 | 2026-06-18 | **현행화 — 도구 노출 26→42 + 화이트리스트 외부화 + timeout/좀비 트러블슈팅**. § 1 그림 `--runner-mode` → SERVLET 모드(CR-073 폐지 반영). § 4 서버 도구 노출 개수 26 고정 표기 제거 — CR-104(28→42, `file_write`/`bash`/`download_file` 추가) + CR-110(`global_config.mcp.cli-exposed-tools` CSV 단일 소스, 제거=즉시/추가=재기동) 반영, 화이트리스트 항목·on/off 블록 갱신. § 7 트러블슈팅에 `No such tool`(CR-104) + AGENT_CALL turn timeout/force-cancel/rerun/좀비(CR-111/116/109/114) 추가. 코드 실측(`McpExposurePolicy`/V66 SQL/`ClaudeCliCommandBuilder`). 신규 코드 없음 — 문서만 |
 | v1.1.0 | 2026-04-28 | CR-072 + CR-073 — 다중 mcpServers (`aimbase-local` + `aimbase-server`) 로 SDK 14개 + 서버 도구 26개 노출. `--runner-mode` 플래그 폐지 (후방 호환). `mcp.server-exposure.enabled` / `mcp.rate-limit.requests-per-minute` 키 추가 |

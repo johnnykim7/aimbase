@@ -1,6 +1,6 @@
 # T3-2. API 설계서
 
-> 설계 버전: 7.36 | 최종 수정: 2026-12-02 | 관련 CR: CR-009, CR-010, CR-011, CR-012, CR-014, CR-015, CR-016, CR-017, CR-018, CR-019, CR-021, CR-025, CR-029, CR-031, CR-032, CR-033, CR-035, CR-036, CR-038, CR-147, CR-149, CR-150, CR-154, CR-156, CR-161, CR-164, CR-165, CR-166, CR-167, CR-168, CR-169, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-194, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192, CR-210, CR-212
+> 설계 버전: 7.37 | 최종 수정: 2026-12-02 | 관련 CR: CR-009, CR-010, CR-011, CR-012, CR-014, CR-015, CR-016, CR-017, CR-018, CR-019, CR-021, CR-025, CR-029, CR-031, CR-032, CR-033, CR-035, CR-036, CR-038, CR-147, CR-149, CR-150, CR-154, CR-156, CR-161, CR-164, CR-165, CR-166, CR-167, CR-168, CR-169, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-194, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192, CR-210, CR-212, CR-213
 > DEF-001 반영: 모든 POST/PUT 엔드포인트에 요청 스키마(필수/선택 필드, 타입, 예시) 명시
 
 > **프로젝트**: Aimbase
@@ -71,7 +71,7 @@
 **요청 확장 필드**:
 ```json
 {
-  "model": "claude-sonnet-4-5",
+  "model": "claude-sonnet-5-5",
   "messages": [{ "role": "user", "content": "직원 정보 추출해줘" }],
   "response_format": {
     "type": "json_schema",
@@ -108,7 +108,7 @@
   "success": true,
   "data": {
     "id": "msg_xxx",
-    "model": "claude-sonnet-4-5",
+    "model": "claude-sonnet-5-5",
     "session_id": "uuid",
     "content": [{
       "type": "structured",
@@ -162,7 +162,7 @@
   "type": "llm",
   "config": {
     "apiKey": "sk-ant-...",
-    "model": "anthropic/claude-sonnet-4-5",
+    "model": "anthropic/claude-sonnet-5-5",
     "max_tokens": 4096,
     "thinking_mode": "ADAPTIVE",
     "thinking_budget_tokens": 10000
@@ -192,7 +192,7 @@
     "aws_region": "us-east-1",
     "aws_access_key_id": "AKIA...",
     "aws_secret_access_key": "...",
-    "model_id": "anthropic.claude-sonnet-4-5-20250514-v1:0"
+    "model_id": "anthropic.claude-sonnet-5-5"   // 필수. 없으면 첫 호출이 400 (CR-213, BIZ-312)
   }
 }
 
@@ -278,7 +278,7 @@
 `POST /chat/completions` 요청에 `connection_group_id` 파라미터 추가:
 ```json
 {
-  "model": "anthropic/claude-sonnet-4-5",
+  "model": "anthropic/claude-sonnet-5-5",
   "messages": [...],
   "connection_group_id": "grp-anthropic-prod"
 }
@@ -566,7 +566,7 @@
   "rules": [
     {
       "intent": "code_generation",
-      "model": "anthropic/claude-sonnet-4-5",
+      "model": "anthropic/claude-sonnet-5-5",
       "priority": 1
     },
     {
@@ -575,7 +575,7 @@
       "priority": 10
     }
   ],
-  "fallbackChain": ["anthropic/claude-sonnet-4-5", "openai/gpt-4o"]
+  "fallbackChain": ["anthropic/claude-sonnet-5-5", "openai/gpt-4o"]
 }
 ```
 
@@ -628,7 +628,7 @@
       "id": "step-1",
       "name": "정보 추출",
       "type": "LLM_CALL",
-      "config": { "model": "claude-sonnet-4-5", "prompt": "..." },
+      "config": { "model": "claude-sonnet-5-5", "prompt": "..." },
       "dependsOn": []
     }
   ],
@@ -2004,7 +2004,7 @@ PY-019(독성 분류 강화)는 기존 `validate_output` 도구 내부 로직 �
     "duration_ms": 850,
     "artifacts": [],
     "side_effects": [{ "type": "file_read", "path": ".git/HEAD" }],
-    "context_snapshot": { "model": "claude-sonnet-4-5", "turn": 3 },
+    "context_snapshot": { "model": "claude-sonnet-5-5", "turn": 3 },
     "runtime_kind": "sidecar",
     "created_at": "2026-04-06T10:00:00Z"
   }
