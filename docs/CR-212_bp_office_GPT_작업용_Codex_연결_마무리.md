@@ -5,7 +5,7 @@
 - 발번: 2026-12-02
 - 요청: bp-office CR-064 창(결정 토론과 계약서 교차 검토). 요청서 `bp-office/docs/협업/aimbase_요청_CR-064_Codex_CLI_연결.md` 6절
 - 규모: 중. 새 API, 화면, 표는 없지만 서버 api(첨부 능력, LLM_CALL 요청, 실행기 요청 칸)와 실행기 두 모듈(aimbase-agent, cli-runner), 59 bp-office 실행기 구성까지 세 층을 함께 바꾼다
-- 상태: 진행중
+- 상태: 완료(2026-12-02)
 - 변경 이력 등록: Aimbase 창(2026-12-02)
 - 규칙: BIZ-308 고침(Codex 일꾼의 도구와 첨부)
 - 사용자 결정: 2026-11-08 09:10:11 GPT 쪽은 Codex CLI 로 돌린다. 09:24:17 Aimbase 에 Codex CLI 연결을 더하고 Aimbase 에는 CR 로 요청한다
@@ -167,7 +167,7 @@ bp-office 는 LLM_CALL 단계와 연결 묶음(`connection_group_id`)으로 부�
 | 4 | 실행 시간 | Codex 한 번 호출은 bp-office 실행기 턴 시한 600초, 서버는 660초까지 기다린다. LLM_CALL 단계의 `timeout_ms` 는 실행기에 실리지 않는다(AGENT_CALL 만 해당). 실패하면 단계가 3초 간격으로 2번 더 시도한다. `response_schema` 에 맞지 않는 답은 같은 시도 안에서 최대 2번 다시 묻는다. 끝까지 맞지 않으면 한 실행에서 Codex 를 9번까지 부른다(시도 3번, 시도마다 3번. 로컬에서 확인) |
 | 5 | 동시 실행 | Aimbase 쪽 Codex 동시 실행 상한은 없다(bp-office 실행기 Codex 프로세스 상한 0). 실제 상한은 Codex 계정의 사용 한도다. 한도에 걸린 연결은 묶음에서 5분 빠지고, 묶음에 다른 연결이 없으면 단계가 `connection_group_unavailable` 로 실패한다 |
 
-## 15. 59 bp_office Claude 묶음 실패 (이 건의 범위 밖, 사용자 결정 대기)
+## 15. 59 bp_office Claude 묶음 실패 (이 건의 범위 밖, CR-213 으로 이관)
 
 2026-12-02 15:21 에 임시 워크플로우로 본 결과와 15:24 의 읽기 조회다. 연결과 계정은 고치지 않았다.
 
