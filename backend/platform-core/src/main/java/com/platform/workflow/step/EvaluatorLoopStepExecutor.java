@@ -137,6 +137,7 @@ public class EvaluatorLoopStepExecutor implements StepExecutor {
                 iterRecord.put("generator_ms", System.currentTimeMillis() - genStart);
                 genFailureStreak = 0;
             } catch (Exception e) {
+                rethrowIfCancelled(e);
                 genFailureStreak++;
                 log.warn("EVALUATOR_LOOP[{}] iter {} generator failed (streak {}/{}): {}",
                         step.id(), i, genFailureStreak, GENERATOR_CONSECUTIVE_FAILURE_LIMIT, e.getMessage());
@@ -177,6 +178,7 @@ public class EvaluatorLoopStepExecutor implements StepExecutor {
                 evalResult = llmCallStepExecutor.execute(evalStep, evalCtx);
                 iterRecord.put("evaluator_ms", System.currentTimeMillis() - evalStart);
             } catch (Exception first) {
+                rethrowIfCancelled(first);
                 log.warn("EVALUATOR_LOOP[{}] iter {} evaluator failed, retrying once: {}",
                         step.id(), i, first.getMessage());
                 try {
@@ -186,6 +188,7 @@ public class EvaluatorLoopStepExecutor implements StepExecutor {
                     retried = true;
                     iterRecord.put("evaluator_retried", true);
                 } catch (Exception second) {
+                    rethrowIfCancelled(second);
                     log.warn("EVALUATOR_LOOP[{}] iter {} evaluator retry also failed: {}",
                             step.id(), i, second.getMessage());
                     iterRecord.put("evaluator_error", second.getMessage());
@@ -375,6 +378,11 @@ public class EvaluatorLoopStepExecutor implements StepExecutor {
     // ═══════════════════════════════════════════════
 
     /** generator/evaluator 설정 Map을 LLM_CALL 가상 스텝으로 조립. */
+    /** CR-216(BIZ-319): 강제 취소는 실패가 아니다. 다음 회차나 검사 재시도를 띄우지 않고 그대로 올린다. */
+    private static void rethrowIfCancelled(Exception e) {
+        if (e instanceof com.platform.workflow.WorkflowRunCancelledException c) throw c;
+    }
+
     private WorkflowStep buildVirtualLlmStep(String virtualId, Map<String, Object> llmConfig) {
         return new WorkflowStep(
                 virtualId,

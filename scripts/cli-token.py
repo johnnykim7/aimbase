@@ -14,11 +14,11 @@ setup-token 을 띄워 값을 받고, 붙여 넣은 값을 계정 폴더의 토�
 토큰 값은 화면에 보이지 않게 받고 명령 인자, 기록, 출력에 싣지 않는다.
 """
 import fcntl
-import getpass
 import json
 import os
 import pty
 import re
+import select
 import shutil
 import subprocess
 import sys
@@ -38,6 +38,11 @@ VERIFY_MODEL = os.environ.get("VERIFY_MODEL", "claude-haiku-5-5")
 # 받기 전에 그 모드를 끄고, 받은 글에서도 제어 문자를 걷어 토큰 모양만 골라낸다.
 ESCAPES = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]")
 TOKEN = re.compile(re.escape(PREFIX) + r"[A-Za-z0-9_-]+")
+# 토큰이 꺾여 다음 줄로 넘어간 조각. 띄어 쓴 안내문 줄은 여기에 맞지 않는다
+TOKEN_PIECE = re.compile(r"[A-Za-z0-9_-]+")
+# 붙여 넣기로 함께 들어온 줄인지 가르는 틈. 사람이 Enter 를 치는 데는 이보다 오래 걸린다
+PASTE_GAP = 0.3
+BLANK_LINES = re.compile(r"\n[ \t]*(?:\n[ \t]*)+")
 STYLE = re.compile(r"\x1b\[[0-9;:]*m|\x1b\]8;[^\x07\x1b]*(?:\x07|\x1b\\)")
 TRIES = 3
 
@@ -113,15 +118,35 @@ def saved_token(d):
     return str(data.get("token", ""))
 
 
+def token_candidates(text):
+    """줄로 나뉜 글에서 마지막 토큰의 후보를 긴 것부터 준다. 없으면 빈 목록.
+    토큰이 줄 끝까지 닿았으면 꺾였을 수 있어, 바로 다음 줄부터 토큰 글자만으로 된 줄을 하나씩 이은 값을 후보로 둔다
+    (2026-12-04 좁은 터미널에서 두 줄로 꺾여 첫 줄만 받았다). 화면의 다음 글 「Store」 처럼 토큰 글자로만 된 낱말이
+    이어 붙을 수도 있어 하나로 정하지 않고, 확인 질문을 통과하는 첫 후보를 쓴다."""
+    lines = text.split("\n")
+    found = []
+    for i, line in enumerate(lines):
+        for m in TOKEN.finditer(line):
+            pieces = [m.group(0)]
+            if not line[m.end():].strip():
+                for nxt in lines[i + 1:]:
+                    piece = nxt.strip()
+                    if not piece or not TOKEN_PIECE.fullmatch(piece):
+                        break
+                    pieces.append(piece)
+            found = ["".join(pieces[:k]) for k in range(len(pieces), 0, -1)]
+    return found
+
+
 def token_from_screen(text):
-    """setup-token 화면 출력에서 마지막에 찍힌 토큰을 골라낸다. 못 찾으면 빈 문자열.
+    """setup-token 화면 출력에서 마지막에 찍힌 토큰의 후보를 준다. 못 찾으면 빈 목록.
     CLI 화면은 빈칸을 쓰지 않고 커서만 옮겨 다음 글을 찍는다. 커서 이동을 지우기만 하면 토큰 뒤에 다음 줄
     「Store」 가 붙어 들어갔다(2026-11-16 chaws wms work01). 글자 모양(색, 굵기, 링크)만 지우고 나머지 제어는
-    줄바꿈으로 보아 토큰을 한 줄 안에서만 잡는다. 화면 폭이 좁아 꺾였으면 확인에서 걸러져 붙여 넣기로 넘어간다."""
+    줄바꿈으로 본 뒤 꺾인 조각을 잇는다. 커서 이동이 줄 사이에 끼면 빈 줄이 생겨 조각이 끊기므로 빈 줄은 걷는다."""
     text = STYLE.sub("", text)
     text = ESCAPES.sub("\n", text).replace("\r", "\n")
-    found = TOKEN.findall(text)
-    return found[-1] if found else ""
+    text = BLANK_LINES.sub("\n", text)
+    return token_candidates(text)
 
 
 def run_on_screen(argv, env):
@@ -154,7 +179,7 @@ def run_on_screen(argv, env):
 
 
 def setup_token():
-    """setup-token 을 띄우고 찍힌 값을 화면에서 바로 받는다. 받지 못하면 빈 문자열(그때는 붙여 넣는다).
+    """setup-token 을 띄우고 찍힌 값의 후보를 화면에서 바로 받는다. 받지 못하면 빈 목록(그때는 붙여 넣는다).
     값을 복사해 붙여 넣던 단계에서 setup-token 이 남긴 입력 찌꺼기 때문에 빈 값이 들어가 실패했다(2026-11-16 chaws work01).
     계정 폴더에 아무것도 남기지 않게 빈 폴더에서 띄운다."""
     print("[token] 찍힌 주소를 브라우저에서 이 계정으로 승인하고, 받은 코드를 붙여 넣습니다.")
@@ -164,7 +189,7 @@ def setup_token():
         screen = run_on_screen(["claude", "setup-token"], dict(os.environ, CLAUDE_CONFIG_DIR=tmp))
     except OSError as e:
         print("[token] claude 를 띄우지 못했습니다: " + type(e).__name__)
-        return ""
+        return []
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     return token_from_screen(screen)
@@ -180,26 +205,88 @@ def drop_pending_input():
 
 
 def pick_token(raw):
-    """붙여 넣은 글에서 토큰만 골라낸다. 없으면 빈 문자열."""
-    m = TOKEN.search(ESCAPES.sub("", raw))
-    return m.group(0) if m else ""
+    """붙여 넣은 글에서 토큰 후보를 긴 것부터 준다. 두 줄로 꺾여 붙여 넣은 값은 잇는다. 없으면 빈 목록."""
+    return token_candidates(ESCAPES.sub("", raw).replace("\r", "\n"))
+
+
+def read_plain():
+    """터미널이 아닐 때(파이프) 첫 빈 줄이나 끝까지 받는다."""
+    lines = []
+    for line in sys.stdin:
+        if not line.strip():
+            break
+        lines.append(line)
+    return "".join(lines)
+
+
+def read_hidden(prompt):
+    """글자를 화면에 보이지 않게 받는다. 붙여 넣기로 함께 들어온 줄까지 받아, 꺾여 두 줄이 된 토큰도 Enter 한 번이면 된다.
+    getpass 는 첫 줄만 읽어 꺾인 토큰의 앞부분만 받았다(2026-12-04). 줄 단위 입력을 끄고 한 글자씩 읽다가, 줄바꿈 뒤
+    PASTE_GAP 안에 글이 더 들어오면 붙여 넣은 글로 보고 이어 받는다."""
+    sys.stdout.write(prompt)
+    sys.stdout.flush()
+    try:
+        fd = os.open("/dev/tty", os.O_RDWR | os.O_NOCTTY)
+    except OSError:
+        return read_plain()
+    buf = bytearray()
+    try:
+        old = termios.tcgetattr(fd)
+        new = termios.tcgetattr(fd)
+        new[3] &= ~(termios.ICANON | termios.ECHO)
+        new[6][termios.VMIN] = 1
+        new[6][termios.VTIME] = 0
+        termios.tcsetattr(fd, termios.TCSANOW, new)
+        try:
+            while True:
+                b = os.read(fd, 1)
+                if not b:
+                    break
+                if b in (b"\n", b"\r"):
+                    buf += b"\n"
+                    if not select.select([fd], [], [], PASTE_GAP)[0]:
+                        break
+                elif b == b"\x7f":
+                    if buf:
+                        del buf[-1]
+                else:
+                    buf += b
+        finally:
+            termios.tcsetattr(fd, termios.TCSADRAIN, old)
+    except termios.error:
+        return read_plain()
+    finally:
+        os.close(fd)
+        sys.stdout.write("\n")
+        sys.stdout.flush()
+    return buf.decode("utf-8", "ignore")
 
 
 def read_token():
-    """토큰을 화면에 보이지 않게 받는다. 모양이 틀리면 값은 찍지 않고 무엇이 왔는지만 알리고 다시 받는다."""
+    """토큰 후보를 화면에 보이지 않게 받는다. 모양이 틀리면 값은 찍지 않고 무엇이 왔는지만 알리고 다시 받는다."""
     for _ in range(TRIES):
         drop_pending_input()
         if sys.stdout.isatty():
             sys.stdout.write("\x1b[?2004l")
             sys.stdout.flush()
-        raw = getpass.getpass("[token] claude setup-token 이 찍은 sk-ant-oat01- 값을 붙여 넣고 Enter"
-                              "(화면에 보이지 않습니다): ")
-        tok = pick_token(raw)
-        if tok:
-            return tok
+        raw = read_hidden("[token] claude setup-token 이 찍은 sk-ant-oat01- 값을 붙여 넣고 Enter"
+                          "(화면에 보이지 않습니다): ")
+        found = pick_token(raw)
+        if found:
+            return found
         print("[token] 받은 글 %d자에 sk-ant-oat01- 값이 없습니다(제어 문자 %d개). 값만 다시 붙여 넣어 주세요"
               % (len(raw), len(ESCAPES.findall(raw))))
-    return ""
+    return []
+
+
+def first_verified(d, candidates):
+    """확인 질문을 통과하는 첫 후보와 그 답. 다 실패하면 빈 값과 마지막 답."""
+    said = "(후보 없음)"
+    for tok in candidates:
+        ok, said = verify(d, tok)
+        if ok:
+            return tok, said
+    return "", said
 
 
 # 한글 입력 상태에서 y, n 자리를 치면 들어오는 자모
@@ -251,21 +338,20 @@ def main():
 
     tok = ""
     if ask("[token] claude setup-token 을 지금 띄울까요? 이미 값을 받았으면 n [Y/n] ") in ("", "y"):
-        tok = setup_token()
-        if tok:
-            ok, said = verify(d, tok)
-            if not ok:
+        found = setup_token()
+        if found:
+            tok, said = first_verified(d, found)
+            if not tok:
                 print("[token] 화면에서 받은 값으로 확인이 되지 않습니다(%s). 찍힌 값을 붙여 넣어 주세요" % said)
-                tok = ""
         else:
             print("[token] 화면에서 값을 찾지 못했습니다. 찍힌 값을 붙여 넣어 주세요")
     if not tok:
-        tok = read_token()
-        if not tok:
+        found = read_token()
+        if not found:
             print("[token] sk-ant-oat01- 값을 받지 못해 넣지 않았습니다")
             sys.exit(1)
-        ok, said = verify(d, tok)
-        if not ok:
+        tok, said = first_verified(d, found)
+        if not tok:
             print("[token] 이 값으로 Claude 가 답하지 않아 넣지 않았습니다: " + said)
             sys.exit(1)
     write(d, tok, now, now + timedelta(days=days))

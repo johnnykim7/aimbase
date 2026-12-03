@@ -67,6 +67,8 @@ public class LlmCallStepExecutor implements StepExecutor {
     private final com.platform.llm.ConnectionGroupSelector groupSelector;
     /** CR-214: 요청마다 연 CLI 대화를 강제 취소가 닫도록 올린다(BIZ-314). null 이면 올리지 않는다(테스트 편의 생성자). */
     private final com.platform.agent.ActiveCliWorkerRegistry workerRegistry;
+    /** CR-216: 강제 취소된 run 이면 LLM 을 부르지 않는다(BIZ-319). null 이면 보지 않는다(테스트 편의 생성자). */
+    private final com.platform.workflow.WorkflowCancellationRegistry cancelRegistry;
 
     @org.springframework.beans.factory.annotation.Autowired
     public LlmCallStepExecutor(ModelRouter modelRouter, ConnectionAdapterFactory connectionAdapterFactory,
@@ -77,7 +79,8 @@ public class LlmCallStepExecutor implements StepExecutor {
                                 org.springframework.beans.factory.ObjectProvider<StepSkillService> stepSkillsProvider,
                                 org.springframework.beans.factory.ObjectProvider<StepAttachmentResolver> attachmentResolverProvider,
                                 org.springframework.beans.factory.ObjectProvider<com.platform.llm.ConnectionGroupSelector> groupSelectorProvider,
-                                org.springframework.beans.factory.ObjectProvider<com.platform.agent.ActiveCliWorkerRegistry> workerRegistryProvider) {
+                                org.springframework.beans.factory.ObjectProvider<com.platform.agent.ActiveCliWorkerRegistry> workerRegistryProvider,
+                                org.springframework.beans.factory.ObjectProvider<com.platform.workflow.WorkflowCancellationRegistry> cancelRegistryProvider) {
         this.modelRouter = modelRouter;
         this.promptTemplateService = promptTemplateService;
         this.connectionAdapterFactory = connectionAdapterFactory;
@@ -89,6 +92,21 @@ public class LlmCallStepExecutor implements StepExecutor {
         this.attachmentResolver = attachmentResolverProvider != null ? attachmentResolverProvider.getIfAvailable() : null;
         this.groupSelector = groupSelectorProvider != null ? groupSelectorProvider.getIfAvailable() : null;
         this.workerRegistry = workerRegistryProvider != null ? workerRegistryProvider.getIfAvailable() : null;
+        this.cancelRegistry = cancelRegistryProvider != null ? cancelRegistryProvider.getIfAvailable() : null;
+    }
+
+    /** 취소 표식 보관소 없이 만드는 생성자(테스트 편의). */
+    public LlmCallStepExecutor(ModelRouter modelRouter, ConnectionAdapterFactory connectionAdapterFactory,
+                                com.platform.service.PromptTemplateService promptTemplateService,
+                                org.springframework.beans.factory.ObjectProvider<WorkflowEventPublisher> eventPublisherProvider,
+                                org.springframework.beans.factory.ObjectProvider<WorkflowRunEventRecorder> eventRecorderProvider,
+                                SchemaValidator schemaValidator,
+                                org.springframework.beans.factory.ObjectProvider<StepSkillService> stepSkillsProvider,
+                                org.springframework.beans.factory.ObjectProvider<StepAttachmentResolver> attachmentResolverProvider,
+                                org.springframework.beans.factory.ObjectProvider<com.platform.llm.ConnectionGroupSelector> groupSelectorProvider,
+                                org.springframework.beans.factory.ObjectProvider<com.platform.agent.ActiveCliWorkerRegistry> workerRegistryProvider) {
+        this(modelRouter, connectionAdapterFactory, promptTemplateService, eventPublisherProvider, eventRecorderProvider,
+                schemaValidator, stepSkillsProvider, attachmentResolverProvider, groupSelectorProvider, workerRegistryProvider, null);
     }
 
     /** 실행 중 작업자 목록 없이 만드는 생성자(테스트 편의). */
@@ -117,6 +135,7 @@ public class LlmCallStepExecutor implements StepExecutor {
         this.attachmentResolver = null;
         this.groupSelector = null;
         this.workerRegistry = null;
+        this.cancelRegistry = null;
     }
 
     @Override
@@ -138,6 +157,11 @@ public class LlmCallStepExecutor implements StepExecutor {
      */
     @Override
     public Map<String, Object> execute(WorkflowStep step, StepContext context) {
+        // CR-216(BIZ-319): 강제 취소된 run 이면 검사 반복의 다음 회차든 재시도든 LLM 을 새로 띄우지 않는다
+        if (cancelRegistry != null && context.workflowRunId() != null
+                && cancelRegistry.isForceCancelled(context.workflowRunId())) {
+            throw new com.platform.workflow.WorkflowRunCancelledException(context.workflowRunId());
+        }
         Object groupId = step.config().get("connection_group_id");
         if (groupId instanceof String g && !g.isBlank()) {
             if (groupSelector == null) {

@@ -62,11 +62,21 @@ public class AgentCallStepExecutor implements StepExecutor {
     private final AgentOrchestrator agentOrchestrator;
     /** CR-147: 단계 지정 스킬. null 이면 config.skills 를 무시한다(단위 테스트). */
     private final StepSkillService stepSkills;
+    /** CR-216: 강제 취소된 run 이면 서브에이전트를 띄우지 않는다(BIZ-319). null 이면 보지 않는다(단위 테스트). */
+    private final com.platform.workflow.WorkflowCancellationRegistry cancelRegistry;
 
+    @org.springframework.beans.factory.annotation.Autowired
     public AgentCallStepExecutor(@org.springframework.context.annotation.Lazy AgentOrchestrator agentOrchestrator,
-                                 ObjectProvider<StepSkillService> stepSkillsProvider) {
+                                 ObjectProvider<StepSkillService> stepSkillsProvider,
+                                 ObjectProvider<com.platform.workflow.WorkflowCancellationRegistry> cancelRegistryProvider) {
         this.agentOrchestrator = agentOrchestrator;
         this.stepSkills = stepSkillsProvider != null ? stepSkillsProvider.getIfAvailable() : null;
+        this.cancelRegistry = cancelRegistryProvider != null ? cancelRegistryProvider.getIfAvailable() : null;
+    }
+
+    /** 취소 표식 보관소 없이 만드는 생성자(단위 테스트). */
+    public AgentCallStepExecutor(AgentOrchestrator agentOrchestrator, ObjectProvider<StepSkillService> stepSkillsProvider) {
+        this(agentOrchestrator, stepSkillsProvider, null);
     }
 
     @Override
@@ -77,6 +87,11 @@ public class AgentCallStepExecutor implements StepExecutor {
     @Override
     @SuppressWarnings("unchecked")
     public Map<String, Object> execute(WorkflowStep step, StepContext context) {
+        // CR-216(BIZ-319): 강제 취소된 run 이면 FOREACH 항목 재시도든 무엇이든 서브에이전트를 새로 띄우지 않는다
+        if (cancelRegistry != null && context.workflowRunId() != null
+                && cancelRegistry.isForceCancelled(context.workflowRunId())) {
+            throw new com.platform.workflow.WorkflowRunCancelledException(context.workflowRunId());
+        }
         Map<String, Object> config = context.resolveMap(step.config());
         long startMs = System.currentTimeMillis();
         // CR-147: 엔진이 단계 시작 때 고정한 스킬(BIZ-121). 재시도도 같은 판을 쓴다.
