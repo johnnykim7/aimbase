@@ -167,6 +167,8 @@ deploy_agents() {
   echo "━━━ 러너 전체 재빌드/재기동: $AGENT_SERVICES ━━━"
   ssh_run "cd $REMOTE && docker compose build $AGENT_SERVICES"
   ssh_run "cd $REMOTE && $CODEX_ACCOUNTS_OWNER aimbase-agent -c '$CODEX_ACCOUNTS_CHOWN'"
+  # CR-217 bp-office 실행기의 회사 계정 폴더를 agents 로 처음 올려도 실행 계정 소유가 되게 한다.
+  ssh_run "cd $REMOTE && docker compose run --rm --no-deps --user 0 --entrypoint sh aimbase-agent-bp-office -c '$BP_OFFICE_DIRS'"
   ssh_run "cd $REMOTE && docker compose up -d --force-recreate $AGENT_SERVICES"
   echo "✅ Agent 전체 완료 → $AGENT_SERVICES"
 }
@@ -199,7 +201,8 @@ deploy_agent_only() {
 WES_ASSIST_DIRS='mkdir -p /home/appuser/.claude-accounts/work01 /home/appuser/.claude-accounts/work02 /home/appuser/.claude-accounts/work03 /data/workspace-wes-assist && chown -R appuser:appuser /home/appuser/.claude-accounts /data/workspace-wes-assist && chmod 700 /home/appuser/.claude-accounts'
 
 # CR-212 bp-office 실행기의 Codex 계정 폴더 bp-office. 입찰대행 실행기와 같은 폴더를 달고, 입찰대행 계정 폴더는 건드리지 않는다.
-BP_OFFICE_CODEX_DIRS='mkdir -p /home/appuser/.codex-accounts/bp-office && chown appuser:appuser /home/appuser/.codex-accounts /home/appuser/.codex-accounts/bp-office && chmod 700 /home/appuser/.codex-accounts/bp-office'
+# CR-217 회사 계정 폴더 기준 claude, codex. 회사 폴더는 실행기가 700 으로 만든다.
+BP_OFFICE_DIRS='mkdir -p /home/appuser/.codex-accounts/bp-office /home/appuser/.company-accounts/claude /home/appuser/.company-accounts/codex && chown appuser:appuser /home/appuser/.codex-accounts /home/appuser/.codex-accounts/bp-office /home/appuser/.company-accounts /home/appuser/.company-accounts/claude /home/appuser/.company-accounts/codex && chmod 700 /home/appuser/.codex-accounts/bp-office /home/appuser/.company-accounts'
 
 # CR-174 품고 수리 실행기만 다시 올린다(GitHub 토큰, env 를 바꿨을 때). api 와 다른 실행기는 건드리지 않는다.
 # 실행기 jar 가 바뀌었으면 agents 로 전체를 올린다(한 서비스만 빌드하면 나머지는 옛 이미지로 남는다).
@@ -245,7 +248,7 @@ case "$TARGET" in
   agent)  deploy_agent ;;
   agent-wes-cs) deploy_agent_only aimbase-agent-wes-cs ;;
   agent-wes-assist) deploy_agent_only aimbase-agent-wes-assist "$WES_ASSIST_DIRS" ;;
-  agent-bp-office) deploy_agent_only aimbase-agent-bp-office "$BP_OFFICE_CODEX_DIRS" ;;
+  agent-bp-office) deploy_agent_only aimbase-agent-bp-office "$BP_OFFICE_DIRS" ;;
   agents) deploy_agents ;;
   agent-3plgw) deploy_agent_3plgw ;;
   mcp)    deploy_mcp ;;

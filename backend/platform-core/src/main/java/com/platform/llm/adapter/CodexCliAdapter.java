@@ -1,6 +1,7 @@
 package com.platform.llm.adapter;
 
 import com.platform.service.AgentRegistryService;
+import com.platform.sharedrunner.SharedRunnerService;
 
 import java.util.List;
 
@@ -27,9 +28,24 @@ public class CodexCliAdapter extends ClaudeCliAdapter {
                            String runnerApiKey,
                            String routingAgentName,
                            List<String> exposedTools) {
+        this(runnerClient, agentRegistry, defaultModel, toolMode, configDir, systemPromptOverride, runnerApiKey,
+                routingAgentName, exposedTools, null);
+    }
+
+    /** CR-217: 소비앱 공용 실행기 찾기를 붙인 생성자. */
+    public CodexCliAdapter(ClaudeCliRunnerClient runnerClient,
+                           AgentRegistryService agentRegistry,
+                           String defaultModel,
+                           String toolMode,
+                           String configDir,
+                           String systemPromptOverride,
+                           String runnerApiKey,
+                           String routingAgentName,
+                           List<String> exposedTools,
+                           SharedRunnerService sharedRunners) {
         super(runnerClient, agentRegistry, defaultModel,
                 toolMode == null || toolMode.isBlank() ? DEFAULT_TOOL_MODE : toolMode,
-                configDir, systemPromptOverride, runnerApiKey, routingAgentName, true, exposedTools);
+                configDir, systemPromptOverride, runnerApiKey, routingAgentName, true, exposedTools, sharedRunners);
     }
 
     @Override

@@ -58,8 +58,8 @@ class RunnerCodexEngineTest {
         props.setApiKey("k");
         props.setDefaultModel("claude-sonnet-4-5");
         controller = new RunnerController(service, props, mock(RunnerAccountTokenService.class));
-        when(service.chat(any(), any(), any(), any(), any(), anyBoolean(), any(), any())).thenReturn(OK);
-        when(service.chatCodex(any(), any(), any(), any(), any(), any(), any(), any())).thenReturn(OK);
+        when(service.chat(any(), any(), any(), any(), any(), anyBoolean(), any(), any(), any())).thenReturn(OK);
+        when(service.chatCodex(any(), any(), any(), any(), any(), any(), any(), any(), any())).thenReturn(OK);
     }
 
     private static RunnerChatRequest request(String engine) {
@@ -76,7 +76,7 @@ class RunnerCodexEngineTest {
             RunnerChatResponse resp = controller.chat("k", request(engine));
             assertThat(resp.getEngine()).isEqualTo("claude");
         }
-        verify(service, never()).chatCodex(any(), any(), any(), any(), any(), any(), any(), any());
+        verify(service, never()).chatCodex(any(), any(), any(), any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -85,9 +85,9 @@ class RunnerCodexEngineTest {
 
         assertThat(resp.getEngine()).isEqualTo("codex");
         ArgumentCaptor<LLMRequest> sent = ArgumentCaptor.forClass(LLMRequest.class);
-        verify(service).chatCodex(sent.capture(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull());
+        verify(service).chatCodex(sent.capture(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), any());
         assertThat(sent.getValue().model()).isNull();
-        verify(service, never()).chat(any(), any(), any(), any(), any(), anyBoolean(), any(), any());
+        verify(service, never()).chat(any(), any(), any(), any(), any(), anyBoolean(), any(), any(), any());
     }
 
     @Test
@@ -105,7 +105,7 @@ class RunnerCodexEngineTest {
 
         String[] lines = out.toString(StandardCharsets.UTF_8).trim().split("\n");
         assertThat(lines[lines.length - 1]).contains("\"type\":\"result\"").contains("\"engine\":\"codex\"");
-        verify(service).chatCodex(any(), isNull(), isNull(), isNull(), isNull(), any(), any(), isNull());
+        verify(service).chatCodex(any(), isNull(), isNull(), isNull(), isNull(), any(), any(), isNull(), any());
     }
 
     @Test
@@ -158,7 +158,7 @@ class RunnerCodexEngineTest {
         ArgumentCaptor<LLMRequest> sent = ArgumentCaptor.forClass(LLMRequest.class);
         verify(service).turnTimeoutFor(sent.capture());
         assertThat(sent.getValue().turnTimeout()).isEqualTo(Duration.ofMillis(1_800_000L));
-        verify(service).chatCodex(any(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), eq(fixed));
+        verify(service).chatCodex(any(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), eq(fixed), any());
     }
 
     @Test
@@ -193,10 +193,10 @@ class RunnerCodexEngineTest {
         controller.chat("k", claude);
 
         ArgumentCaptor<LLMRequest> toCodex = ArgumentCaptor.forClass(LLMRequest.class);
-        verify(service).chatCodex(toCodex.capture(), any(), any(), any(), any(), any(), any(), any());
+        verify(service).chatCodex(toCodex.capture(), any(), any(), any(), any(), any(), any(), any(), any());
         assertThat(toCodex.getValue().toolChoice()).isEqualTo("none");
         ArgumentCaptor<LLMRequest> toClaude = ArgumentCaptor.forClass(LLMRequest.class);
-        verify(service).chat(toClaude.capture(), any(), any(), any(), any(), anyBoolean(), any(), any());
+        verify(service).chat(toClaude.capture(), any(), any(), any(), any(), anyBoolean(), any(), any(), any());
         assertThat(toClaude.getValue().toolChoice()).isNull();
     }
 

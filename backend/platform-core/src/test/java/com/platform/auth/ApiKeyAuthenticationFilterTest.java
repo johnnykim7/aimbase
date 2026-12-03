@@ -4,6 +4,8 @@ import com.platform.domain.master.ApiKeyEntity;
 import com.platform.repository.RoleRepository;
 import com.platform.repository.UserRepository;
 import com.platform.repository.master.ApiKeyRepository;
+import com.platform.repository.master.TenantRepository;
+import com.platform.domain.master.TenantEntity;
 import com.platform.tenant.TenantContext;
 import jakarta.servlet.FilterChain;
 import org.junit.jupiter.api.AfterEach;
@@ -33,13 +35,18 @@ class ApiKeyAuthenticationFilterTest {
     private final UserRepository userRepository = mock(UserRepository.class);
     private final RoleRepository roleRepository = mock(RoleRepository.class);
     private final ApiKeyRepository apiKeyRepository = mock(ApiKeyRepository.class);
+    private final TenantRepository tenantRepository = mock(TenantRepository.class);
     private final FilterChain chain = mock(FilterChain.class);
 
     private ApiKeyAuthenticationFilter filter;
 
     @BeforeEach
     void setUp() {
-        filter = new ApiKeyAuthenticationFilter(userRepository, roleRepository, apiKeyRepository);
+        filter = new ApiKeyAuthenticationFilter(userRepository, roleRepository, apiKeyRepository, tenantRepository);
+        TenantEntity active = new TenantEntity();
+        active.setId("tenant-a");
+        active.setStatus("active");
+        when(tenantRepository.findById("tenant-a")).thenReturn(Optional.of(active));
         SecurityContextHolder.clearContext();
         TenantContext.clear();
     }

@@ -3,6 +3,7 @@ package com.platform.api;
 import com.platform.auth.UserPrincipal;
 import com.platform.clitoken.CliAccountTokenService;
 import com.platform.clitoken.CliTokenRecipientService;
+import com.platform.clitoken.CodexLoginService;
 import com.platform.clitoken.Recipients;
 import com.platform.clitoken.TokenRow;
 import io.swagger.v3.oas.annotations.Operation;
@@ -12,6 +13,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
 
 /** CR-196 PRD-646: 테넌트 관리자가 서버 실행기 계정 폴더의 1년 토큰을 보고 넣는다. 만료 알림 수신자도 여기서 고친다. */
 @RestController
@@ -21,10 +23,27 @@ public class CliAccountTokenController {
 
     private final CliAccountTokenService tokens;
     private final CliTokenRecipientService recipients;
+    private final CodexLoginService codexLogins;
 
-    public CliAccountTokenController(CliAccountTokenService tokens, CliTokenRecipientService recipients) {
+    public CliAccountTokenController(CliAccountTokenService tokens, CliTokenRecipientService recipients,
+                                     CodexLoginService codexLogins) {
         this.tokens = tokens;
         this.recipients = recipients;
+        this.codexLogins = codexLogins;
+    }
+
+    @PostMapping("/connections/{id}/codex-login")
+    @Operation(summary = "그 Codex 연결의 계정 폴더에 기기 코드 로그인을 띄운다 (CR-217)")
+    public ApiResponse<Map<String, Object>> startCodexLogin(@PathVariable String id,
+                                                            @AuthenticationPrincipal UserPrincipal principal,
+                                                            HttpServletRequest request) {
+        return ApiResponse.ok(codexLogins.start(id, principal, request.getRemoteAddr()));
+    }
+
+    @GetMapping("/connections/{id}/codex-login/{loginId}")
+    @Operation(summary = "기기 코드 로그인 상태 (CR-217)")
+    public ApiResponse<Map<String, Object>> codexLogin(@PathVariable String id, @PathVariable String loginId) {
+        return ApiResponse.ok(codexLogins.get(id, loginId));
     }
 
     @GetMapping("/cli-account-tokens")

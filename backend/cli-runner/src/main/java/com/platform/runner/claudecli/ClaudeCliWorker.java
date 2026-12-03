@@ -135,6 +135,8 @@ public class ClaudeCliWorker implements AutoCloseable {
      * dataSessionId 와 따로 둔다. start() 호출 전에만 setRunId 로 변경 가능.
      */
     private volatile String runId;
+    /** CR-217: 소비앱 공용 실행기로 온 회사 요청의 도구 토큰. 있으면 Aimbase 서버 항목의 인증을 이것으로 바꾼다. */
+    private volatile String mcpTenantToken;
     /**
      * CR-182: 통로에 열 도구(DataChannelTools.NAMES 중). null 이면 data_query 하나다. 머리글
      * X-Aimbase-Channel-Tools 로 서버에 돌려줘 서버가 그 도구만 부른다(BIZ-210). start() 전에만 바꾼다.
@@ -335,6 +337,18 @@ public class ClaudeCliWorker implements AutoCloseable {
             throw new IllegalStateException("Worker already started; cannot set dataSessionId after start()");
         }
         this.dataSessionId = (sessionId == null || sessionId.isBlank()) ? null : sessionId.trim();
+    }
+
+    /** CR-217: 회사 요청의 도구 토큰. 비어 있으면 실행기 설정의 인증 그대로다. */
+    public void setMcpTenantToken(String token) {
+        if (process != null) {
+            throw new IllegalStateException("Worker already started; cannot set mcpTenantToken after start()");
+        }
+        this.mcpTenantToken = (token == null || token.isBlank()) ? null : token.trim();
+    }
+
+    public String getMcpTenantToken() {
+        return mcpTenantToken;
     }
 
     /** CR-185: run 번호. 비어 있으면 대화 세션 머리글을 싣지 않는다. */
@@ -1589,6 +1603,8 @@ public class ClaudeCliWorker implements AutoCloseable {
         }
         // CR-117 작업장 경로, CR-147 스킬 지정, CR-185 대화 세션 머리글을 aimbase-server 항목에 싣는다.
         String mcpConfig = injectServerHeaders(mcpConfigJson, workingDirectory, skillSet, runId);
+        // CR-217: 스킬, 계산 통로 항목이 aimbase-server 머리글을 본뜨므로 그 전에 회사 도구 토큰으로 바꾼다.
+        mcpConfig = McpTenantToken.apply(mcpConfig, mcpTenantToken);
         String nativeMcpConfig = null;
         if (nativeWithSkills) {
             nativeMcpConfig = skillsOnlyConfig(mcpConfig);

@@ -150,8 +150,17 @@ public class ClaudeCliRunnerClient {
     public LLMResponse chat(AgentEndpoint endpoint, LLMRequest request, String toolMode,
                              String configDir, String systemPromptOverride, String runnerApiKey,
                              boolean subagentEnabled, List<String> exposedTools, String engine) {
+        return chat(endpoint, request, toolMode, configDir, systemPromptOverride, runnerApiKey,
+                subagentEnabled, exposedTools, engine, null);
+    }
+
+    /** CR-217: 소비앱 공용 실행기 경로. {@code company} 가 있으면 회사 계정 폴더와 도구 토큰을 싣는다. */
+    public LLMResponse chat(AgentEndpoint endpoint, LLMRequest request, String toolMode,
+                             String configDir, String systemPromptOverride, String runnerApiKey,
+                             boolean subagentEnabled, List<String> exposedTools, String engine,
+                             RunnerCompany company) {
         Map<String, Object> body = buildBody(request, toolMode, configDir, systemPromptOverride,
-                subagentEnabled, exposedTools, engine);
+                subagentEnabled, exposedTools, engine, company);
         HttpRequest httpReq = newJsonRequest(endpoint, "/v1/chat", body, runnerApiKey, requestTimeoutFor(request));
 
         try {
@@ -198,8 +207,17 @@ public class ClaudeCliRunnerClient {
                             String configDir, String systemPromptOverride, String runnerApiKey,
                             Consumer<LLMStreamChunk> chunkConsumer, boolean subagentEnabled,
                             List<String> exposedTools, String engine) {
+        chatStream(endpoint, request, toolMode, configDir, systemPromptOverride, runnerApiKey,
+                chunkConsumer, subagentEnabled, exposedTools, engine, null);
+    }
+
+    /** CR-217: 소비앱 공용 실행기 경로. */
+    public void chatStream(AgentEndpoint endpoint, LLMRequest request, String toolMode,
+                            String configDir, String systemPromptOverride, String runnerApiKey,
+                            Consumer<LLMStreamChunk> chunkConsumer, boolean subagentEnabled,
+                            List<String> exposedTools, String engine, RunnerCompany company) {
         Map<String, Object> body = buildBody(request, toolMode, configDir, systemPromptOverride,
-                subagentEnabled, exposedTools, engine);
+                subagentEnabled, exposedTools, engine, company);
         HttpRequest httpReq = newJsonRequest(endpoint, "/v1/chat/stream", body, runnerApiKey, requestTimeoutFor(request));
 
         try {
@@ -314,7 +332,15 @@ public class ClaudeCliRunnerClient {
     /** CR-196: 그 계정 폴더의 토큰 파일 상태를 묻는다. {@code configDir} 가 비면 실행기 기본 폴더다. */
     public AccountTokenReply accountToken(AgentEndpoint endpoint, String configDir, String runnerApiKey,
                                           Duration timeout) throws IOException, InterruptedException {
-        String query = configDir != null && !configDir.isBlank()
+        return accountToken(endpoint, configDir, null, runnerApiKey, timeout);
+    }
+
+    /** CR-217: {@code companyAccount} 가 있으면 실행기의 그 회사 계정 폴더를 묻는다. */
+    public AccountTokenReply accountToken(AgentEndpoint endpoint, String configDir, String companyAccount,
+                                          String runnerApiKey, Duration timeout) throws IOException, InterruptedException {
+        String query = companyAccount != null && !companyAccount.isBlank()
+                ? "?company_account=" + URLEncoder.encode(companyAccount, StandardCharsets.UTF_8)
+                : configDir != null && !configDir.isBlank()
                 ? "?config_dir=" + URLEncoder.encode(configDir, StandardCharsets.UTF_8) : "";
         HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(endpoint.runnerEndpoint() + "/v1/account-token" + query))
                 .timeout(timeout != null ? timeout : httpRequestTimeout)
@@ -328,14 +354,64 @@ public class ClaudeCliRunnerClient {
      */
     public AccountTokenReply putAccountToken(AgentEndpoint endpoint, String configDir, String token, String by,
                                              String runnerApiKey) throws IOException, InterruptedException {
+        return putAccountToken(endpoint, configDir, null, token, by, runnerApiKey);
+    }
+
+    /** CR-217: {@code companyAccount} 가 있으면 그 회사 계정 폴더에 넣는다. */
+    public AccountTokenReply putAccountToken(AgentEndpoint endpoint, String configDir, String companyAccount,
+                                             String token, String by, String runnerApiKey)
+            throws IOException, InterruptedException {
         Map<String, Object> body = new LinkedHashMap<>();
-        body.put("config_dir", configDir != null ? configDir : "");
+        if (companyAccount != null && !companyAccount.isBlank()) {
+            body.put("company_account", companyAccount);
+        } else {
+            body.put("config_dir", configDir != null ? configDir : "");
+        }
         body.put("token", token);
         body.put("by", by);
         HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(endpoint.runnerEndpoint() + "/v1/account-token"))
                 .header("Content-Type", "application/json")
                 .timeout(httpRequestTimeout)
                 .PUT(HttpRequest.BodyPublishers.ofString(MAPPER.writeValueAsString(body), StandardCharsets.UTF_8));
+        return sendAccountToken(endpoint, b, runnerApiKey);
+    }
+
+    /**
+     * CR-217 PRD-677: 그 계정 폴더로 Codex 기기 코드 로그인을 띄운다. 답의 주소와 코드는 화면에 보여 줄 값이라 기록하지 않는다.
+     */
+    public AccountTokenReply startCodexLogin(AgentEndpoint endpoint, String configDir, String companyAccount,
+                                             String by, String runnerApiKey) throws IOException, InterruptedException {
+        Map<String, Object> body = new LinkedHashMap<>();
+        if (companyAccount != null && !companyAccount.isBlank()) {
+            body.put("company_account", companyAccount);
+        } else if (configDir != null && !configDir.isBlank()) {
+            body.put("config_dir", configDir);
+        }
+        body.put("by", by);
+        HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(endpoint.runnerEndpoint() + "/v1/codex-login"))
+                .header("Content-Type", "application/json")
+                .timeout(httpRequestTimeout)
+                .POST(HttpRequest.BodyPublishers.ofString(MAPPER.writeValueAsString(body), StandardCharsets.UTF_8));
+        return sendAccountToken(endpoint, b, runnerApiKey);
+    }
+
+    /** CR-217 PRD-677: 기기 코드 로그인의 상태. */
+    public AccountTokenReply codexLogin(AgentEndpoint endpoint, String loginId, String runnerApiKey)
+            throws IOException, InterruptedException {
+        HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(endpoint.runnerEndpoint() + "/v1/codex-login/"
+                        + URLEncoder.encode(loginId, StandardCharsets.UTF_8)))
+                .timeout(CANCEL_TIMEOUT)
+                .GET();
+        return sendAccountToken(endpoint, b, runnerApiKey);
+    }
+
+    /** CR-217 BIZ-322: 그 회사의 Claude, Codex 계정 폴더를 지우라고 넘긴다. */
+    public AccountTokenReply deleteCompanyAccount(AgentEndpoint endpoint, String companyAccount, String runnerApiKey)
+            throws IOException, InterruptedException {
+        HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(endpoint.runnerEndpoint() + "/v1/company-accounts/"
+                        + URLEncoder.encode(companyAccount, StandardCharsets.UTF_8)))
+                .timeout(CANCEL_TIMEOUT)
+                .DELETE();
         return sendAccountToken(endpoint, b, runnerApiKey);
     }
 
@@ -429,8 +505,23 @@ public class ClaudeCliRunnerClient {
                                                    String configDir, String systemPromptOverride,
                                                    boolean subagentEnabled,
                                                    List<String> exposedTools, String engine) {
+        return buildBody(request, toolMode, configDir, systemPromptOverride, subagentEnabled, exposedTools, engine, null);
+    }
+
+    static Map<String, Object> buildBody(LLMRequest request, String toolMode,
+                                                   String configDir, String systemPromptOverride,
+                                                   boolean subagentEnabled,
+                                                   List<String> exposedTools, String engine,
+                                                   RunnerCompany company) {
         Map<String, Object> body = new LinkedHashMap<>();
-        body.put("run_id", request.sessionId() != null ? request.sessionId() : UUID.randomUUID().toString());
+        String runId = request.sessionId() != null ? request.sessionId() : UUID.randomUUID().toString();
+        body.put("run_id", company != null ? company.runId(runId) : runId);
+        // CR-217: 공용 실행기는 연결의 계정 폴더가 아니라 회사 계정 폴더를 쓴다. 둘을 같이 보내면 실행기가 거절한다.
+        if (company != null) {
+            body.put("company_account", company.account());
+            body.put("mcp_tenant_token", company.mcpTenantToken());
+            configDir = null;
+        }
         // CR-210: Claude 연결은 싣지 않는다. 옛 실행기에 보내는 요청이 지금과 같아야 한다.
         if (engine != null && !engine.isBlank()) body.put("engine", engine);
         body.put("model", request.model());
@@ -642,7 +733,8 @@ public class ClaudeCliRunnerClient {
 
     @SuppressWarnings("unchecked")
     private static LLMResponse toLLMResponse(Map<String, Object> json, LLMRequest request) {
-        String runId = (String) json.getOrDefault("run_id", request.sessionId());
+        // CR-217: 공용 실행기는 run_id 앞에 회사 ID 를 붙여 돌려준다. 호출한 쪽에는 자기 대화 번호를 돌려준다.
+        String runId = request.sessionId() != null ? request.sessionId() : (String) json.get("run_id");
         String model = (String) json.getOrDefault("model", request.model());
         String content = (String) json.getOrDefault("content", "");
 

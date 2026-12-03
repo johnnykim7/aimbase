@@ -63,7 +63,7 @@ class CliAccountDisabledTest {
 
     @Test
     void tc_cg_127_chatRunnerBodyBecomesDisabledFailure() {
-        when(client.chat(any(), any(), any(), any(), any(), any(), anyBoolean(), any(), isNull()))
+        when(client.chat(any(), any(), any(), any(), any(), any(), anyBoolean(), any(), isNull(), isNull()))
                 .thenThrow(new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR,
                         "Runner /v1/chat 실패: {\"error\":\"" + RUNNER_MESSAGE + "\"}"));
 
@@ -77,7 +77,7 @@ class CliAccountDisabledTest {
     @Test
     void tc_cg_127_streamErrorBecomesDisabledFailure() {
         doThrow(new RuntimeException("Runner stream error: " + RUNNER_MESSAGE))
-                .when(client).chatStream(any(), any(), any(), any(), any(), any(), any(), anyBoolean(), any(), isNull());
+                .when(client).chatStream(any(), any(), any(), any(), any(), any(), any(), anyBoolean(), any(), isNull(), isNull());
 
         assertThatThrownBy(() -> adapter.chatStream(request(), chunk -> {}))
                 .isInstanceOf(CliAccountDisabledException.class)

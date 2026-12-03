@@ -54,6 +54,10 @@ RUN mkdir -p /home/appuser/.claude-accounts && chown appuser:appuser /home/appus
 # CR-210: Codex 계정 디렉토리 (커넥션 config_dir 이 가리키는 CODEX_HOME, 볼륨으로 붙인다)
 RUN mkdir -p /home/appuser/.codex-accounts && chown appuser:appuser /home/appuser/.codex-accounts
 
+# CR-217: 소비앱 공용 실행기의 회사 계정 폴더 기준(회사마다 아래에 700 폴더를 만든다, 볼륨으로 붙인다)
+RUN mkdir -p /home/appuser/.company-accounts/claude /home/appuser/.company-accounts/codex && \
+    chown -R appuser:appuser /home/appuser/.company-accounts && chmod 700 /home/appuser/.company-accounts
+
 # AIMBASE/HYBRID tool-mode 시 CLI 가 자식 프로세스로 띄우는 MCP jar = 자기 자신
 COPY aimbase-agent/build/libs/*.jar app.jar
 RUN chown appuser:appuser app.jar

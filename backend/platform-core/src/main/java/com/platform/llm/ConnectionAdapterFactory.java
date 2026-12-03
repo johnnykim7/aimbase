@@ -54,6 +54,8 @@ public class ConnectionAdapterFactory {
     private final ClaudeCliRunnerClient claudeCliRunnerClient;
     /** CR-071 Phase 4: agent-id → AgentEndpoint 라우팅 */
     private final AgentRegistryService agentRegistryService;
+    /** CR-217: 자기 테넌트에 실행기가 없는 CLI 연결이 소비앱 공용 실행기를 쓰게 한다. null 이면 쓰지 않는다. */
+    private final com.platform.sharedrunner.SharedRunnerService sharedRunnerService;
 
     /** CR-050/CR-071: 테넌트 피처 플래그 키 (global_config). 값은 쉼표 구분 tenantId 또는 '*' (전체 허용). */
     private static final String CLI_ENABLED_TENANTS_KEY = "llm.anthropic-cli.enabled-tenants";
@@ -67,6 +69,19 @@ public class ConnectionAdapterFactory {
                                     PlatformSettingsService platformSettings,
                                     ClaudeCliRunnerClient claudeCliRunnerClient,
                                     AgentRegistryService agentRegistryService) {
+        this(connectionRepository, defaultMaxTokens, adaptiveThinkingPolicy, platformSettings,
+                claudeCliRunnerClient, agentRegistryService, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public ConnectionAdapterFactory(ConnectionRepository connectionRepository,
+                                    @org.springframework.beans.factory.annotation.Value("${platform.orchestrator.default-max-tokens:16000}") int defaultMaxTokens,
+                                    com.platform.llm.thinking.AdaptiveThinkingPolicy adaptiveThinkingPolicy,
+                                    PlatformSettingsService platformSettings,
+                                    ClaudeCliRunnerClient claudeCliRunnerClient,
+                                    AgentRegistryService agentRegistryService,
+                                    com.platform.sharedrunner.SharedRunnerService sharedRunnerService) {
+        this.sharedRunnerService = sharedRunnerService;
         this.connectionRepository = connectionRepository;
         this.defaultMaxTokens = defaultMaxTokens;
         this.adaptiveThinkingPolicy = adaptiveThinkingPolicy;
@@ -478,7 +493,8 @@ public class ConnectionAdapterFactory {
                         runnerApiKey,
                         routingAgentName,
                         subagentEnabled,
-                        exposedTools);
+                        exposedTools,
+                        sharedRunnerService);
             }
             // CR-210: 같은 실행기 통로로 Codex 일꾼을 부른다. subagent_enabled 는 읽지 않는다.
             case "codex-cli" -> {
@@ -494,7 +510,8 @@ public class ConnectionAdapterFactory {
                         (String) cfg.get("system_prompt_override"),
                         (String) cfg.get("runner_api_key"),
                         (String) cfg.get("agent_name"),
-                        parseStringListConfig(cfg.get("exposed_tools")));
+                        parseStringListConfig(cfg.get("exposed_tools")),
+                        sharedRunnerService);
             }
             default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Unsupported adapter type: " + adapterType);

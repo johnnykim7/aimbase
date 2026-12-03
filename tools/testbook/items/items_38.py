@@ -74,14 +74,14 @@ dict(id='IT-38-005', flow='정지와 다시 사용', kind='정상', title='정�
      pair={1: [1], 2: [2], 3: [3], 4: [4]},
      req=['BIZ-321', 'PRD-675'], src=['CR-217'], pri='High'),
 
-dict(id='IT-38-006', flow='삭제', kind='정상', title='회사를 지우면 DB 와 키가 없어지고 그 키는 401 이다',
+dict(id='IT-38-006', flow='삭제', kind='정상', title='회사를 지우면 DB 와 키가 없어지고 그 키는 403 이다',
      pre=LOCAL + '. 시험용 회사 c_test_del 과 그 회사 키가 있다',
      steps='1. 회사 준비 키로 DELETE /api/v1/app-tenants/c_test_del 을 부른다\n'
            '2. 그 회사 키로 GET /api/v1/workflows 를 부른다\n'
            '3. 같은 DELETE 를 다시 부른다\n'
            '4. master tenants, api_keys, PostgreSQL DB 목록을 본다',
      expect='1. 204\n'
-            '2. 401\n'
+            '2. 403\n'
             '3. 404 tenant_not_found\n'
             '4. 테넌트 행, 그 테넌트 키, aimbase_c_test_del DB 가 없다',
      judge=['서버', '서버', '서버', '서버'],
@@ -95,7 +95,7 @@ dict(id='IT-38-007', flow='회사 키', kind='정상', title='회사 키를 더 
            '3. 새 키를 DELETE 로 폐기하고 두 키로 GET /api/v1/workflows 를 부른다',
      expect='1. 201, 새 key 원문\n'
             '2. 두 줄, key 원문 칸이 없다\n'
-            '3. 폐기한 키 401, 처음 키 200',
+            '3. 폐기한 키 403, 처음 키 200',
      judge=['서버', '서버', '서버'],
      pair={1: [1], 2: [2], 3: [3]},
      req=['PRD-675'], src=['CR-217'], pri='Medium'),

@@ -1,6 +1,6 @@
 # Aimbase 운용 가이드
 
-> **v3.50.0** | 2026-12-04 | Aimbase v8.18.0 기준
+> **v3.51.0** | 2026-12-04 | Aimbase v8.18.0 기준
 
 Aimbase 플랫폼을 운영하기 위한 관리자 가이드입니다.
 소비앱 연동은 [aimbase-api-guide.md](aimbase-api-guide.md)를 참조하세요.
@@ -561,7 +561,7 @@ bp-wes 의 CS 초안과 CS 상세 AI 대화(위젯)는 실행기 `aimbase-agent-
 7. 계정 1년 토큰 `work01`, `work02`(위와 같은 방법, 대상만 `wes-cs`)
 8. `bootstrap connections wes-cs`: 계정마다 `cli-runner-bp-wes-cs-<계정>`, 묶음 `cli-runner-bp-wes-cs-rr`, 위젯 연결 `cli-runner-bp-wes-cs-001`(계정 `WIDGET_ACCOUNT`, 기본 `work01`). 설정은 59 와 같게 `tool_mode=NATIVE`, 도구 `bash`, `get_current_time`
 
-**작업 폴더 경로 [CR-187]**: api 와 CS 실행기가 `workspace-wes-cs` 를 같은 컨테이너 경로 `/data/workspace-wes-cs` 로 붙이고, api 환경설정 `AIMBASE_WORKSPACE_RUNNER_BASES=cli-runner-bp-wes-cs=/data/workspace-wes-cs` 로 연결 설정 `agent_name` 이 `cli-runner-bp-wes-cs` 인 대화의 작업 폴더를 그 아래 `chat/{세션}` 에 잡습니다. 경로가 다르면 실행기 기록에 `workingDirectory ... is not a directory, using default cwd` 가 남고, 실행기가 만든 파일이 대화 파일 카드로 올라오지 않습니다. 실행기를 더 나눌 때도 같게 하고 `실행기 이름=폴더` 를 쉼표로 더합니다. 그 폴더는 허용 폴더에 저절로 들어갑니다. 59 와 chaws 의 compose 에 들어 있습니다. 실행기 연결 대화에는 서버가 질문마다 프롬프트 틀 `widget.artifact-out`(파일은 `./out/` 에)을 붙이므로, 연결 시스템 프롬프트에 같은 규약을 따로 적지 않아도 됩니다(§ 2-21 프롬프트 틀).
+**작업 폴더 경로 [CR-187]**: api 와 CS 실행기가 `workspace-wes-cs` 를 같은 컨테이너 경로 `/data/workspace-wes-cs` 로 붙이고, api 환경설정 `AIMBASE_WORKSPACE_RUNNER_BASES=cli-runner-bp-wes-cs=/data/workspace-wes-cs` 로 연결 설정 `agent_name` 이 `cli-runner-bp-wes-cs` 인 대화의 작업 폴더를 그 아래 `chat/{테넌트}/{세션}` 에 잡습니다(CR-217 전에 시작한 대화는 `chat/{세션}` 그대로). 경로가 다르면 실행기 기록에 `workingDirectory ... is not a directory, using default cwd` 가 남고, 실행기가 만든 파일이 대화 파일 카드로 올라오지 않습니다. 실행기를 더 나눌 때도 같게 하고 `실행기 이름=폴더` 를 쉼표로 더합니다. 그 폴더는 허용 폴더에 저절로 들어갑니다. 59 와 chaws 의 compose 에 들어 있습니다. 실행기 연결 대화에는 서버가 질문마다 프롬프트 틀 `widget.artifact-out`(파일은 `./out/` 에)을 붙이므로, 연결 시스템 프롬프트에 같은 규약을 따로 적지 않아도 됩니다(§ 2-21 프롬프트 틀).
 9. `bootstrap smoke wes-cs`: 실행기의 DB 계정이 `wes_cs_ai` 인지 보고, bp-wes 가 부르는 길(망 `aimbase-apps`, 소비앱 키, 묶음, `stream=false`)로 CLI 에게 `select current_user` 를 시켜 응답을 찍는다
 
 ```bash
@@ -1133,6 +1133,49 @@ location = /api/v1/chat/voice/stream {
 5. 두 파일을 `dev` 에 병합해 확인한 뒤 `main` 에 병합합니다.
 6. `<서버>_COMMIT=origin/main ./deploy.sh <서버>` 로 배포합니다(`server_init` 이 있으면 `<서버>-init` 을 먼저 실행).
 7. 테넌트를 생성하고(§ 2-1) 실행기 계정을 등록합니다(§ 2-22). 그 소비앱 담당 인계서는 `docs/인계/` 에 작성합니다.
+
+### 2-24. 소비앱 회사 준비 키와 공용 실행기 [CR-217]
+
+회사마다 테넌트를 두는 소비앱(bp-office)이 회사 테넌트를 스스로 만들고 회사 관리자 계정으로 AI 를 쓰게 하는 준비입니다. 소비앱 하나에 한 번씩 합니다. 소비앱 쪽 순서는 API 가이드 § 42 입니다.
+
+**1. 회사 준비 키 발급** (SUPER_ADMIN)
+
+```bash
+curl -X POST /api/v1/platform/api-keys \
+  -H "Authorization: Bearer {admin_token}" \
+  -d '{"name": "bp-office 회사 준비", "domainApp": "bp_office", "scope": {"tenant_prepare": true}}'
+```
+
+- `tenantId` 를 넣으면 400 `tenant_prepare_key_has_tenant` 입니다
+- 키 원문은 이 응답에서 한 번만 나옵니다. 소비앱 서버의 비밀값으로만 둡니다
+
+**2. 공용 실행기 지정** (SUPER_ADMIN)
+
+```bash
+curl -X PUT /api/v1/platform/app-shared-runners/bp_office/cli-runner-bp-office \
+  -H "Authorization: Bearer {admin_token}" \
+  -d '{"host_tenant_id": "bp_office", "runner_api_key": "<그 실행기의 AIMBASE_RUNNER_API_KEY>"}'
+```
+
+- 회사 테넌트의 CLI 연결이 `agent_name` 실행기를 자기 테넌트에서 못 찾으면 이 지정으로 host 테넌트의 실행기를 씁니다
+- 목록 `GET /api/v1/platform/app-shared-runners`(실행기 키는 싣지 않음), 지우기 `DELETE` 같은 경로
+- 회사 요청에 실리는 도구 토큰의 기한은 런타임 설정 `cli.shared-runner.mcp-token-ttl-hours`(기본 24)
+
+**3. 실행기 회사 계정 폴더**
+
+- bp-office 실행기(`aimbase-agent-bp-office`)에 `./company-accounts:/home/appuser/.company-accounts` 를 붙입니다. `./deploy.sh agent-bp-office` 가 `claude`, `codex` 기준 폴더를 실행 계정 소유로 만듭니다
+- 회사 폴더 `claude/<회사 ID>`, `codex/<회사 ID>` 는 실행기가 700 으로 만들고, 회사 테넌트를 지우면 같이 지웁니다
+- 회사 폴더의 토큰 넣기와 Codex 로그인은 `AIMBASE_RUNNER_TOKEN_MANAGED_BY=platform` 이어도 회사가 합니다. 실행기 공용 계정 폴더는 그대로 플랫폼만 바꿉니다
+- 플랫폼 「실행기 계정 토큰」 화면(§ 2-22)에 회사 폴더 줄도 보입니다
+
+**4. CLI 사용 테넌트 설정**
+
+- 런타임 설정 `llm.anthropic-cli.enabled-tenants` 에 없는 테넌트는 기본 CLI 연결 찾기와 연결 시험에서 CLI 를 쓰지 않습니다. 회사 테넌트가 늘 때마다 넣지 않으려면 값을 `*` 로 둡니다
+
+**점검**
+
+- 정지(`POST /api/v1/app-tenants/{id}/suspend`)는 소비앱이 합니다. 정지한 회사의 키는 403 `tenant_suspended`
+- 회사 사이 격리: 회사 A 키로 B 의 자료가 보이지 않고, 공용 실행기의 회사 A CLI 가 부르는 Aimbase 도구는 A 자료만 봅니다
 
 ---
 
@@ -2426,6 +2469,7 @@ psql -U platform -h localhost -p 5432 aimbase_master \
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.51.0 | 2026-12-04 | **CR-217 소비앱 회사 준비 키와 공용 실행기** (§ 2-24). 회사 준비 키 발급, 공용 실행기 지정, bp-office 실행기의 회사 계정 폴더 볼륨, `cli.shared-runner.mcp-token-ttl-hours`, CLI 사용 테넌트 설정 |
 | v3.50.0 | 2026-12-04 | **CR-211 소비앱별 운영 서버 배포 구조** (§ 2-8, § 2-10, § 2-23). 우진비드 AWS 서버도 운영 3PL 서버와 같이 `WJBID_COMMIT` 으로 커밋을 지정해 별도 worktree 에서 빌드하고 `deployed.log` 에 기록합니다. 두 서버 모두 `origin/main` 에 없는 커밋은 거절합니다. 브랜치 규칙은 `docs/인계/Aimbase_개발_인계서.md` § 5 입니다. 배포 순서를 `deploy/release.sh` 하나로 통합하고 서버마다 다른 값은 `deploy/servers/<서버>.sh` 로 분리했습니다. 명령(`chaws-be`, `wjbid` 등)과 커밋 지정(`CHAWS_COMMIT`, `WJBID_COMMIT`)은 그대로입니다. 우진비드 AWS 서버도 그 서비스만 다시 생성하고(`--no-deps`), api 배포 전에 문서 해석기를 기동합니다. 운영 3PL 서버 설치 스크립트는 bp-wms 워크플로우를 다시 등록할 때 `compose` 단계에도 커넥션을 넣고, 연결 안내문을 바꾸는 `prompt` 단계를 둡니다(§ 2-10) |
 | v3.49.2 | 2026-12-02 | **CR-213 기본 모델과 예비 모델** (§ 2-14). 기본 모델 claude-sonnet-5-5, 예비 모델 설정 `llm.fallback-models`, 모델이 종료될 때 바꿀 곳, API 키 방식 Claude 연결의 요청값 |
 | v3.49.1 | 2026-12-02 | **CR-212 Codex LLM_CALL 도구 없음** (§ 2-9). Codex 연결의 워크플로우 `LLM_CALL` 단계는 도구 없이 돈다 |

@@ -4314,19 +4314,19 @@ data: {"approval_id": "5d0c2a7e-...", "status": "approved", "decided_at": "2026-
 | 3 | GET | `/api/v1/app-tenants/{id}` | - | 200 한 줄 | 404 `tenant_not_found` |
 | 4 | POST | `/api/v1/app-tenants/{id}/suspend` | - | 200 `{tenant_id, status: "suspended"}` | 404 |
 | 5 | POST | `/api/v1/app-tenants/{id}/activate` | - | 200 `{tenant_id, status: "active"}` | 404 |
-| 6 | DELETE | `/api/v1/app-tenants/{id}` | - | 204. 테넌트 DB, 구독, 테넌트 키를 지우고 그 소비앱 공용 실행기의 회사 계정 폴더 지우기를 부른다(실패해도 204, 기록) | 404 |
+| 6 | DELETE | `/api/v1/app-tenants/{id}` | - | 204. 먼저 그 소비앱 공용 실행기의 회사 계정 폴더 지우기를 부르고(실패해도 이어 감, 기록) 테넌트 DB, 구독, 테넌트 키(꺼진 키 포함), 사용량 요약, 테넌트 줄을 지운다. 중간에 멈춰 남은 테넌트도 다시 부르면 지운다 | 404 |
 | 7 | POST | `/api/v1/app-tenants/{id}/api-keys` | `{name, expires_at}` | 201 `{id, name, key, key_prefix, tenant_id, expires_at, created_at}`. `key` 는 이때 한 번만 | 400 `name` 없음, 404 |
 | 8 | GET | `/api/v1/app-tenants/{id}/api-keys` | - | 200 `[{id, name, key_prefix, expires_at, last_used_at, created_at}]` | 404 |
 | 9 | DELETE | `/api/v1/app-tenants/{id}/api-keys/{key_id}` | - | 204 | 404 |
-| 10 | GET | `/api/v1/app-tenants/{id}/usage?from=YYYY-MM&to=YYYY-MM` | 기간 없으면 이번 달 | 200 `{tenant_id, months: [{year_month, input_tokens, output_tokens, workflow_runs, workflow_failed}]}`. 정지한 테넌트는 두 실행 칸 null | 400 기간 형식, 12달 넘음, 404 |
+| 10 | GET | `/api/v1/app-tenants/{id}/usage?from=YYYY-MM&to=YYYY-MM` | 기간 없으면 이번 달 | 200 `{tenant_id, months: [{year_month, input_tokens, output_tokens, workflow_runs, workflow_failed}]}`. 토큰은 테넌트 DB `usage_logs` 합, 실행은 소비앱이 시작한 워크플로우만(대화, 하위 실행 제외). 정지한 테넌트는 네 칸 null | 400 기간 형식, 12달 넘음, 404 |
 
-공통 오류: 401 인증 없음, 403 `tenant_prepare_key_scope`(회사 준비 키가 다른 경로를 부름), 403 회사 준비 키가 아닌 주체.
+공통 오류: 403 인증 없음(키 없음, 모르는 키, 폐기한 키, 삭제한 회사의 키. 본문은 플랫폼 공통 `{timestamp, status, error, path}`), 403 `tenant_prepare_key_scope`(회사 준비 키가 다른 경로를 부름), 403 회사 준비 키가 아닌 주체.
 
 플랫폼 키 발급 `POST /api/v1/platform/api-keys` 는 `scope.tenant_prepare=true` 와 `tenantId` 가 함께 오면 400 `tenant_prepare_key_has_tenant`. 플랫폼 테넌트 만들기 `POST /api/v1/platform/tenants` 는 BIZ-320 플랫폼 형식이 아니면 400 `tenant_id_invalid`.
 
 ### 정지한 테넌트 키 [BIZ-321]
 
-테넌트에 묶인 API 키, 도구 토큰으로 온 모든 요청: 테넌트가 `active` 가 아니면 403 `{"status":"ERROR","message":"tenant_suspended"}`, 테넌트 행이 없으면 401.
+테넌트에 묶인 API 키, 도구 토큰으로 온 모든 요청: 테넌트가 `active` 가 아니면 403 `{"status":"ERROR","message":"tenant_suspended"}`, 키는 있는데 테넌트 행이 없으면 401(외래키로 생기지 않지만 막아 둔다). 지운 테넌트의 키는 키가 지워져 403 인증 없음.
 
 ### 공용 실행기 지정 [PRD-676, BIZ-322]
 
@@ -4336,7 +4336,7 @@ data: {"approval_id": "5d0c2a7e-...", "status": "approved", "decided_at": "2026-
 |---|---|---|---|---|---|
 | 1 | GET | `/api/v1/platform/app-shared-runners` | - | 200 `[{domain_app, agent_name, host_tenant_id, created_at, updated_at}]` | - |
 | 2 | PUT | `/api/v1/platform/app-shared-runners/{domain_app}/{agent_name}` | `{host_tenant_id, runner_api_key}` | 200 1 의 한 줄 | 400 빈 값, 404 host 테넌트 없음 |
-| 3 | DELETE | `/api/v1/platform/app-shared-runners/{domain_app}/{agent_name}` | - | 204 | 404 |
+| 3 | DELETE | `/api/v1/platform/app-shared-runners/{domain_app}/{agent_name}` | - | 204. 없어도 204 | - |
 
 ### 실행기 요청 칸 (공용 경로) [BIZ-322]
 
@@ -4345,10 +4345,10 @@ api 가 실행기 `/v1/chat`, `/v1/chat/stream` 에 더 싣는 칸. 자기 테�
 | 칸 | 뜻 |
 |---|---|
 | `company_account` | 요청한 테넌트 ID. 실행기가 `<회사 기준 폴더>/<값>` 을 계정 폴더로 쓴다. `config_dir` 는 싣지 않는다 |
-| `mcp_tenant_token` | 도구 토큰. 실행기가 CLI 의 Aimbase 서버 MCP 항목 `Authorization` 을 `Bearer <값>` 으로 바꾼다 |
+| `mcp_tenant_token` | 도구 토큰. 실행기가 CLI 의 Aimbase 서버 MCP 항목(`aimbase-server` 와 scheme, host, port 가 같은 항목)의 `Authorization` 을 `Bearer <값>` 으로 바꾸고 `X-API-Key`, `X-Aimbase-Agent-Id` 를 뺀다. `company_account` 가 있으면 반드시 싣는다 |
 | `run_id` | `<테넌트 ID>:<대화 번호>` |
 
-실행기 오류: 400 `company_account_invalid`, 400 `company_account_with_config_dir`.
+실행기 오류: 400 `company_account_invalid`, 400 `company_account_with_config_dir`, 400 `mcp_tenant_token_required`.
 
 ### 도구 토큰 [BIZ-322]
 
@@ -4365,7 +4365,7 @@ api(ADMIN, SUPER_ADMIN, 테넌트 키):
 | 순번 | 메서드 | 경로 | 성공 | 오류 |
 |---|---|---|---|---|
 | 1 | POST | `/api/v1/connections/{id}/codex-login` | 200 `{login_id, verification_url, user_code, expires_at}` | 400 `codex_login_not_server_runner`, 404 연결 없음, 409 `account_token_platform_managed`, 503 `cli_runner_unreachable:AGENT_OFFLINE:`, 502 `codex_login_start_failed` |
-| 2 | GET | `/api/v1/connections/{id}/codex-login/{login_id}` | 200 `{login_id, state, expires_at}`, `state` 는 `WAITING`, `DONE`, `FAILED`, `EXPIRED` | 404 |
+| 2 | GET | `/api/v1/connections/{id}/codex-login/{login_id}` | 200 `{login_id, state, expires_at}`, `state` 는 `WAITING`, `DONE`, `FAILED`, `EXPIRED` | 404 `codex_login_not_found`, 503 |
 
 실행기(`X-Api-Key` 실행기 키):
 

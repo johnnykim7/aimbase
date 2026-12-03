@@ -64,12 +64,25 @@ public class RunnerController {
     private final RunnerService service;
     private final RunnerProperties props;
     private final RunnerAccountTokenService accountTokens;
+    /** CR-217: 소비앱 공용 실행기의 회사 계정 폴더. */
+    private final CompanyAccounts companies;
+    /** CR-217: Codex 기기 코드 로그인. */
+    private final RunnerCodexLoginService codexLogins;
     private final long startedAtEpochMs = System.currentTimeMillis();
 
     public RunnerController(RunnerService service, RunnerProperties props, RunnerAccountTokenService accountTokens) {
+        this(service, props, accountTokens, new CompanyAccounts(props),
+                new RunnerCodexLoginService(props, new CompanyAccounts(props), java.time.Clock.systemUTC()));
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public RunnerController(RunnerService service, RunnerProperties props, RunnerAccountTokenService accountTokens,
+                            CompanyAccounts companies, RunnerCodexLoginService codexLogins) {
         this.service = service;
         this.props = props;
         this.accountTokens = accountTokens;
+        this.companies = companies;
+        this.codexLogins = codexLogins;
     }
 
     /** CR-196 PRD-641: 계정 폴더 토큰 상태. 토큰 값은 싣지 않는다. config_dir 이 비면 기본 계정 폴더다. */
@@ -78,8 +91,17 @@ public class RunnerController {
     public Map<String, Object> accountToken(
             @RequestHeader(value = RUNNER_API_KEY_HEADER, required = false) String apiKey,
             @org.springframework.web.bind.annotation.RequestParam(value = "config_dir", required = false)
-            String configDir) {
+            String configDir,
+            @org.springframework.web.bind.annotation.RequestParam(value = "company_account", required = false)
+            String companyAccount) {
         verifyApiKey(apiKey);
+        // CR-217: 회사 계정 폴더면 그 폴더다(BIZ-322)
+        if (str(companyAccount) != null) {
+            if (str(configDir) != null) {
+                throw new RunnerAccountTokenService.TokenRejected(400, CompanyAccounts.ERR_WITH_CONFIG_DIR);
+            }
+            return accountTokens.describeCompany(companies.claudeDir(companyAccount));
+        }
         return accountTokens.describe(configDir);
     }
 
@@ -94,7 +116,54 @@ public class RunnerController {
             @RequestBody Map<String, Object> body) {
         verifyApiKey(apiKey);
         if (body == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "body required");
+        String companyAccount = str(body.get("company_account"));
+        if (companyAccount != null) {
+            if (str(body.get("config_dir")) != null) {
+                throw new RunnerAccountTokenService.TokenRejected(400, CompanyAccounts.ERR_WITH_CONFIG_DIR);
+            }
+            return accountTokens.putCompany(companies.claudeDir(companyAccount), str(body.get("token")),
+                    str(body.get("by")));
+        }
         return accountTokens.put(str(body.get("config_dir")), str(body.get("token")), str(body.get("by")));
+    }
+
+    /**
+     * CR-217 PRD-677: 그 계정 폴더로 Codex 기기 코드 로그인을 띄운다. 본문 {@code {config_dir, company_account, by}}.
+     * 답의 주소와 코드는 기록하지 않는다.
+     */
+    @PostMapping(value = "/codex-login", consumes = MediaType.APPLICATION_JSON_VALUE,
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    public Map<String, Object> startCodexLogin(
+            @RequestHeader(value = RUNNER_API_KEY_HEADER, required = false) String apiKey,
+            @RequestBody(required = false) Map<String, Object> body) {
+        verifyApiKey(apiKey);
+        Map<String, Object> b = body != null ? body : Map.of();
+        return codexLogins.start(str(b.get("config_dir")), str(b.get("company_account")), str(b.get("by")));
+    }
+
+    @org.springframework.web.bind.annotation.GetMapping(value = "/codex-login/{loginId}",
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    public Map<String, Object> codexLogin(
+            @RequestHeader(value = RUNNER_API_KEY_HEADER, required = false) String apiKey,
+            @org.springframework.web.bind.annotation.PathVariable String loginId) {
+        verifyApiKey(apiKey);
+        return codexLogins.get(loginId);
+    }
+
+    /**
+     * CR-217 BIZ-322: 그 회사의 Claude, Codex 계정 폴더를 지운다. 그 회사 일꾼과 기다리는 로그인을 먼저 닫는다.
+     * 없으면 그대로 204 다.
+     */
+    @org.springframework.web.bind.annotation.DeleteMapping("/company-accounts/{companyAccount}")
+    public ResponseEntity<Void> deleteCompanyAccount(
+            @RequestHeader(value = RUNNER_API_KEY_HEADER, required = false) String apiKey,
+            @org.springframework.web.bind.annotation.PathVariable String companyAccount) {
+        verifyApiKey(apiKey);
+        CompanyAccounts.requireValid(companyAccount);
+        service.cancelByPrefix(companyAccount + ":");
+        codexLogins.endWaitingFor(CompanyAccounts.folder(props.getCompanyCodexBase(), companyAccount));
+        companies.delete(companyAccount);
+        return ResponseEntity.noContent().build();
     }
 
     @ExceptionHandler(RunnerAccountTokenService.TokenRejected.class)
@@ -121,12 +190,15 @@ public class RunnerController {
         TurnTimeout turnTimeout = service.turnTimeoutFor(llmRequest);
         ClaudeCliCommandBuilder.ToolMode toolMode = parseToolMode(req.getToolMode());
 
+        String accountDir = accountDir(req, engine);
+        String tenantToken = tenantToken(req);
         LLMResponse resp = ENGINE_CODEX.equals(engine)
-                ? service.chatCodex(llmRequest, toolMode, req.getConfigDir(), req.getSystemPromptOverride(),
-                        req.getAllowedTools(), null, null, turnTimeout)
-                : service.chat(llmRequest, toolMode, req.getConfigDir(),
+                ? service.chatCodex(llmRequest, toolMode, accountDir, req.getSystemPromptOverride(),
+                        req.getAllowedTools(), null, null, turnTimeout, tenantToken)
+                : service.chat(llmRequest, toolMode, accountDir,
                         req.getSystemPromptOverride(), req.getAllowedTools(),
-                        Boolean.TRUE.equals(req.getDisallowSubagent()), req.getThinking(), turnTimeout); // CR-117, CR-175
+                        Boolean.TRUE.equals(req.getDisallowSubagent()), req.getThinking(), turnTimeout,
+                        tenantToken); // CR-117, CR-175, CR-217
         RunnerChatResponse out = toResponse(req.getRunId(), resp);
         out.setEngine(engine);
         return out;
@@ -144,6 +216,9 @@ public class RunnerController {
         // CR-192: 턴 시한은 요청을 받은 이때부터 센다. 응답을 흘리는 작업이 줄 서 기다린 시간도 그 안에 든다(BIZ-310)
         TurnTimeout turnTimeout = service.turnTimeoutFor(llmRequest);
         ClaudeCliCommandBuilder.ToolMode toolMode = parseToolMode(req.getToolMode());
+        // CR-217: 회사 요청의 폴더와 토큰 검사는 응답을 흘리기 전에 끝내 400 으로 돌려준다
+        String accountDir = accountDir(req, engine);
+        String tenantToken = tenantToken(req);
 
         StreamingResponseBody body = (OutputStream out) -> {
             try {
@@ -164,16 +239,16 @@ public class RunnerController {
                             emitNdjsonUnchecked(out, ev);
                         };
                 LLMResponse resp = ENGINE_CODEX.equals(engine)
-                        ? service.chatCodex(llmRequest, toolMode, req.getConfigDir(), req.getSystemPromptOverride(),
-                                req.getAllowedTools(), deltaConsumer, observeConsumer, turnTimeout)
+                        ? service.chatCodex(llmRequest, toolMode, accountDir, req.getSystemPromptOverride(),
+                                req.getAllowedTools(), deltaConsumer, observeConsumer, turnTimeout, tenantToken)
                         : service.chatStream(
-                                llmRequest, toolMode, req.getConfigDir(), req.getSystemPromptOverride(),
+                                llmRequest, toolMode, accountDir, req.getSystemPromptOverride(),
                                 deltaConsumer, req.getAllowedTools(), observeConsumer,
                                 Boolean.TRUE.equals(req.getDisallowSubagent()), // CR-117
                                 req.getThinking(),
                                 // CR-175: CLI 생각 블록을 답 글과 따로 흘려 위젯 생각 접기로 보낸다.
                                 thought -> emitNdjsonUnchecked(out, Map.of("type", "thinking", "delta", thought)),
-                                turnTimeout);
+                                turnTimeout, tenantToken);
                 Map<String, Object> done = new LinkedHashMap<>();
                 done.put("type", "result");
                 done.put("run_id", req.getRunId());
@@ -261,6 +336,28 @@ public class RunnerController {
         if (provided == null || !expected.equals(provided)) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid X-Api-Key");
         }
+    }
+
+    /**
+     * CR-217 BIZ-322: 이 요청의 계정 폴더. 회사 요청(company_account)이면 회사 계정 폴더이고, 연결의 config_dir 와 함께 오거나
+     * 도구 토큰 없이 오면 거절한다. 토큰 없이 띄우면 CLI 가 실행기 키로 host 테넌트 자료를 보게 된다.
+     */
+    String accountDir(RunnerChatRequest req, String engine) {
+        String account = str(req.getCompanyAccount());
+        if (account == null) return req.getConfigDir();
+        if (str(req.getConfigDir()) != null) {
+            throw new RunnerAccountTokenService.TokenRejected(400, CompanyAccounts.ERR_WITH_CONFIG_DIR);
+        }
+        CompanyAccounts.requireValid(account);
+        if (str(req.getMcpTenantToken()) == null) {
+            throw new RunnerAccountTokenService.TokenRejected(400, CompanyAccounts.ERR_TOKEN_REQUIRED);
+        }
+        return (ENGINE_CODEX.equals(engine) ? companies.codexDir(account) : companies.claudeDir(account)).toString();
+    }
+
+    /** CR-217: 회사 요청일 때만 도구 토큰을 일꾼에 싣는다. */
+    private static String tenantToken(RunnerChatRequest req) {
+        return str(req.getCompanyAccount()) != null ? str(req.getMcpTenantToken()) : null;
     }
 
     private void validate(RunnerChatRequest req) {

@@ -5,6 +5,8 @@ import com.platform.llm.model.LLMResponse;
 import com.platform.llm.model.LLMStreamChunk;
 import com.platform.llm.model.ToolCall;
 import com.platform.service.AgentEndpoint;
+import com.platform.sharedrunner.SharedRunnerService;
+import com.platform.tenant.TenantContext;
 import com.platform.service.AgentRegistryService;
 import com.platform.tool.model.UnifiedToolDef;
 import org.slf4j.Logger;
@@ -78,8 +80,20 @@ public class ClaudeCliAdapter implements LLMAdapter {
     private final List<String> exposedTools;
     // CR-175: 지금 답을 받고 있는 세션과 그 실행기. 멈춤은 답을 만드는 그 실행기로 가야 하고, 중지 요청은
     // 다른 HTTP 요청이라 라우팅 정보(RequestContext)를 다시 얻을 수 없다.
-    private final java.util.concurrent.ConcurrentHashMap<String, AgentEndpoint> activeStreams =
+    private final java.util.concurrent.ConcurrentHashMap<String, Target> activeStreams =
             new java.util.concurrent.ConcurrentHashMap<>();
+    /** CR-217: 자기 테넌트에 실행기가 없을 때 소비앱 공용 실행기를 찾는다. null 이면 공용 경로를 쓰지 않는다. */
+    private final SharedRunnerService sharedRunners;
+
+    /**
+     * 이번 호출이 가는 실행기와 그 실행기에 실을 값. 자기 테넌트 경로는 연결 설정의 키와 계정 폴더를 쓰고,
+     * 공용 경로(CR-217)는 공용 실행기 지정의 키와 회사 정보를 쓴다.
+     */
+    record Target(AgentEndpoint endpoint, String runnerApiKey, String configDir, RunnerCompany company) {
+        String runId(String sessionId) {
+            return company != null ? company.runId(sessionId) : sessionId;
+        }
+    }
 
     /** CR-129 이전 호환 생성자 (exposed_tools 없음 = 전체 노출). */
     public ClaudeCliAdapter(ClaudeCliRunnerClient runnerClient,
@@ -105,6 +119,23 @@ public class ClaudeCliAdapter implements LLMAdapter {
                              String routingAgentName,
                              boolean subagentEnabled,
                              List<String> exposedTools) {
+        this(runnerClient, agentRegistry, defaultModel, toolMode, configDir, systemPromptOverride, runnerApiKey,
+                routingAgentName, subagentEnabled, exposedTools, null);
+    }
+
+    /** CR-217: 소비앱 공용 실행기 찾기를 붙인 생성자. */
+    public ClaudeCliAdapter(ClaudeCliRunnerClient runnerClient,
+                             AgentRegistryService agentRegistry,
+                             String defaultModel,
+                             String toolMode,
+                             String configDir,
+                             String systemPromptOverride,
+                             String runnerApiKey,
+                             String routingAgentName,
+                             boolean subagentEnabled,
+                             List<String> exposedTools,
+                             SharedRunnerService sharedRunners) {
+        this.sharedRunners = sharedRunners;
         this.runnerClient = runnerClient;
         this.agentRegistry = agentRegistry;
         this.defaultModel = defaultModel;
@@ -164,12 +195,13 @@ public class ClaudeCliAdapter implements LLMAdapter {
     @Override
     public CompletableFuture<LLMResponse> chat(LLMRequest request) {
         try {
-            AgentEndpoint endpoint = resolveEndpoint();
+            Target target = resolveTarget();
             LLMRequest effective = ensureModel(request);
             try {
                 LLMResponse resp = runnerClient.chat(
-                        endpoint, effective, effectiveToolMode(request), configDir, effectiveSystemPrompt(request), runnerApiKey,
-                        subagentEnabled, exposedTools, engine()); // CR-117 + CR-129 + CR-210
+                        target.endpoint(), effective, effectiveToolMode(request), target.configDir(),
+                        effectiveSystemPrompt(request), target.runnerApiKey(),
+                        subagentEnabled, exposedTools, engine(), target.company()); // CR-117 + CR-129 + CR-210 + CR-217
                 return CompletableFuture.completedFuture(resp);
             } catch (RuntimeException re) {
                 CliAccountLimitedException limited = CliAccountLimitedException.from(re);
@@ -183,7 +215,7 @@ public class ClaudeCliAdapter implements LLMAdapter {
                 // 위젯에 "network error" 로 보이는 부수효과 발생 (운영 검증). 따라서 단순 RuntimeException 으로.
                 String classified = classifyRunnerFailure(re);
                 log.warn("CLI runner unreachable: {} ({})", classified, re.getMessage());
-                cancelIfTimeout(endpoint, effective, classified); // CR-109
+                cancelIfTimeout(target, effective, classified); // CR-109
                 throw new RuntimeException("cli_runner_unreachable:" + classified + ":" + re.getMessage(), re);
             }
         } catch (ResponseStatusException rse) {
@@ -195,14 +227,15 @@ public class ClaudeCliAdapter implements LLMAdapter {
 
     @Override
     public void chatStream(LLMRequest request, Consumer<LLMStreamChunk> chunkConsumer) {
-        AgentEndpoint endpoint = resolveEndpoint();
+        Target target = resolveTarget();
         LLMRequest effective = ensureModel(request);
         String streamKey = effective.sessionId();
-        if (streamKey != null) activeStreams.put(streamKey, endpoint);
+        if (streamKey != null) activeStreams.put(streamKey, target);
         try {
             runnerClient.chatStream(
-                    endpoint, effective, effectiveToolMode(request), configDir, effectiveSystemPrompt(request), runnerApiKey,
-                    chunkConsumer, subagentEnabled, exposedTools, engine()); // CR-117 + CR-129 + CR-210
+                    target.endpoint(), effective, effectiveToolMode(request), target.configDir(),
+                    effectiveSystemPrompt(request), target.runnerApiKey(),
+                    chunkConsumer, subagentEnabled, exposedTools, engine(), target.company()); // CR-117 + CR-129 + CR-210 + CR-217
         } catch (RuntimeException re) {
             CliAccountLimitedException limited = CliAccountLimitedException.from(re);
             if (limited != null) throw limited; // CR-161
@@ -213,10 +246,10 @@ public class ClaudeCliAdapter implements LLMAdapter {
             // CR-082: stream 경로도 동일 — RuntimeException 으로 일관.
             String classified = classifyRunnerFailure(re);
             log.warn("CLI runner unreachable (stream): {} ({})", classified, re.getMessage());
-            cancelIfTimeout(endpoint, effective, classified); // CR-109
+            cancelIfTimeout(target, effective, classified); // CR-109
             throw new RuntimeException("cli_runner_unreachable:" + classified + ":" + re.getMessage(), re);
         } finally {
-            if (streamKey != null) activeStreams.remove(streamKey, endpoint);
+            if (streamKey != null) activeStreams.remove(streamKey, target);
         }
     }
 
@@ -227,9 +260,9 @@ public class ClaudeCliAdapter implements LLMAdapter {
     @Override
     public void interrupt(String sessionId) {
         if (sessionId == null) return;
-        AgentEndpoint endpoint = activeStreams.get(sessionId);
-        if (endpoint == null) return;
-        boolean sent = runnerClient.interrupt(endpoint, sessionId, runnerApiKey);
+        Target target = activeStreams.get(sessionId);
+        if (target == null) return;
+        boolean sent = runnerClient.interrupt(target.endpoint(), target.runId(sessionId), target.runnerApiKey());
         log.info("CR-175: Runner interrupt (runId={}, interrupted={})", sessionId, sent);
     }
 
@@ -241,7 +274,7 @@ public class ClaudeCliAdapter implements LLMAdapter {
      * timeout/broken-pipe 처럼 "요청은 갔는데 응답 전에 끊긴" 경우에만 정리 신호를 보낸다.
      * cancel 호출 자체가 실패해도(베스트에포트) 원래 예외 전파를 막지 않는다.
      */
-    private void cancelIfTimeout(AgentEndpoint endpoint, LLMRequest request, String classified) {
+    private void cancelIfTimeout(Target target, LLMRequest request, String classified) {
         if (!("AGENT_TIMEOUT".equals(classified) || "TURN_BROKEN_PIPE".equals(classified))) {
             return;
         }
@@ -249,7 +282,7 @@ public class ClaudeCliAdapter implements LLMAdapter {
         if (runId == null || runId.isBlank()) return;
         try {
             log.info("CR-109: timeout({}) — Runner cancel 신호 전송 (runId={})", classified, runId);
-            runnerClient.cancel(endpoint, runId, runnerApiKey);
+            runnerClient.cancel(target.endpoint(), target.runId(runId), target.runnerApiKey());
         } catch (RuntimeException ce) {
             log.warn("CR-109: Runner cancel 전송 실패 (runId={}): {}", runId, ce.getMessage());
         }
@@ -265,9 +298,9 @@ public class ClaudeCliAdapter implements LLMAdapter {
     public void cleanupSession(String sessionId) {
         if (sessionId == null || sessionId.isBlank()) return;
         try {
-            AgentEndpoint endpoint = resolveEndpoint();
+            Target target = resolveTarget();
             log.info("CR-114: 정상 완료 — Runner cancel 신호 전송 (runId={})", sessionId);
-            runnerClient.cancel(endpoint, sessionId, runnerApiKey);
+            runnerClient.cancel(target.endpoint(), target.runId(sessionId), target.runnerApiKey());
         } catch (RuntimeException e) {
             log.warn("CR-114: 정상 완료 후 worker 정리 실패 (runId={}): {}", sessionId, e.getMessage());
         }
@@ -281,9 +314,9 @@ public class ClaudeCliAdapter implements LLMAdapter {
     public void cleanupSessionsByPrefix(String runIdPrefix) {
         if (runIdPrefix == null || runIdPrefix.isBlank()) return;
         try {
-            AgentEndpoint endpoint = resolveEndpoint();
+            Target target = resolveTarget();
             log.info("CR-121: run 종료 — Runner prefix cancel 신호 전송 (prefix={})", runIdPrefix);
-            runnerClient.cancel(endpoint, runIdPrefix, runnerApiKey, true);
+            runnerClient.cancel(target.endpoint(), target.runId(runIdPrefix), target.runnerApiKey(), true);
         } catch (RuntimeException e) {
             log.warn("CR-121: prefix cancel 실패 (prefix={}): {}", runIdPrefix, e.getMessage());
         }
@@ -345,6 +378,23 @@ public class ClaudeCliAdapter implements LLMAdapter {
      * 연결에서 user_ref 가 그 지정을 덮으면, 대화 목록을 쓰려고 user_ref 를 실은 화면의 질문이 사용자 PC 실행기를
      * 찾다 끊긴다. 그래서 연결에 지정된 실행기가 먼저이고, 지정이 없는 연결만 user_ref 로 사용자 PC 실행기를 찾는다.
      */
+    private Target resolveTarget() {
+        // CR-217: 연결에 지정된 실행기가 자기 테넌트에 없으면 소비앱 공용 실행기를 본다(BIZ-322).
+        // 헤더와 user_ref 경로는 자기 테넌트 실행기만 쓴다.
+        String agentId = RequestContext.getAgentId();
+        if ((agentId == null || agentId.isBlank()) && sharedRunners != null
+                && routingAgentName != null && !routingAgentName.isBlank()
+                && agentRegistry.resolveActiveByAgentName(routingAgentName).isEmpty()) {
+            Optional<SharedRunnerService.Route> shared =
+                    sharedRunners.resolve(TenantContext.getTenantId(), routingAgentName);
+            if (shared.isPresent()) {
+                SharedRunnerService.Route r = shared.get();
+                return new Target(r.endpoint(), r.runnerApiKey(), null, r.company());
+            }
+        }
+        return new Target(resolveEndpoint(), runnerApiKey, configDir, null);
+    }
+
     private AgentEndpoint resolveEndpoint() {
         // 1) 헤더 명시 우선
         String agentId = RequestContext.getAgentId();

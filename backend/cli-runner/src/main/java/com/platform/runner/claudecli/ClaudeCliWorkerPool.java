@@ -389,6 +389,25 @@ public class ClaudeCliWorkerPool {
                                             List<SkillRef> skillSet,
                                             String dataSessionId,
                                             List<String> channelTools) {
+        return getOrCreateMain(runId, model, configDir, systemPrompt, toolMode, allowedTools, workingDirectory,
+                disallowSubagent, skillSet, dataSessionId, channelTools, null);
+    }
+
+    /**
+     * CR-217: 소비앱 공용 실행기로 온 회사 요청의 도구 토큰을 일꾼에 싣는다(BIZ-322). 살아 있는 일꾼의 토큰 기한이
+     * 한 시간 안이면 닫고 새 토큰으로 다시 띄운다. 새 일꾼은 첫 턴이라 api 가 보낸 대화 전체를 다시 넣는다(CR-173).
+     */
+    public ClaudeCliWorker getOrCreateMain(String runId, String model, String configDir,
+                                            String systemPrompt,
+                                            ClaudeCliCommandBuilder.ToolMode toolMode,
+                                            List<String> allowedTools,
+                                            String workingDirectory,
+                                            boolean disallowSubagent,
+                                            List<SkillRef> skillSet,
+                                            String dataSessionId,
+                                            List<String> channelTools,
+                                            String mcpTenantToken) {
+        String token = (mcpTenantToken == null || mcpTenantToken.isBlank()) ? null : mcpTenantToken.trim();
         List<String> channel = ClaudeCliWorker.channelKey(dataSessionId, channelTools);
         // CR-173: 돌려주는 워커는 lease 된 상태다. 호출자는 턴을 마치면 unlease 한다(그동안 자리 내기 대상이 아니다).
         // 실행기 전체 자리는 run 잠금 밖에서 기다린다. 잠금을 쥔 채 기다리면 자리 내기가 다른 run 잠금을 잡다 서로 막힌다.
@@ -399,7 +418,7 @@ public class ClaudeCliWorkerPool {
                 synchronized (rw) {
                     // reaper 가 빈 항목을 치웠으면 지금 항목으로 다시 한다.
                     if (runs.get(runId) != rw) continue;
-                    ClaudeCliWorker live = liveMain(rw, runId, configDir, model, channel);
+                    ClaudeCliWorker live = liveMain(rw, runId, configDir, model, channel, token);
                     if (live != null) {
                         live.lease();
                         return live;
@@ -407,7 +426,8 @@ public class ClaudeCliWorkerPool {
                     if (!slotHeld && tryTakeProcessSlot()) slotHeld = true;
                     if (slotHeld) {
                         ClaudeCliWorker worker = spawnMain(rw, runId, model, configDir, systemPrompt, toolMode,
-                                allowedTools, workingDirectory, disallowSubagent, skillSet, dataSessionId, channelTools);
+                                allowedTools, workingDirectory, disallowSubagent, skillSet, dataSessionId, channelTools,
+                                token);
                         handProcessSlotTo(worker);
                         slotHeld = false;
                         worker.lease();
@@ -427,13 +447,14 @@ public class ClaudeCliWorkerPool {
      * 죽은 메인을 남겨 두면 run 자리와 실행기 전체 자리를 계속 쥐고 있게 된다.
      */
     private ClaudeCliWorker liveMain(RunWorkers rw, String runId, String configDir, String model,
-                                     List<String> channel) {
+                                     List<String> channel, String token) {
         ClaudeCliWorker current = rw.main;
         if (current == null) return null;
         boolean alive = current.isAlive();
         boolean sameAccount = sameConfigDir(current.getConfigDir(), configDir);
         boolean sameModel = sameModel(current.getModel(), model);
-        if (alive && sameAccount && sameModel && current.channelKey().equals(channel)) return current;
+        boolean tokenOk = McpTenantToken.reusable(current.getMcpTenantToken(), token, java.time.Instant.now());
+        if (alive && sameAccount && sameModel && current.channelKey().equals(channel) && tokenOk) return current;
         rw.main = null;
         rw.forks.remove(current);
         rw.slots.release();
@@ -444,7 +465,8 @@ public class ClaudeCliWorkerPool {
             // CR-175: 위젯에서 모델을 바꿨다. CLI 는 실행 중에 모델을 못 바꾸므로 같은 이유로 새로 띄운다.
             // CR-182: 통로 도구(계산 도구, 파일 만들기)가 바뀌었다. 대화 중에 데이터 파일을 처음 붙인 경우 등이다.
             log.info("Run '{}': main worker closed because the {} changed", runId,
-                    !sameAccount ? "account folder" : !sameModel ? "model" : "data channel tools");
+                    !sameAccount ? "account folder" : !sameModel ? "model" : !tokenOk ? "company tool token"
+                            : "data channel tools");
         } else {
             log.info("Run '{}': dead main worker closed before respawn (pid={})", runId, current.pid());
         }
@@ -460,11 +482,13 @@ public class ClaudeCliWorkerPool {
                                       boolean disallowSubagent,
                                       List<SkillRef> skillSet,
                                       String dataSessionId,
-                                      List<String> channelTools) {
+                                      List<String> channelTools,
+                                      String mcpTenantToken) {
         acquireSlot(rw, runId);
         try {
             ClaudeCliWorker worker = workerFactory.create(model, null, false, configDir);
             worker.setRunId(runId); // CR-185: 대화 세션 머리글
+            worker.setMcpTenantToken(mcpTenantToken); // CR-217
             if (systemPrompt != null && !systemPrompt.isBlank()) {
                 worker.setSystemPromptOverride(systemPrompt);
             }
@@ -575,6 +599,10 @@ public class ClaudeCliWorkerPool {
             try {
                 ClaudeCliWorker worker = workerFactory.create(model, parentSessionId, true, configDir);
                 worker.setRunId(runId); // CR-185: main 과 같은 대화 세션 머리글
+                synchronized (rw) {
+                    // CR-217: 회사 요청 run 의 갈래도 main 과 같은 회사 도구 토큰을 쓴다(BIZ-322)
+                    if (rw.main != null) worker.setMcpTenantToken(rw.main.getMcpTenantToken());
+                }
                 worker.setSealedNativeTools(sealedNativeTools); // CR-126: main 과 동일 봉인 정책 적용
                 worker.start();
                 // run 에 올리기 전에 넘겨야, 그 사이 run 종료로 닫혀도 자리가 돌아온다.

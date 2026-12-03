@@ -1,6 +1,6 @@
 # Aimbase REST API 통합 가이드
 
-> **v3.49.4** | 2026-12-04 | Aimbase v8.18.0 기준
+> **v3.50.0** | 2026-12-04 | Aimbase v8.18.0 기준
 
 Swagger만으로는 알 수 없는 시나리오별 흐름, 파라미터 조합, 주의사항을 다룹니다.
 
@@ -3710,10 +3710,78 @@ curl -X POST .../api/v1/conversations/purge -H "X-API-Key: $API_KEY" -H "Content
 - 브라우저에 캐시된 v1.0.0 이전 위젯은 시스템 메시지로 보내고, 서버는 그대로 받습니다
 - 위젯 기능이 요청 칸을 더할 때(`extra`) `screen_context` 를 덮지 못합니다
 
+## 42. 회사 준비 창구와 회사별 AI 연결 [CR-217]
+
+회사마다 테넌트를 따로 두는 소비앱이 자기 서버에서 회사 테넌트를 만들고, 키를 받고, 회사 관리자의 Claude, ChatGPT 계정을 연결하는 순서입니다. 첫 사용처는 bp-office 입니다.
+
+### 42-1. 회사 준비 키
+
+- 플랫폼 관리자가 소비앱마다 하나 발급합니다(운용 가이드 § 2-24). 테넌트가 없고 `scope.tenant_prepare=true` 인 키입니다
+- 이 키는 `/api/v1/app-tenants/**` 만 부릅니다. 다른 경로는 403 `tenant_prepare_key_scope` 입니다. 회사 준비 키가 아닌 키나 로그인으로 이 창구를 부르면 403 입니다
+- 자기 소비앱(`domain_app`)의 회사 테넌트만 보입니다. 다른 소비앱 테넌트는 404, 같은 ID 만들기는 409 `tenant_id_taken`
+
+### 42-2. 회사 테넌트 다루기
+
+| 순번 | 요청 | 성공 | 오류 |
+|---|---|---|---|
+| 1 | `POST /api/v1/app-tenants` `{tenant_id, name, plan}` | 201 `{tenant_id, name, domain_app, status, plan, created_at, created: true}`. 이미 있으면 200 `created: false` | 400 `tenant_id_invalid`, 409 `tenant_id_taken`, 500 `tenant_provision_failed`(다시 부르면 처음부터 만듭니다) |
+| 2 | `GET /api/v1/app-tenants` | 200 목록 | - |
+| 3 | `GET /api/v1/app-tenants/{id}` | 200 한 줄 | 404 |
+| 4 | `POST /api/v1/app-tenants/{id}/suspend` | 200 `status: "suspended"` | 404 |
+| 5 | `POST /api/v1/app-tenants/{id}/activate` | 200 `status: "active"` | 404 |
+| 6 | `DELETE /api/v1/app-tenants/{id}` | 204. 테넌트 DB, 구독, 키, 공용 실행기의 회사 계정 폴더를 지웁니다 | 404 |
+| 7 | `POST /api/v1/app-tenants/{id}/api-keys` `{name, expires_at}` | 201 `{id, name, key, key_prefix, tenant_id, expires_at, created_at}`. `key` 는 이 응답에서 한 번만 | 400, 404 |
+| 8 | `GET /api/v1/app-tenants/{id}/api-keys` | 200 원문 없는 목록 | 404 |
+| 9 | `DELETE /api/v1/app-tenants/{id}/api-keys/{key_id}` | 204 | 404 |
+| 10 | `GET /api/v1/app-tenants/{id}/usage?from=YYYY-MM&to=YYYY-MM` | 200 `{tenant_id, months: [{year_month, input_tokens, output_tokens, workflow_runs, workflow_failed}]}`. 기간이 없으면 이번 달, 12달까지. 토큰은 그 회사의 모델 호출 기록 합이고, 실행 수는 소비앱이 시작한 워크플로우만 셉니다(대화, 단계가 띄운 하위 실행 제외). 정지한 테넌트는 네 칸이 null | 400, 404 |
+
+- `tenant_id` 형식은 `^[a-z][a-z0-9_]{2,49}$` 입니다. 소문자로 시작하고 소문자, 숫자, 밑줄로 3 ~ 50자
+- 회사 테넌트에는 관리자 사용자를 만들지 않습니다. 회사 업무는 7 에서 받은 회사 키로 부릅니다
+- 연결이 끊겨 1 을 다시 부르면 200 `created: false` 로 다음 단계로 갑니다. 7 을 다시 부르면 키가 하나 더 생기므로 8 로 보고 쓰지 않는 키를 9 로 폐기합니다
+
+### 42-3. 회사 키
+
+- 회사 키는 그 회사 테넌트에 묶입니다. 테넌트 API 는 `X-Tenant-Id` 머리글이 있어야 하므로 그 회사 ID 를 싣습니다(없으면 400). 다른 회사 ID 를 실어도 키의 테넌트로 처리합니다
+- 정지한 회사의 키는 403 `tenant_suspended`, 폐기한 키와 삭제한 회사의 키는 모르는 키와 같이 403 입니다(본문 `{"status":403,"error":"Forbidden",...}`). 다시 사용하면 같은 키로 다시 됩니다
+
+### 42-4. 회사 관리자의 Claude 계정 연결
+
+회사 연결은 소비앱 공용 실행기(bp-office 는 `cli-runner-bp-office`)에서 돌고, 계정 폴더는 회사마다 따로입니다. 연결 config 의 `config_dir`, `runner_api_key` 는 넣지 않습니다.
+
+1. 회사 키로 `POST /api/v1/connections` `{adapter: "anthropic-cli", config: {agent_name: "cli-runner-bp-office", model}}`
+2. 회사 관리자가 자기 PC 에서 `claude setup-token` 으로 받은 1년 토큰을 소비앱 화면에 붙여 넣고, 소비앱이 회사 키로 `PUT /api/v1/connections/{id}/account-token` `{token}`(§ 25 와 같은 창구)
+3. 필요하면 `POST /api/v1/connection-groups` 로 묶습니다
+
+토큰을 넣기 전에 대화하면 `cli_account_token_missing:` 으로 실패합니다.
+
+### 42-5. 회사 관리자의 ChatGPT(Codex) 계정 연결
+
+1. 회사 키로 `POST /api/v1/connections` `{adapter: "codex-cli", config: {agent_name: "cli-runner-bp-office", model}}`
+2. `POST /api/v1/connections/{id}/codex-login` 200 `{login_id, verification_url, user_code, expires_at}`
+3. 소비앱 화면이 주소와 코드를 보여 주고, 회사 관리자가 그 주소에서 자기 ChatGPT 계정으로 코드를 승인합니다
+4. 소비앱이 `GET /api/v1/connections/{id}/codex-login/{login_id}` 로 `state` 가 `DONE` 이 될 때까지 묻습니다. `FAILED` 는 실패, `EXPIRED` 는 기한(기본 15분) 지남이며 2 부터 다시 합니다
+
+| 오류 | 뜻 |
+|---|---|
+| 400 `codex_login_not_server_runner` | codex-cli 연결이 아니거나 `agent_name` 이 없음 |
+| 409 `account_token_platform_managed` | Aimbase 가 관리하는 계정 폴더(회사 폴더에는 해당 없음) |
+| 502 `codex_login_start_failed` | 실행기가 codex 로그인을 띄우지 못함 |
+| 503 `cli_runner_unreachable:AGENT_OFFLINE:` | 실행기가 꺼져 있음 |
+| 404 `codex_login_not_found` | 없는 로그인 번호이거나 끝난 지 1시간이 지남 |
+
+같은 연결로 2 를 다시 부르면 앞의 로그인은 끝나고 새 코드가 나옵니다. 주소와 코드는 응답에만 실리고 기록에는 남지 않습니다.
+
+### 42-6. 회사 사이 격리
+
+- 회사 A 키로는 B 의 연결, 워크플로우, 실행, 대화를 볼 수 없습니다
+- 공용 실행기에서 회사 A 의 CLI 가 부르는 Aimbase 도구는 A 테넌트 자료만 봅니다
+- A 와 B 가 같은 대화 번호를 써도 실행기 일꾼과 계정 폴더가 섞이지 않습니다
+
 ## 변경 이력
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.50.0 | 2026-12-04 | **CR-217 회사 준비 창구와 회사별 AI 연결** (§ 42). 회사 준비 키로 회사 테넌트 만들기, 정지, 삭제, 키 발급, 사용량. 회사 키의 테넌트 고정과 정지 거절. 소비앱 공용 실행기에서 회사별 Claude 1년 토큰과 Codex 기기 코드 로그인 |
 | v3.49.4 | 2026-12-04 | **CR-214 LLM_CALL 의 대화와 객체 값** (§ 4-1). LLM_CALL 은 요청마다 새 대화이고(CLI 연결 포함), 글 안에 넣는 객체와 목록 값은 JSON 으로 들어갑니다 |
 | v3.49.3 | 2026-12-03 | **CR-213 CLI 계정 사용 막힘 오류** (§ 25-3). 오류 머리 `cli_account_disabled`. 연결 묶음은 그 커넥션을 5분 빼고 다음으로 넘기고, 단일 커넥션 비실시간은 503 |
 | v3.49.2 | 2026-12-02 | **CR-213 예시 모델** (§ 28). 종료된 claude-sonnet-4-5 예시를 claude-sonnet-5-5 로 바꿈 |

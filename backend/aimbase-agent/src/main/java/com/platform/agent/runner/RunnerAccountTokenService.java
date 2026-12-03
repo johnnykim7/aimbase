@@ -75,6 +75,19 @@ public class RunnerAccountTokenService {
         return out;
     }
 
+    /** CR-217: 회사 계정 폴더의 토큰 상태. 회사 관리자가 넣는 폴더라 넣는 쪽은 늘 tenant 다. */
+    public Map<String, Object> describeCompany(Path companyDir) {
+        Map<String, Object> out = ClaudeAccountToken.describe(companyDir);
+        out.put("managed_by", MANAGED_BY_TENANT);
+        return out;
+    }
+
+    /** CR-217: 회사 계정 폴더에 넣는다. 이 실행기의 {@code token-managed-by} 와 상관없다(BIZ-322). */
+    public Map<String, Object> putCompany(Path companyDir, String token, String by) {
+        write(companyDir, token, by);
+        return describeCompany(companyDir);
+    }
+
     /**
      * @param by api 가 정한 넣는 쪽. tenant 는 테넌트 관리자, platform 은 임퍼소네이션한 플랫폼 관리자다
      */
@@ -82,11 +95,15 @@ public class RunnerAccountTokenService {
         if (MANAGED_BY_PLATFORM.equals(managedBy()) && !MANAGED_BY_PLATFORM.equals(by)) {
             throw new TokenRejected(409, ERR_PLATFORM_MANAGED);
         }
+        write(ClaudeAccountToken.accountDir(configDir), token, by);
+        return describe(configDir);
+    }
+
+    private void write(Path dir, String token, String by) {
         String value = token != null ? token.strip() : null;
         if (!ClaudeAccountToken.looksLikeToken(value)) {
             throw new TokenRejected(400, ERR_INVALID);
         }
-        Path dir = ClaudeAccountToken.accountDir(configDir);
         ReentrantLock lock = locks.computeIfAbsent(dir, d -> new ReentrantLock());
         lock.lock();
         try {
@@ -106,7 +123,6 @@ public class RunnerAccountTokenService {
         } finally {
             lock.unlock();
         }
-        return describe(configDir);
     }
 
     String managedBy() {

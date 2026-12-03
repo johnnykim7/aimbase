@@ -31,6 +31,14 @@ public class RunnerChatRequest {
     @JsonProperty("config_dir")
     private String configDir;
 
+    /** CR-217 BIZ-322: 소비앱 공용 실행기로 온 회사 요청의 회사 테넌트 ID. 있으면 회사 계정 폴더를 쓴다. */
+    @JsonProperty("company_account")
+    private String companyAccount;
+
+    /** CR-217 BIZ-322: 회사 테넌트에 묶인 도구 토큰. CLI 의 Aimbase 서버 항목 인증을 이것으로 바꾼다. */
+    @JsonProperty("mcp_tenant_token")
+    private String mcpTenantToken;
+
     @JsonProperty("max_tokens")
     private Integer maxTokens;
 
@@ -118,6 +126,10 @@ public class RunnerChatRequest {
     public void setMessages(List<Map<String, Object>> messages) { this.messages = messages; }
     public String getSystemPromptOverride() { return systemPromptOverride; }
     public void setSystemPromptOverride(String s) { this.systemPromptOverride = s; }
+    public String getCompanyAccount() { return companyAccount; }
+    public void setCompanyAccount(String companyAccount) { this.companyAccount = companyAccount; }
+    public String getMcpTenantToken() { return mcpTenantToken; }
+    public void setMcpTenantToken(String mcpTenantToken) { this.mcpTenantToken = mcpTenantToken; }
     public String getConfigDir() { return configDir; }
     public void setConfigDir(String configDir) { this.configDir = configDir; }
     public Integer getMaxTokens() { return maxTokens; }

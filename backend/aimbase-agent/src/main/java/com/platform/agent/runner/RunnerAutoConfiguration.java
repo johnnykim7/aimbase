@@ -122,9 +122,22 @@ public class RunnerAutoConfiguration {
         return new RunnerAccountTokenService(props, Clock.systemUTC());
     }
 
+    /** CR-217: 소비앱 공용 실행기의 회사 계정 폴더. */
+    @Bean
+    public CompanyAccounts companyAccounts(RunnerProperties props) {
+        return new CompanyAccounts(props);
+    }
+
+    /** CR-217: Codex 기기 코드 로그인. */
+    @Bean
+    public RunnerCodexLoginService runnerCodexLoginService(RunnerProperties props, CompanyAccounts companies) {
+        return new RunnerCodexLoginService(props, companies, Clock.systemUTC());
+    }
+
     @Bean
     public RunnerController runnerController(RunnerService service, RunnerProperties props,
-                                             RunnerAccountTokenService accountTokens) {
-        return new RunnerController(service, props, accountTokens);
+                                             RunnerAccountTokenService accountTokens, CompanyAccounts companies,
+                                             RunnerCodexLoginService codexLogins) {
+        return new RunnerController(service, props, accountTokens, companies, codexLogins);
     }
 }

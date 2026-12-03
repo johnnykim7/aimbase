@@ -157,12 +157,15 @@ public class TenantOnboardingService {
             }
         }
 
-        // Master 레코드 삭제 (FK: subscriptions → tenants, 자식 먼저 삭제)
+        // tenants 를 가리키는 master 표 가운데 지움 연쇄가 없는 것(subscriptions, api_keys, tenant_usage_summary)을 먼저 지운다.
+        // 하나라도 남으면 테넌트 행이 지워지지 않아 DB 만 지워진 반쪽 테넌트가 남는다.
         try {
             subscriptionRepository.deleteById(tenantId);
         } catch (Exception e) {
             log.warn("Subscription not found or already deleted for tenant {}: {}", tenantId, e.getMessage());
         }
+        masterJdbcTemplate.update("DELETE FROM api_keys WHERE tenant_id = ?", tenantId);
+        masterJdbcTemplate.update("DELETE FROM tenant_usage_summary WHERE tenant_id = ?", tenantId);
         tenantRepository.deleteById(tenantId);
         log.info("Tenant deprovisioned: {}", tenantId);
     }
@@ -181,6 +184,7 @@ public class TenantOnboardingService {
         tenant.setDbUsername(request.dbUsername());
         tenant.setDbPasswordEncrypted(passwordEncoder.encode(request.dbPassword()));
         tenant.setAdminEmail(request.adminEmail());
+        tenant.setDomainApp(request.domainApp());
         return tenant;
     }
 
@@ -214,10 +218,15 @@ public class TenantOnboardingService {
         log.info("Tenant DB migration completed for: {}", dbName);
     }
 
-    private void seedInitialData(DataSource tenantDs, TenantOnboardingRequest request) {
+    void seedInitialData(DataSource tenantDs, TenantOnboardingRequest request) {
         JdbcTemplate tenantJdbc = new JdbcTemplate(tenantDs);
 
         // 기본 역할은 V12 Flyway 마이그레이션에서 이미 시드됨 (admin, operator, viewer)
+        // CR-217: 소비앱 회사 테넌트는 사람이 Aimbase 화면에 들어오지 않아 관리자 사용자를 두지 않는다. 일은 테넌트 키로 한다.
+        if (request.adminEmail() == null || request.adminEmail().isBlank()) {
+            log.info("Seeded initial data for tenant without admin user: {}", request.tenantId());
+            return;
+        }
         // 초기 Admin 계정 — password_hash 포함
         String passwordHash = (request.initialAdminPassword() != null && !request.initialAdminPassword().isBlank())
             ? passwordEncoder.encode(request.initialAdminPassword())

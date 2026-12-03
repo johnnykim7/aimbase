@@ -3,6 +3,7 @@ package com.platform.runner.codexcli;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.platform.runner.claudecli.ClaudeCliWorker;
+import com.platform.runner.claudecli.McpTenantToken;
 import com.platform.tool.DataChannelTools;
 import com.platform.tool.SkillRef;
 import org.slf4j.Logger;
@@ -37,7 +38,16 @@ public final class CodexMcpServers {
                                                        List<SkillRef> skillSet, String runId,
                                                        String dataSessionId, List<String> channelTools,
                                                        List<String> allowedTools) {
+        return from(mcpConfigJson, workingDirectory, skillSet, runId, dataSessionId, channelTools, allowedTools, null);
+    }
+
+    /** CR-217: 회사 요청이면 Aimbase 서버 항목의 인증을 회사 도구 토큰으로 바꾼다(BIZ-322). Claude 일꾼과 같다. */
+    public static List<CodexCliCommand.McpServer> from(String mcpConfigJson, String workingDirectory,
+                                                       List<SkillRef> skillSet, String runId,
+                                                       String dataSessionId, List<String> channelTools,
+                                                       List<String> allowedTools, String mcpTenantToken) {
         String config = ClaudeCliWorker.injectServerHeaders(mcpConfigJson, workingDirectory, skillSet, runId);
+        config = McpTenantToken.apply(config, mcpTenantToken);
         if (skillSet != null) {
             ClaudeCliWorker.serverEntry(config);
         }

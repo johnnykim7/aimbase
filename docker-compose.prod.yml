@@ -454,6 +454,8 @@ services:
       - ./claude-accounts:/home/appuser/.claude-accounts
       # CR-212: bp-office GPT 작업용 Codex 계정 폴더. 입찰대행 실행기와 같은 폴더를 붙이고 계정은 하위 폴더로 나눈다
       - ./codex-accounts:/home/appuser/.codex-accounts
+      # CR-217: 소비앱 공용 실행기의 회사 계정 폴더(claude/<회사>, codex/<회사>). 이 실행기에만 붙인다
+      - ./company-accounts:/home/appuser/.company-accounts
       - ./workspace:/data/workspace
     environment:
       AIMBASE_RUNNER_ENABLED: "true"
