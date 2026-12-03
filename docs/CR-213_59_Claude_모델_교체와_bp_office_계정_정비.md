@@ -1,12 +1,12 @@
 # CR-213: 59 Claude 모델 교체와 bp-office 계정 정비
 
-> 설계 버전: 1.0 | 최종 수정: 2026-12-02 | 관련 CR: CR-212, CR-175, CR-088, CR-047, CR-031, CR-012, CR-007
+> 설계 버전: 1.1 | 최종 수정: 2026-12-03 | 관련 CR: CR-212, CR-175, CR-088, CR-047, CR-031, CR-012, CR-007
 
 - 발번: 2026-12-02
 - 요청: bp-office 컨타(CR-212 완료 뒤 이관). CR-212 13절과 15절의 Claude 모델 종료 건
 - 규모: 중. 새 화면과 새 API 는 없지만 서버 api, 실행기, 관리 화면 기본값, 플랫폼 설정 마이그레이션을 함께 바꾸고 59 연결 28개를 바꾼다
 - 상태: 진행중
-- 규칙: BIZ-311 신설(Claude API 요청값), BIZ-312 신설(기본 모델과 예비 모델의 출처), BIZ-150 고침(생각하기 기본)
+- 규칙: BIZ-311 신설(Claude API 요청값), BIZ-312 신설(기본 모델과 예비 모델의 출처), BIZ-150 고침(생각하기 기본). 후속 2026-12-03: BIZ-313 신설(계정 사용 막힘), BIZ-128 고침(넘길 실패)
 - 사용자 결정: 2026-12-02 17:06:16 별도 CR 로 59 의 연결 28개와 서버 기본 모델을 claude-sonnet-5-5 로 바꾸고 bp-office 계정 2개를 정비한다
 - 컨타 결정: 2026-12-02 API 키 방식 Claude 연결의 요청값 고치기를 이 CR 에 넣는다(사용자의 권장안 위임 11/08 10:13 에 따름). 실제 API 키 과금 호출은 하지 않고 시험으로 확인한다. 사유는 기본 모델 교체로 생기는 실패이기 때문이다. API 키 방식의 사용 기록은 bidding_system 과 axopm 두 테넌트만 조회했고, 나머지 테넌트에서 쓰는지는 [추정]이다
 
@@ -90,7 +90,7 @@
 
 | 순번 | 무엇 | 이유 |
 |---|---|---|
-| 1 | work02 오류를 계정 문제로 나눠 다음 계정으로 넘기기 | 컨타가 사용자께 여쭙는 중. 답이 오면 이 CR 이나 별도 CR 로 한다 |
+| 1 | work02 오류를 계정 문제로 나눠 다음 계정으로 넘기기 | 사용자 2026-12-03 09:11 「1」 로 이 CR 에서 한다. 후속 2026-12-03 절 |
 | 2 | 예전 모델의 요청값 손보기(스트리밍 ADAPTIVE 의 예산 0 등) | 이번 모델 교체와 무관하다. 후속 후보 |
 | 3 | 도구 반복에서 생각 블록을 되돌려 보내기 | 지금도 되돌려 보내지 않는다. 새 방식(adaptive)은 빠져도 받는다. 품질 개선 후보 |
 
@@ -157,7 +157,7 @@
 | 순번 | 연결 | 상태 | 남은 일 |
 |---|---|---|---|
 | 1 | work01, 001 | 실제 호출 성공 | 없음 |
-| 2 | work02 | 조직이 Claude Code 구독 사용을 막았다는 오류. 모델과 무관 | 사용자가 계정 화면에서 확인 |
+| 2 | work02 | 조직이 Claude Code 구독 사용을 막았다는 오류. 모델과 무관 | 사용자가 계정 화면에서 확인. 그때까지 묶음은 work02 차례를 건너뛴다(후속 2026-12-03) |
 | 3 | work03 | 계정 폴더에 토큰이 없음 | 사용자가 로그인해 토큰 발급 |
 
 사용자가 할 일의 순서는 `docs/기록/CR-213_work02_work03_사용자_할일.md` 에 있다.
@@ -174,3 +174,52 @@
 | 2026-12-02 | 구현. 단위시험 통과: platform-core 전체, aimbase-agent 전체, 화면 12건 |
 | 2026-12-02 | 로컬 확인: 서버를 18213 으로 띄워 master V98 이 Flyway 로 적용되고 두 설정이 바뀜. 설정 API 에 두 값이 보임. 모델 `auto` 대화가 연결의 모델로 감(가짜 모델). 모델 없는 Bedrock 연결은 400. 실행기를 모델 없이 부르면 `--model claude-sonnet-5-5`, 모델을 적으면 그 모델로 뜸(명령 칸을 적는 시험용 실행 파일) |
 | 2026-12-02 | 실제 화면(새 대화 창, 대화 머리글, Bedrock 연결 창)은 미확인. 브라우저 조작 명령이 품고 조작 방지 훅(`gate-sim-vnc.py`)에 막혀 실행하지 않았고, 부품 시험(TC-CHT-185, 186)만 통과함 |
+
+## 후속 2026-12-03
+
+- 승인: 사용자 2026-12-03 09:11 「1」(컨타 bp-office-71219 가 전달). 7절 1번을 이 CR 에서 하고 `SKILL_SANDBOX_API_KEY` 를 함께 바꾼다
+- 규모: 중. 실행기와 api 두 모듈에 계정 실패 분류 하나가 늘고 BIZ-313 이 신설된다
+- 규칙: BIZ-313 신설(계정 사용 막힘), BIZ-128 고침(넘길 실패에 추가)
+
+### 후속 1. 지금
+
+| 순번 | 무엇 | 근거 |
+|---|---|---|
+| 1 | work02 차례의 실패는 CLI 가 `is_error=true` 결과 글에 「Your organization has disabled Claude subscription access for Claude Code · Use an Anthropic API key instead, or ask your admin to enable access」 를 담아 끝낸 것이다. 실행기는 일반 CLI 실패(`CLI result reported is_error=true (subtype=success): …`)로 돌려주고, api 는 `cli_runner_unreachable:ResponseStatusException:Runner /v1/chat 실패: {"error": …}` 로 감싼다 | 2026-12-02 api 기록 원문(Aimbase 작업 창 기록). 59 api 는 그 뒤 다시 만들어져 기록이 없다 |
+| 2 | 연결 묶음은 한도(`cli_account_limited:`), 토큰(`cli_account_token_missing:`, `cli_account_token_expired:`), 실행기에 닿지 못한 실패만 다음 구성원으로 넘긴다. 1번은 그 밖의 실패라 그대로 올려 그 호출이 실패한다 | `ConnectionGroupSelector.classify`, BIZ-128 |
+| 3 | 59 `.env` 의 `SKILL_SANDBOX_API_KEY` 는 api(`env_file`)와 skill-sandbox(`environment`) 두 컨테이너가 같이 읽는다 | `docker-compose.prod.yml` api, skill-sandbox |
+
+### 후속 2. 정한 것
+
+| 순번 | 무엇 | 정한 것 | 근거 |
+|---|---|---|---|
+| 1 | 신호 | 실행기가 `is_error=true` 결과 글에 「has disabled Claude subscription access」 가 있으면 계정 사용 막힘으로 보고 `cli_account_disabled:<계정 폴더>: <CLI 글>` 로 돌려준다 | CLI 가 구조화된 칸 없이 안내 글만 준다. 한도(`rate_limit_event`)와 토큰(파일)처럼 CLI 경계인 실행기가 분류한다 |
+| 2 | 묶음 | `cli_account_disabled:` 는 토큰 실패와 같이 그 구성원을 5분 빼고 다음 구성원으로 넘긴다 | 계정의 관리자가 풀어야 하는 상태라 정해진 시각이 없다. BIZ-283 의 토큰 실패와 같은 처리 |
+| 3 | 단일 커넥션 | 비실시간은 503 에 머리 그대로, 실시간은 SSE error. `cli_runner_unreachable` 로 감싸지 않는다 | CR-196 토큰 실패와 같다 |
+| 4 | 키 교체 | 59 `.env` 의 `SKILL_SANDBOX_API_KEY` 를 서버 안에서 새로 만들어(`openssl rand -hex 32`) 바꾸고 api 와 skill-sandbox 를 다시 만든다. 새 값은 기록, 메시지, 문서 어디에도 찍지 않는다 | 12/02 조회 때 값이 작업 창 기록에 찍혔다. 운용 가이드의 발급 방식 그대로 |
+| 5 | 하지 않는 것 | 글 표시를 설정으로 빼지 않는다. CLI 판이 바뀌어 글이 달라지면 코드 수정이다 | `rate_limit_event` 칸 이름과 같은 외부 프로그램의 신호 모양이다. 지금 바꿀 사람도 때도 없다 |
+
+### 후속 3. 설계
+
+- 실행기 `ClaudeCliWorker`: `ACCOUNT_DISABLED_PREFIX = "cli_account_disabled:"`(platform-core 와 같은 값). `is_error=true` 결과에서 한도 거절 다음으로 글을 본다(대소문자 무시). 머리는 `cli_account_disabled:<계정 폴더>: ` 뒤에 지금 실패 글. 계정 폴더는 `ClaudeAccountToken.accountDir(configDir)`
+- api `ConnectionGroupSelector`: `ACCOUNT_DISABLED_PREFIX`, `Failure.ACCOUNT_DISABLED`. 열림 시간은 토큰 실패와 같은 5분
+- api `CliAccountDisabledException`(새 클래스, `llm/adapter`): 사슬에서 머리(`cli_account_disabled:<공백 아닌 글>`)를 찾는다. `ClaudeCliAdapter.chat`, `chatStream` 이 한도, 토큰 다음으로 본다. `GlobalExceptionHandler` 는 503
+- 가이드: API 가이드 § 25-3 과 503 표에 머리를 더한다(v3.49.3)
+
+### 후속 4. 시험
+
+| TC ID | 무엇 | 시험 클래스 |
+|---|---|---|
+| TC-CG-125 | 실행기: 막힘 글이 든 `is_error` 결과는 `cli_account_disabled:<계정 폴더>:` 예외, 다른 글은 지금과 같다 | `ClaudeCliAccountDisabledTest` |
+| TC-CG-126 | 묶음: `cli_account_disabled:` 가 든 실패는 다음 구성원으로 넘기고 그 구성원은 5분 OPEN. 모두 막히면 묶음 사용 불가와 5분 뒤 | `ConnectionGroupSelectorTest` |
+| TC-CG-127 | 단일 커넥션: 실행기 오류 본문과 스트림 오류의 머리를 `cli_runner_unreachable` 로 감싸지 않고 503 | `CliAccountDisabledTest` |
+
+| 항목 | 무엇을 보나 | 판정 |
+|---|---|---|
+| IT-34-024 | 59 bp_office 묶음 `cli-runner-bp-office-rr` 을 캐시 없이 세 번 이상 불러 work02 차례에도 답이 오고, api 기록에 work02 가 `ACCOUNT_DISABLED` 로 넘어간 줄이 있다 | 서버 |
+
+### 후속 5. 반영 기록
+
+| 때 | 무엇 |
+|---|---|
+| 2026-12-03 | 설계 |

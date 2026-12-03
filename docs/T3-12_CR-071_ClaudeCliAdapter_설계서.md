@@ -628,3 +628,12 @@ aimbase-agent가 시작 시 Aimbase 서버에 등록 (CR-041 `AgentRegistryServi
 - 실행기 설정 `aimbase.runner.token-managed-by`(기본 `tenant`)가 `platform` 이면 `by=tenant` 넣기를 409 로 막는다. 서버에서 실행기 여럿이 한 폴더를 같이 붙이는 Aimbase 관리 계정이 그렇다
 - 이미 떠 있는 워커는 쓰던 값으로 그 실행을 마치고, 새 워커부터 새 파일을 읽는다
 
+
+## 16. 계정 사용 막힘 [CR-213]
+
+설계 상세: [CR-213_59_Claude_모델_교체와_bp_office_계정_정비.md](CR-213_59_Claude_모델_교체와_bp_office_계정_정비.md) 후속 2026-12-03 절.
+
+- CLI 가 `is_error=true` 결과 글에 「has disabled Claude subscription access」 를 담아 끝내면 실행기는 한도 거절(CR-161) 다음으로 이를 보고 `cli_account_disabled:<계정 폴더>: <지금 실패 글>` 로 돌려준다(BIZ-313). CLI 가 구조화된 칸을 주지 않아 글로 본다. 글 표시는 `rate_limit_event` 칸 이름처럼 외부 프로그램의 신호 모양이라 코드 상수다. 계정 폴더는 토큰 검사와 같은 순서(`config_dir`, `CLAUDE_CONFIG_DIR`, `~/.claude`)로 정한다
+- api 는 한도, 토큰과 같은 자리(`ClaudeCliAdapter.chat`, `chatStream`)에서 `CliAccountDisabledException` 으로 올리고 `cli_runner_unreachable` 로 감싸지 않는다. 비실시간은 503 에 머리 그대로, 실시간은 SSE error
+- 연결 묶음은 `ACCOUNT_DISABLED` 로 분류해 그 멤버를 5분 OPEN 하고 다음 멤버로 넘긴다(BIZ-128). 토큰 실패와 같이 사람이 풀어야 하는 상태라 정해진 시각이 없다
+- 떠 있는 워커는 닫지 않는다. 묶음이 5분 뒤 다시 보고, 조직 설정이 풀리면 같은 프로세스의 다음 턴이 성공한다

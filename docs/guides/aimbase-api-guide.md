@@ -1,6 +1,6 @@
 # Aimbase REST API 통합 가이드
 
-> **v3.49.2** | 2026-12-02 | Aimbase v8.18.0 기준
+> **v3.49.3** | 2026-12-03 | Aimbase v8.18.0 기준
 
 Swagger만으로는 알 수 없는 시나리오별 흐름, 파라미터 조합, 주의사항을 다룹니다.
 
@@ -747,6 +747,7 @@ DELETE /api/v1/workflows/{id}
 | 503 | RAG 사이드카 미기동 | 사이드카 상태 확인 (port 8002) |
 | 503 | `connection_group_unavailable:retry_after=<시각>` 연결 묶음에 고를 커넥션이 없음 (CR-161) | `retry_after` 뒤에 다시 요청 (§ 25-3) |
 | 503 | `cli_account_token_missing:`, `cli_account_token_expired:` 단일 CLI 커넥션의 계정에 1년 토큰이 없거나 기한이 지남 (CR-196) | 다시 보내도 같다. Aimbase 담당에게 알린다. 연결 묶음을 쓰면 다른 계정으로 넘어간다 (§ 25-3) |
+| 503 | `cli_account_disabled:` 단일 CLI 커넥션의 계정이 조직 설정으로 Claude Code 를 쓸 수 없음 (CR-213) | 다시 보내도 같다. Aimbase 담당에게 알린다. 연결 묶음을 쓰면 다른 계정으로 넘어간다 (§ 25-3) |
 
 ---
 
@@ -2402,6 +2403,7 @@ LLM_CALL, AGENT_CALL 단계 config 에 `skills` 를 적습니다. 워크플로�
 | 2 | `cli_account_limited:resets_at=<epoch 초>:type=<한도 종류>:` | CLI 계정 한도. 그룹이 아닌 단일 커넥션 요청이면 그대로 돌려준다 | 503 |
 | 3 | `cli_account_token_missing:<계정 폴더>` | CLI 계정에 1년 토큰이 없다. 그룹은 그 커넥션을 5분 빼고 다음으로 넘기고, 단일 커넥션 요청이면 그대로 돌려준다. 다시 보내도 같고 Aimbase 담당이 토큰을 넣어야 풀린다 (CR-196) | 503 |
 | 4 | `cli_account_token_expired:<계정 폴더>:expires_at=<ISO-8601>` | CLI 계정의 1년 토큰 기한이 지났다. 나머지는 3 과 같다 (CR-196) | 503 |
+| 5 | `cli_account_disabled:<계정 폴더>: <CLI 안내>` | CLI 계정의 조직이 Claude Code 구독 사용을 막았다. 그룹은 그 커넥션을 5분 빼고 다음으로 넘기고, 단일 커넥션 요청이면 그대로 돌려준다. 다시 보내도 같고 그 계정의 관리자가 조직 설정이나 구독을 고쳐야 풀린다 (CR-213) | 503 |
 
 실시간은 SSE `error` 이벤트로 끝납니다. 워크플로우 단계는 단계 실패로 남고 메시지는 위와 같습니다.
 
@@ -3708,6 +3710,7 @@ curl -X POST .../api/v1/conversations/purge -H "X-API-Key: $API_KEY" -H "Content
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.49.3 | 2026-12-03 | **CR-213 CLI 계정 사용 막힘 오류** (§ 25-3). 오류 머리 `cli_account_disabled`. 연결 묶음은 그 커넥션을 5분 빼고 다음으로 넘기고, 단일 커넥션 비실시간은 503 |
 | v3.49.2 | 2026-12-02 | **CR-213 예시 모델** (§ 28). 종료된 claude-sonnet-4-5 예시를 claude-sonnet-5-5 로 바꿈 |
 | v3.49.1 | 2026-12-02 | **CR-212 Codex CLI 커넥터 첨부와 LLM_CALL 도구** (§ 4-1). Codex 연결의 `LLM_CALL` 은 도구 없이 돌고, 단계 첨부 그림은 그대로, PDF 는 쪽 그림과 뽑은 글로 싣는다 |
 | v3.49.0 | 2026-11-30 | **CR-210 Codex CLI 커넥터와 실패 종류** (§ 4-1, § 4-4, § 4-6). 연결 종류 `codex-cli` 로 ChatGPT 구독 Codex CLI 를 실행기에서 돌린다. run 실패 결과 `error` 에 `message`(늘), `kind`(`USAGE_LIMIT`, `TIMEOUT`)를 싣는다 |
