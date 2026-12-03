@@ -21,18 +21,21 @@
 #                ACCOUNTS="work01 work02" 처럼 주면 그 목록을 쓴다. 위젯 연결의 계정은 WIDGET_ACCOUNT(기본 work01)
 #   widget       위젯 허용 주소(widget.allowed-origins)에 대상의 화면 주소. WIDGET_ORIGIN 으로 바꿀 수 있다
 #   http         (3plgw) HTTP 연결 bp-3plgw, github-bp-3plgw. 3PLGW 주소는 TPLGW_BASE_URL 로 준다
-#   workflow     워크플로우 정의(표준 입력)를 등록한다. wms 는 단계 opinion 의 연결을 work01 로 바꾼다.
+#   workflow     워크플로우 정의(표준 입력)를 등록한다. wms 는 단계 opinion, compose 의 연결을 work01 로 바꾼다.
 #                3plgw 는 표준 입력이 없으면 build/poomgo-change-repair.workflow.json 을 쓴다
-#   smoke        소비앱이 부르는 길로 한 번 불러 본다. work01 토큰을 넣은 뒤에 한다. 3plgw 는 등록 상태와 실행기 도구를 본다
+#   prompt       연결 묶음(셋째 인자)의 연결마다 연결 안내문을 표준 입력의 글로 바꾼다. 다른 설정은 그대로 둔다.
+#                소비앱이 안내문을 보내지 않고 연결의 안내문을 쓰는 기능용이다(bp-wms 재배치 계획)
+#   smoke       소비앱이 부르는 길로 한 번 불러 본다. work01 토큰을 넣은 뒤에 한다. 3plgw 는 등록 상태와 실행기 도구를 본다
 #   token        계정 하나에 1년 토큰(claude setup-token)을 넣는다(CR-196). 셋째 인자가 계정 폴더 이름이다.
 #                사람이 ssh -t 로 친다. 실행기는 토큰 파일이 없거나 기한이 지난 계정으로 CLI 를 띄우지 않는다.
 #                둘째 인자가 대상 이름이 아니면 실행기 compose 서비스 이름으로 본다(59 의 aimbase-agent-axopm 등)
 set -euo pipefail
 umask 077
 
-STEP="${1:?단계를 주세요: admin | tenant | connections | widget | http | workflow | smoke | token}"
+STEP="${1:?단계를 주세요: admin | tenant | connections | widget | http | workflow | prompt | smoke | token}"
 TARGET="${2:-wms}"
 ACCOUNT="${3:-}"
+PROMPT_GROUP="${3:-}"
 # claude setup-token 토큰의 유효 기간. 토큰은 기한을 알려 주지 않아 넣은 날부터 세어 토큰 파일에 적는다.
 TOKEN_DAYS="${TOKEN_DAYS:-365}"
 TOKEN_PY="$(dirname "$0")/cli-token.py"
@@ -43,7 +46,8 @@ WIDGET_CONNECTION=""
 # 연결 기본 모델과 위젯에서 고를 수 있는 모델(config.models, 「id=이름」 을 쉼표로). 대상이 정하지 않으면 지금 값이다.
 MODEL="claude-sonnet-4-5"
 MODELS=""
-WORKFLOW_STEP_CONNECTION="opinion"
+# 정의 파일에는 연결을 적지 않는다. 등록할 때 이 단계들(공백으로 나열)의 연결을 WORKFLOW_CONNECTION 으로 넣는다.
+WORKFLOW_STEP_CONNECTION="opinion compose"
 # 계정 하나에 1년 토큰을 넣는다(CR-196, 사용자 2026-11-16 06:01, 06:06). 실행기 컨테이너 안에서 cli-token.py 가
 # setup-token 을 띄우고, 붙여 넣은 값을 계정 폴더의 oauth-token.json 으로 적은 뒤 실행기와 같은 인증으로 확인한다.
 # 로그인 파일에 이미 1년 토큰이 있으면(CR-194 단계) 다시 받지 않고 옮길지 묻는다. 로그인 파일은 고치지 않는다.
@@ -105,7 +109,7 @@ APP_KEY_FILE="secrets/$APP-api-key"
 GROUP="$RUNNER-rr"
 WORKFLOW_CONNECTION="$RUNNER-work01"
 HDR="secrets/.auth-header"
-trap 'rm -f "$HDR" secrets/.app-header' EXIT
+trap 'rm -f "$HDR" secrets/.app-header secrets/.prompt.txt' EXIT
 mkdir -p secrets
 
 envv() { grep -E "^$1=" "$API_ENV" | head -1 | cut -d= -f2-; }
@@ -355,9 +359,9 @@ step_workflow() {
   python3 -c '
 import json, sys
 wf = json.load(sys.stdin)
-step_id, conn = sys.argv[1], sys.argv[2]
+step_ids, conn = sys.argv[1].split(), sys.argv[2]
 for s in wf["steps"]:
-    if step_id and s["id"] == step_id:
+    if s["id"] in step_ids:
         s["config"]["connection_id"] = conn
 print(json.dumps(wf, ensure_ascii=False))' "$WORKFLOW_STEP_CONNECTION" "$WORKFLOW_CONNECTION" > secrets/.workflow.json
   id=$(python3 -c 'import json; print(json.load(open("secrets/.workflow.json"))["id"])')
@@ -369,6 +373,31 @@ print(json.dumps(wf, ensure_ascii=False))' "$WORKFLOW_STEP_CONNECTION" "$WORKFLO
     echo "[workflow] $id 등록 응답 $code"
   fi
   rm -f secrets/.workflow.json
+}
+
+# 묶음 구성원을 묶음 정보에서 읽으므로 계정을 더하거나 뺀 뒤에도 그대로 쓴다.
+# 앞뒤 빈 줄은 뗀다. bp-wms register.py 가 넣은 운영 값과 같은 방식이다.
+step_prompt() {
+  [ -n "$PROMPT_GROUP" ] || { echo "연결 묶음을 주세요: prompt <대상> <연결 묶음> < 안내문 파일"; exit 1; }
+  [ ! -t 0 ] || { echo "안내문 파일을 표준 입력으로 주세요: prompt <대상> <연결 묶음> < 안내문 파일"; exit 1; }
+  cat > secrets/.prompt.txt
+  [ -n "$(tr -d '[:space:]' < secrets/.prompt.txt)" ] || { echo "[prompt] 안내문이 비어 있음"; exit 1; }
+  login_tenant
+  local members code
+  members=$(curl -fsS -H @"$HDR" -H "X-Tenant-Id: $TENANT" "$API/connection-groups/$PROMPT_GROUP" \
+    | python3 -c 'import json, sys; print(" ".join(m["connection_id"] for m in json.load(sys.stdin)["data"]["members"]))')
+  [ -n "$members" ] || { echo "[prompt] 묶음 $PROMPT_GROUP 에 연결이 없음"; exit 1; }
+  for c in $members; do
+    code=$(curl -fsS -H @"$HDR" -H "X-Tenant-Id: $TENANT" "$API/connections/$c" \
+      | python3 -c '
+import json, sys
+c = json.load(sys.stdin)["data"]
+cfg = dict(c.get("config") or {})
+cfg["system_prompt_override"] = open(sys.argv[1], encoding="utf-8").read().strip()
+print(json.dumps({"name": c["name"], "adapter": c["adapter"], "type": c["type"], "config": cfg}, ensure_ascii=False))' secrets/.prompt.txt \
+      | call -X PUT -d @- "$API/connections/$c")
+    echo "[prompt] $c 안내문 바꿈 응답 $code"
+  done
 }
 
 # 소비앱이 부르는 길 그대로 본다. aimbase-apps 망 안의 컨테이너가 소비앱 키로 aimbase-api 를 부른다.
@@ -470,7 +499,8 @@ case "$STEP" in
   widget) step_widget ;;
   http) step_http ;;
   workflow) step_workflow ;;
+  prompt) step_prompt ;;
   smoke) step_smoke ;;
   token) step_token ;;
-  *) echo "단계: admin | tenant | connections | widget | http | workflow | smoke | token"; exit 1 ;;
+  *) echo "단계: admin | tenant | connections | widget | http | workflow | prompt | smoke | token"; exit 1 ;;
 esac
