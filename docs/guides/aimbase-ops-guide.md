@@ -1,6 +1,6 @@
 # Aimbase 운용 가이드
 
-> **v3.49.2** | 2026-12-02 | Aimbase v8.18.0 기준
+> **v3.50.0** | 2026-12-04 | Aimbase v8.18.0 기준
 
 Aimbase 플랫폼을 운영하기 위한 관리자 가이드입니다.
 소비앱 연동은 [aimbase-api-guide.md](aimbase-api-guide.md)를 참조하세요.
@@ -425,7 +425,7 @@ Claude Code 스킬 묶음(`.skill`, `.zip`)을 그대로 올려 모든 테넌트
    ```bash
    echo "SKILL_SANDBOX_API_KEY=$(openssl rand -hex 32)" >> /opt/wjbid/aimbase/sandbox.env && chmod 600 /opt/wjbid/aimbase/sandbox.env
    ```
-2. `./deploy.sh wjbid` 로 실행 컨테이너, api, 러너를 이 순서로 올린다. 하나씩은 `wjbid-sandbox`, `wjbid-be`, `wjbid-agent`.
+2. `WJBID_COMMIT=<main 커밋> ./deploy.sh wjbid` 로 실행 컨테이너, api, 러너를 이 순서로 올린다. 하나씩은 `wjbid-sandbox`, `wjbid-be`, `wjbid-agent`. `origin/main` 에 없는 커밋은 거절하고, 그 커밋으로 체크아웃한 별도 worktree(`~/.cache/aimbase-wjbid-build`)에서 빌드한다(배포 구조는 § 2-23). 서비스별 커밋은 서버 `deploy-backup/deployed.log` 에 남는다(브랜치 규칙은 [Aimbase 개발 인계서](../인계/Aimbase_개발_인계서.md) § 5).
 3. 스크립트가 바꾸기 전 이미지를 `pre-<시각>` 태그로 남기고 되돌리는 명령을 출력한다. 배포가 healthy 로 끝나면 이미지마다 최근 `PRE_IMAGE_KEEP` 개(기본 2)만 남기고 오래된 `pre-<시각>` 태그를 지운다(CR-201, § 2-10 되돌리기). 바꾸기 전 compose 는 서버 `deploy-backup/` 에 남는다.
 
 스크립트가 쓸 패키지 추가: 운영 망에서 스크립트가 패키지를 내려받을 수 없으므로 이미지에 미리 넣습니다. `skill-sandbox/Dockerfile` 의 `pip install`(Python), `npm install -g`(Node), `apt-get install`(시스템) 줄에 추가하고 `./deploy.sh sandbox` 로 다시 만듭니다. 지금 들어 있는 것은 그 파일이 정본입니다.
@@ -510,7 +510,8 @@ Claude Code 스킬 묶음(`.skill`, `.zip`)을 그대로 올려 모든 테넌트
 5. `CHAWS_COMMIT=<커밋> ./deploy.sh chaws-agent`: 실행기. 실행기 기록에 `Agent registered successfully: name=cli-runner-bp-wms` 가 나오면 된 것
 6. 계정 1년 토큰(아래)
 7. `bootstrap connections`: 1년 토큰을 넣은 계정(실행기의 `claude-accounts` 아래 토큰 파일 `oauth-token.json` 이 있는 폴더)마다 CLI 커넥션(`cli-runner-bp-wms-<계정>`, `config_dir` 만 다름)과 묶음 `cli-runner-bp-wms-rr`(`ROUND_ROBIN`). 목록을 손으로 줄 때는 `ACCOUNTS="work01 work02"`
-8. `bootstrap workflow < <워크플로우 JSON>`: 등록하거나 고친다. 단계 `opinion` 의 커넥션은 `cli-runner-bp-wms-work01`
+8. `bootstrap workflow < <워크플로우 JSON>`: 등록하거나 고친다. 단계 `opinion`, `compose` 의 커넥션은 `cli-runner-bp-wms-work01`
+   - 연결 안내문(`system_prompt_override`)을 쓰는 기능은 `bootstrap prompt <대상> <묶음> < <안내문 파일>` 로 묶음의 커넥션마다 안내문만 바꾼다(bp-wms 재배치 계획 `prompt wms cli-runner-bp-wms-relocation-plan-rr`). 다른 설정은 그대로 둔다
 9. `bootstrap smoke`: bp-wms 가 부르는 길(망 `aimbase-apps`, 소비앱 키)로 워크플로우를 한 번 돌려 상태와 결과를 찍는다
 
 `bootstrap` 은 이미 된 일을 건너뛰어 다시 돌려도 됩니다. 응답 본문에 키가 섞여 있어 오류일 때도 `message` 만 찍습니다.
@@ -532,7 +533,7 @@ ssh -t chaws 'cd /home/ubuntu/aimbase && bash build/chaws-bootstrap.sh token wms
 ssh -t chaws 'cd /home/ubuntu/aimbase && bash build/chaws-bootstrap.sh token wms work04'
 ```
 
-**고치기**: `./deploy.sh chaws-be` 는 api 만, `./deploy.sh chaws-agent` 는 실행기만 다시 만듭니다(`--no-deps`). 올릴 커밋은 `CHAWS_COMMIT` 으로 줍니다. 맥 작업 폴더에는 다른 창의 덜 된 변경이 섞여 있어, 그 커밋만 받은 별도 worktree(`~/.cache/aimbase-chaws-build`)에서 jar 를 빌드하고 Dockerfile, compose, 설치 스크립트도 거기서 보냅니다. 무엇이 도는지는 서버 `deploy-backup/deployed.log` 에 서비스별 커밋으로 남습니다. db, redis 와 운영 3PL 컨테이너는 다시 만들지 않습니다. 운영 3PL 의 자동 배포는 자기 서비스만 다시 만들고 꼬리표 없는 이미지만 지워 Aimbase 와 겹치지 않습니다.
+**고치기**: `./deploy.sh chaws-be` 는 api 만, `./deploy.sh chaws-agent` 는 실행기만 다시 만듭니다(`--no-deps`). 올릴 커밋은 `CHAWS_COMMIT` 으로 주며, `origin/main` 에 병합된 커밋만 허용합니다(브랜치 규칙은 [Aimbase 개발 인계서](../인계/Aimbase_개발_인계서.md) § 5). 맥 작업 폴더에는 다른 창의 덜 된 변경이 섞여 있어, 그 커밋만 받은 별도 worktree(`~/.cache/aimbase-chaws-build`)에서 jar 를 빌드하고(배포 구조는 § 2-23) Dockerfile, compose, 설치 스크립트도 거기서 보냅니다. 무엇이 도는지는 서버 `deploy-backup/deployed.log` 에 서비스별 커밋으로 남습니다. db, redis 와 운영 3PL 컨테이너는 다시 만들지 않습니다. 운영 3PL 의 자동 배포는 자기 서비스만 다시 만들고 꼬리표 없는 이미지만 지워 Aimbase 와 겹치지 않습니다.
 
 **되돌리기**: 배포 때 앞 이미지에 `pre-<시각>` 꼬리표를 붙이고 되돌리는 명령을 찍습니다(`docker tag aimbase-api:pre-<시각> aimbase-api:latest && docker compose up -d --no-deps --force-recreate api`). 앞 compose 는 `deploy-backup/docker-compose.yml.<시각>` 에 있습니다.
 
@@ -1074,6 +1075,64 @@ location = /api/v1/chat/voice/stream {
 - 수신자는 계정 폴더의 관리 주체로 가릅니다. 테넌트가 넣은 계정은 그 테넌트의 수신자(§ 3-1), Aimbase 관리 계정은 위 런타임 설정입니다.
 - 발송은 bp-notification 입니다(`notification.base-url`, `notification.api-key`, 시간 제한 `aimbase.runner.token-expiry.send-timeout` 기본 10초). 키가 없거나 발송이 하나라도 실패하면 보낸 기록을 남기지 않아 다음 날 다시 보냅니다.
 - bp-notification 에 Aimbase 솔루션 키와 양식 둘(변수 `runner`, `account`, `expiresOn`, `daysLeft`)이 등록돼 있어야 합니다.
+
+### 2-23. 소비앱별 운영 서버 배포와 서버 추가
+
+소비앱마다 운영 서버를 따로 둡니다(운영 3PL 서버 `chaws`, 우진비드 AWS 서버 `wjbid`). LexFlow, AXOPM 등도 같은 방식으로 추가합니다. 소스는 하나이며, 운영 서버에는 `origin/main` 에 병합된 커밋만 배포합니다. 개발기 59 는 이 방식이 아니라 맥 작업 폴더를 빌드합니다.
+
+| 순번 | 파일 | 내용 |
+|---|---|---|
+| 1 | `deploy.sh` | 배포 입구. `<서버>-<대상>` 형식의 이름이면 아래 배포 순서를 실행합니다 |
+| 2 | `deploy/release.sh` | 모든 운영 서버가 함께 쓰는 배포 순서 |
+| 3 | `deploy/servers/<서버>.sh` | 서버별 값과 배포 전 확인 |
+| 4 | `docker-compose.<서버>.yml` | 서버별 컨테이너 구성. 서버에는 `docker-compose.yml` 로 둡니다 |
+
+**배포 명령**: `<서버>_COMMIT=<main 커밋> ./deploy.sh <서버>-<대상>`. 예: `CHAWS_COMMIT=origin/main ./deploy.sh chaws-be`
+
+| 순번 | 대상 | 배포 내용 |
+|---|---|---|
+| 1 | (비움) | 서버 파일의 `GROUP` 에 적힌 대상을 차례로 배포. 예: `./deploy.sh wjbid` |
+| 2 | `be` | api. 서버 파일의 `BASE_SERVICES` 를 먼저 기동하고 `SEND_FILES` 도 서버 `build/` 에 둡니다 |
+| 3 | `agent`, `agent-<이름>` | 실행기 `aimbase-agent`, `aimbase-agent-<이름>` |
+| 4 | `tts`, `sandbox` | `tts-sidecar`, `skill-sandbox` |
+| 5 | `bootstrap` | `SEND_FILES` 만 서버 `build/` 에 둡니다. 서비스는 다시 생성하지 않습니다 |
+| 6 | `init` | 서버 파일의 `server_init`. 처음 한 번 폴더와 비밀값 파일을 생성합니다 |
+| 7 | 그 밖 | compose 서비스 이름 그대로 |
+
+**배포 순서**(서비스 하나):
+
+1. 서버 파일의 `server_check` 로 비밀값 파일과 키를 확인합니다. 빠진 것이 있으면 배포하지 않습니다.
+2. 지정한 커밋이 `origin/main` 에 있는지 확인하고, 그 커밋을 별도 worktree(`~/.cache/aimbase-<서버>-build`)에 체크아웃합니다.
+3. 그 커밋의 compose 에서 서비스의 `build` 설정을 읽어 재료를 전송합니다. context 가 `./build/backend` 이면 그 모듈의 jar 와 Dockerfile, `./build/<폴더>` 이면 그 커밋의 `<폴더>` 파일입니다.
+4. compose 를 서버에 반영합니다. 이전 파일은 `deploy-backup/` 에 보관합니다.
+5. 이전 이미지에 `pre-<시각>` 태그를 붙이고 되돌리기 명령을 출력합니다.
+6. 서버에서 이미지를 빌드하고, 서버 파일에 `server_before_up` 이 있으면 실행한 뒤 그 서비스만 다시 생성합니다(`--no-deps`).
+7. `healthy` 를 확인한 뒤 서비스와 커밋을 `deploy-backup/deployed.log` 에 기록하고, 이미지마다 최근 `PRE_IMAGE_KEEP`(기본 2)개의 `pre-` 태그만 보관합니다.
+
+**서버 파일 값**:
+
+| 순번 | 값 | 내용 |
+|---|---|---|
+| 1 | `LABEL` | 안내에 쓰는 서버 이름 |
+| 2 | `HOST`, `HOST_KEY` | ssh 접속 계정과 주소, 열쇠 파일 |
+| 3 | `HOST_DIR` | 서버의 Aimbase 폴더 |
+| 4 | `COMPOSE` | 저장소의 compose 파일 이름 |
+| 5 | `GROUP` | 대상을 비웠을 때 배포할 대상과 순서 |
+| 6 | `BASE_SERVICES` | api 배포 전에 기동해 둘 서비스(DB, Redis, 문서 해석기 등) |
+| 7 | `SEND_FILES` | api 배포와 `bootstrap` 때 서버 `build/` 에 둘 파일 |
+| 8 | `server_check` | 서비스별 배포 전 확인. `srv_require "<확인 명령>" "<안내>"` 로 기재합니다 |
+| 9 | `server_init` | 처음 한 번 실행할 준비 작업(없어도 됩니다) |
+| 10 | `server_before_up` | 이미지를 빌드한 뒤 컨테이너를 다시 생성하기 전에 서버에서 할 작업(없어도 됩니다). 예: `wjbid` 실행기의 Codex 계정 폴더 소유자 맞추기(CR-210) |
+
+**새 소비앱 서버 추가**:
+
+1. 서버에 Docker 와 Docker Compose 를 설치하고, ssh 접속 계정과 Aimbase 폴더를 준비합니다.
+2. `docker-compose.<서버>.yml` 을 작성합니다. 배포하는 서비스에는 `image` 와 `build`(context, dockerfile)를 기재합니다. `chaws`, `wjbid` 의 compose 를 참고합니다.
+3. `deploy/servers/<서버>.sh` 를 작성합니다. 값의 뜻은 `deploy/servers/chaws.sh` 에 있습니다.
+4. 서버에 비밀값 파일을 작성합니다(§ 2-9).
+5. 두 파일을 `dev` 에 병합해 확인한 뒤 `main` 에 병합합니다.
+6. `<서버>_COMMIT=origin/main ./deploy.sh <서버>` 로 배포합니다(`server_init` 이 있으면 `<서버>-init` 을 먼저 실행).
+7. 테넌트를 생성하고(§ 2-1) 실행기 계정을 등록합니다(§ 2-22). 그 소비앱 담당 인계서는 `docs/인계/` 에 작성합니다.
 
 ---
 
@@ -2367,6 +2426,7 @@ psql -U platform -h localhost -p 5432 aimbase_master \
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.50.0 | 2026-12-04 | **CR-211 소비앱별 운영 서버 배포 구조** (§ 2-8, § 2-10, § 2-23). 우진비드 AWS 서버도 운영 3PL 서버와 같이 `WJBID_COMMIT` 으로 커밋을 지정해 별도 worktree 에서 빌드하고 `deployed.log` 에 기록합니다. 두 서버 모두 `origin/main` 에 없는 커밋은 거절합니다. 브랜치 규칙은 `docs/인계/Aimbase_개발_인계서.md` § 5 입니다. 배포 순서를 `deploy/release.sh` 하나로 통합하고 서버마다 다른 값은 `deploy/servers/<서버>.sh` 로 분리했습니다. 명령(`chaws-be`, `wjbid` 등)과 커밋 지정(`CHAWS_COMMIT`, `WJBID_COMMIT`)은 그대로입니다. 우진비드 AWS 서버도 그 서비스만 다시 생성하고(`--no-deps`), api 배포 전에 문서 해석기를 기동합니다. 운영 3PL 서버 설치 스크립트는 bp-wms 워크플로우를 다시 등록할 때 `compose` 단계에도 커넥션을 넣고, 연결 안내문을 바꾸는 `prompt` 단계를 둡니다(§ 2-10) |
 | v3.49.2 | 2026-12-02 | **CR-213 기본 모델과 예비 모델** (§ 2-14). 기본 모델 claude-sonnet-5-5, 예비 모델 설정 `llm.fallback-models`, 모델이 종료될 때 바꿀 곳, API 키 방식 Claude 연결의 요청값 |
 | v3.49.1 | 2026-12-02 | **CR-212 Codex LLM_CALL 도구 없음** (§ 2-9). Codex 연결의 워크플로우 `LLM_CALL` 단계는 도구 없이 돈다 |
 | v3.49.0 | 2026-11-30 | **CR-210 실행기 Codex CLI 계정** (§ 2-9). Codex 계정 로그인, Codex CLI 연결 만들기, 실행기 Codex 설정, 사용 한도 확인 |
