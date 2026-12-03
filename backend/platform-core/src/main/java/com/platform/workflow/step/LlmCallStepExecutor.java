@@ -3,6 +3,8 @@ package com.platform.workflow.step;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.platform.companydb.CompanyDbChannelAdapter;
+import com.platform.companydb.CompanyDbScopes;
 import com.platform.llm.ConnectionAdapterFactory;
 import com.platform.llm.adapter.LLMAdapter;
 import com.platform.llm.adapter.StructuredOutputNormalizer;
@@ -69,6 +71,9 @@ public class LlmCallStepExecutor implements StepExecutor {
     private final com.platform.agent.ActiveCliWorkerRegistry workerRegistry;
     /** CR-216: 강제 취소된 run 이면 LLM 을 부르지 않는다(BIZ-319). null 이면 보지 않는다(테스트 편의 생성자). */
     private final com.platform.workflow.WorkflowCancellationRegistry cancelRegistry;
+    /** CR-215: config.db_connections 조회 범위. null 이면 범위를 열지 않는다(테스트 편의 3-arg 생성자). */
+    private final CompanyDbScopes companyDbScopes;
+    static final String DB_CONNECTIONS = "db_connections";
 
     @org.springframework.beans.factory.annotation.Autowired
     public LlmCallStepExecutor(ModelRouter modelRouter, ConnectionAdapterFactory connectionAdapterFactory,
@@ -80,7 +85,8 @@ public class LlmCallStepExecutor implements StepExecutor {
                                 org.springframework.beans.factory.ObjectProvider<StepAttachmentResolver> attachmentResolverProvider,
                                 org.springframework.beans.factory.ObjectProvider<com.platform.llm.ConnectionGroupSelector> groupSelectorProvider,
                                 org.springframework.beans.factory.ObjectProvider<com.platform.agent.ActiveCliWorkerRegistry> workerRegistryProvider,
-                                org.springframework.beans.factory.ObjectProvider<com.platform.workflow.WorkflowCancellationRegistry> cancelRegistryProvider) {
+                                org.springframework.beans.factory.ObjectProvider<com.platform.workflow.WorkflowCancellationRegistry> cancelRegistryProvider,
+                                org.springframework.beans.factory.ObjectProvider<CompanyDbScopes> companyDbScopesProvider) {
         this.modelRouter = modelRouter;
         this.promptTemplateService = promptTemplateService;
         this.connectionAdapterFactory = connectionAdapterFactory;
@@ -93,6 +99,7 @@ public class LlmCallStepExecutor implements StepExecutor {
         this.groupSelector = groupSelectorProvider != null ? groupSelectorProvider.getIfAvailable() : null;
         this.workerRegistry = workerRegistryProvider != null ? workerRegistryProvider.getIfAvailable() : null;
         this.cancelRegistry = cancelRegistryProvider != null ? cancelRegistryProvider.getIfAvailable() : null;
+        this.companyDbScopes = companyDbScopesProvider != null ? companyDbScopesProvider.getIfAvailable() : null;
     }
 
     /** 취소 표식 보관소 없이 만드는 생성자(테스트 편의). */
@@ -106,7 +113,7 @@ public class LlmCallStepExecutor implements StepExecutor {
                                 org.springframework.beans.factory.ObjectProvider<com.platform.llm.ConnectionGroupSelector> groupSelectorProvider,
                                 org.springframework.beans.factory.ObjectProvider<com.platform.agent.ActiveCliWorkerRegistry> workerRegistryProvider) {
         this(modelRouter, connectionAdapterFactory, promptTemplateService, eventPublisherProvider, eventRecorderProvider,
-                schemaValidator, stepSkillsProvider, attachmentResolverProvider, groupSelectorProvider, workerRegistryProvider, null);
+                schemaValidator, stepSkillsProvider, attachmentResolverProvider, groupSelectorProvider, workerRegistryProvider, null, null);
     }
 
     /** 실행 중 작업자 목록 없이 만드는 생성자(테스트 편의). */
@@ -119,7 +126,7 @@ public class LlmCallStepExecutor implements StepExecutor {
                                 org.springframework.beans.factory.ObjectProvider<StepAttachmentResolver> attachmentResolverProvider,
                                 org.springframework.beans.factory.ObjectProvider<com.platform.llm.ConnectionGroupSelector> groupSelectorProvider) {
         this(modelRouter, connectionAdapterFactory, promptTemplateService, eventPublisherProvider, eventRecorderProvider,
-                schemaValidator, stepSkillsProvider, attachmentResolverProvider, groupSelectorProvider, null);
+                schemaValidator, stepSkillsProvider, attachmentResolverProvider, groupSelectorProvider, null, null, null);
     }
 
     /** 하위 호환: eventPublisher/eventRecorder 없는 3-arg 생성자 (기존 테스트/비스트리밍 사용처). */
@@ -136,6 +143,7 @@ public class LlmCallStepExecutor implements StepExecutor {
         this.groupSelector = null;
         this.workerRegistry = null;
         this.cancelRegistry = null;
+        this.companyDbScopes = null;
     }
 
     @Override
@@ -162,17 +170,52 @@ public class LlmCallStepExecutor implements StepExecutor {
                 && cancelRegistry.isForceCancelled(context.workflowRunId())) {
             throw new com.platform.workflow.WorkflowRunCancelledException(context.workflowRunId());
         }
-        Object groupId = step.config().get("connection_group_id");
-        if (groupId instanceof String g && !g.isBlank()) {
-            if (groupSelector == null) {
-                throw new IllegalStateException("LLM_CALL step '" + step.id() + "': connection_group_id 를 실행할 수 없다(그룹 선택기 없음)");
+        List<String> dbConnections = companyDbConnections(step.config().get(DB_CONNECTIONS), context);
+        try (CompanyDbScopes.Opened ignored = openCompanyDbScope(step, context, dbConnections)) {
+            Object groupId = step.config().get("connection_group_id");
+            if (groupId instanceof String g && !g.isBlank()) {
+                if (groupSelector == null) {
+                    throw new IllegalStateException("LLM_CALL step '" + step.id() + "': connection_group_id 를 실행할 수 없다(그룹 선택기 없음)");
+                }
+                return groupSelector.execute(g, context.workflowRunId(),
+                        connId -> executeWith(step, context, connId, dbConnections));
             }
-            return groupSelector.execute(g, context.workflowRunId(), connId -> executeWith(step, context, connId));
+            return executeWith(step, context, (String) step.config().get("connection_id"), dbConnections);
         }
-        return executeWith(step, context, (String) step.config().get("connection_id"));
     }
 
-    private Map<String, Object> executeWith(WorkflowStep step, StepContext context, String connectionId) {
+    /**
+     * CR-215: config.db_connections 를 연결 번호 목록으로. 목록, 쉼표로 이은 글, 그 둘을 가리키는 템플릿을 받는다.
+     * 빈 값과 겹친 번호는 뺀다. 없는 연결인지는 여기서 보지 않는다(도구가 그 호출만 오류로 돌려준다).
+     */
+    static List<String> companyDbConnections(Object raw, StepContext context) {
+        if (raw == null) return List.of();
+        Object value = raw;
+        if (raw instanceof String s) {
+            Object resolved = context.resolveObject(s);
+            value = resolved != null ? resolved : context.resolve(s);
+        }
+        Set<String> ids = new LinkedHashSet<>();
+        if (value instanceof Collection<?> items) {
+            for (Object item : items) {
+                if (item instanceof String id && !id.isBlank()) ids.add(id.trim());
+            }
+        } else if (value instanceof String text) {
+            for (String id : text.split(",")) {
+                if (!id.isBlank()) ids.add(id.trim());
+            }
+        }
+        return List.copyOf(ids);
+    }
+
+    private CompanyDbScopes.Opened openCompanyDbScope(WorkflowStep step, StepContext context, List<String> dbConnections) {
+        if (dbConnections.isEmpty() || companyDbScopes == null) return () -> { };
+        return companyDbScopes.open(com.platform.tenant.TenantContext.getTenantId(), context.workflowRunId(),
+                step.id(), dbConnections);
+    }
+
+    private Map<String, Object> executeWith(WorkflowStep step, StepContext context, String connectionId,
+                                            List<String> dbConnections) {
         Map<String, Object> config = step.config();
 
         String model = config.containsKey("model") ? (String) config.get("model") : "auto";
@@ -199,6 +242,15 @@ public class LlmCallStepExecutor implements StepExecutor {
         } else {
             resolvedModel = modelRouter.resolveModelId(model);
             adapter = modelRouter.route(new LLMRequest(resolvedModel, List.of()));
+        }
+        if (!dbConnections.isEmpty()) {
+            // CR-215 BIZ-318: CLI 만 통로로 서버 도구를 부른다. API 연결 LLM_CALL 은 도구 없이 한 번 답하는 단계다
+            if (connectionId != null && !connectionId.isBlank() && connectionAdapterFactory.isCliConnection(connectionId)) {
+                adapter = new CompanyDbChannelAdapter(adapter, context.workflowRunId());
+            } else {
+                log.warn("LLM_CALL step '{}': db_connections ignored, connection '{}' is not a CLI connection",
+                        step.id(), connectionId);
+            }
         }
 
         // CR-159: 단계에 붙인 사진, PDF 를 프롬프트와 같은 사용자 메시지의 그림, 문서 블록으로 보낸다.

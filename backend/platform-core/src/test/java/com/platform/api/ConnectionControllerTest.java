@@ -35,7 +35,8 @@ class ConnectionControllerTest {
         controller = new ConnectionController(connectionRepository,
                 mock(AdapterRegistry.class),
                 mock(ConnectionAdapterFactory.class),
-                mock(ConnectionManagementService.class));
+                mock(ConnectionManagementService.class),
+                mock(com.platform.companydb.CompanyDbConnectionTester.class));
         when(connectionRepository.save(any(ConnectionEntity.class))).thenAnswer(inv -> inv.getArgument(0));
     }
 

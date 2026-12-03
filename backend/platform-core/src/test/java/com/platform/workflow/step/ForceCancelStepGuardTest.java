@@ -54,7 +54,7 @@ class ForceCancelStepGuardTest {
         ModelRouter router = mock(ModelRouter.class);
         ConnectionAdapterFactory factory = mock(ConnectionAdapterFactory.class);
         LlmCallStepExecutor executor = new LlmCallStepExecutor(router, factory, mock(PromptTemplateService.class),
-                null, null, new SchemaValidator(new ObjectMapper()), null, null, null, null, provider(registry));
+                null, null, new SchemaValidator(new ObjectMapper()), null, null, null, null, provider(registry), null);
         registry.markForceCancelled(RUN);
         WorkflowStep step = new WorkflowStep("final.gen.1", "gen", WorkflowStep.StepType.LLM_CALL,
                 Map.of("connection_id", "conn-1", "prompt", "hi"), List.of(), null, null, null);

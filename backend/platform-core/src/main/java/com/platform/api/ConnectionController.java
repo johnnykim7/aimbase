@@ -2,6 +2,8 @@ package com.platform.api;
 
 import com.platform.action.AdapterRegistry;
 import com.platform.action.model.HealthStatus;
+import com.platform.companydb.CompanyDbConfig;
+import com.platform.companydb.CompanyDbConnectionTester;
 import com.platform.domain.ConnectionEntity;
 import com.platform.llm.ConnectionAdapterFactory;
 import com.platform.llm.ConnectionManagementService;
@@ -27,15 +29,18 @@ public class ConnectionController {
     private final AdapterRegistry adapterRegistry;
     private final ConnectionAdapterFactory connectionAdapterFactory;
     private final ConnectionManagementService connectionManagementService;
+    private final CompanyDbConnectionTester companyDbTester;
 
     public ConnectionController(ConnectionRepository connectionRepository,
                                  AdapterRegistry adapterRegistry,
                                  ConnectionAdapterFactory connectionAdapterFactory,
-                                 ConnectionManagementService connectionManagementService) {
+                                 ConnectionManagementService connectionManagementService,
+                                 CompanyDbConnectionTester companyDbTester) {
         this.connectionRepository = connectionRepository;
         this.adapterRegistry = adapterRegistry;
         this.connectionAdapterFactory = connectionAdapterFactory;
         this.connectionManagementService = connectionManagementService;
+        this.companyDbTester = companyDbTester;
     }
 
     @GetMapping
@@ -59,6 +64,13 @@ public class ConnectionController {
     @Operation(summary = "연결 생성")
     public ApiResponse<ConnectionEntity> create(@Valid @RequestBody ConnectionRequest request) {
         connectionManagementService.checkTenantCanModifyConnections();
+        if (CompanyDbConfig.TYPE.equals(request.type())) {
+            // CR-215 BIZ-316: 가린 값은 저장된 비밀번호를 쓰라는 뜻이라, 저장된 것이 없는 생성에서는 빠진 것과 같다
+            if (ConnectionSecretMasker.isMasked(request.config())) {
+                throw new CompanyDbConfig.InvalidCompanyDbConfig(CompanyDbConfig.MISSING_FIELDS);
+            }
+            CompanyDbConfig.parse(request.adapter(), request.config());
+        }
         ConnectionEntity entity = new ConnectionEntity();
         entity.setId(request.id() != null && !request.id().isBlank()
                 ? request.id()
@@ -88,9 +100,27 @@ public class ConnectionController {
         ConnectionEntity entity = connectionRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Connection not found: " + id));
         entity.setName(request.name());
-        entity.setConfig(ConnectionSecretMasker.keepStoredAuthValue(request.config(), entity.getConfig()));
+        entity.setConfig(CompanyDbConfig.isCompanyDb(entity)
+                ? companyDbConfigForUpdate(entity, request.config())
+                : ConnectionSecretMasker.keepStoredAuthValue(request.config(), entity.getConfig()));
         connectionAdapterFactory.evict(id);  // API Key 변경 시 캐시 무효화
         return ApiResponse.ok(ConnectionSecretMasker.masked(connectionRepository.save(entity)));
+    }
+
+    /**
+     * CR-215 BIZ-316: 비밀번호가 없거나 가린 값이면 저장된 비밀번호를 쓴다. 접속 대상(host, port, database,
+     * username)을 바꾸면서 새 비밀번호를 주지 않으면 거절한다. 저장된 비밀번호가 다른 대상으로 가지 않게 한다.
+     */
+    private static Map<String, Object> companyDbConfigForUpdate(ConnectionEntity entity, Map<String, Object> incoming) {
+        boolean newPassword = ConnectionSecretMasker.hasNewPassword(incoming);
+        Map<String, Object> config = newPassword
+                ? incoming
+                : ConnectionSecretMasker.withStoredPassword(incoming, entity.getConfig());
+        CompanyDbConfig.parse(entity.getAdapter(), config);
+        if (!newPassword && !CompanyDbConfig.sameTarget(incoming, entity.getConfig())) {
+            throw new CompanyDbConfig.InvalidCompanyDbConfig(CompanyDbConfig.PASSWORD_REQUIRED_FOR_NEW_TARGET);
+        }
+        return config;
     }
 
     @DeleteMapping("/{id}")
@@ -108,6 +138,13 @@ public class ConnectionController {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Connection not found: " + id));
 
         try {
+            if (CompanyDbConfig.isCompanyDb(entity)) {
+                // CR-215 BIZ-317: 접속 실패와 쓰기 권한도 HTTP 200 결과로 돌려준다(bp-office 계약 v1 5-4)
+                CompanyDbConnectionTester.Result result = companyDbTester.test(entity);
+                entity.setStatus(result.ok() ? "connected" : "error");
+                connectionRepository.save(entity);
+                return ApiResponse.ok(result.toResponse());
+            }
             HealthStatus health;
             if ("llm".equals(entity.getType())) {
                 // CR-008: LLM 연결은 실제 API 호출로 검증
