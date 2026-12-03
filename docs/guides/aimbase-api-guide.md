@@ -1,6 +1,6 @@
 # Aimbase REST API 통합 가이드
 
-> **v3.49.5** | 2026-12-04 | Aimbase v8.18.0 기준
+> **v3.50.0** | 2026-12-04 | Aimbase v8.18.0 기준
 
 Swagger만으로는 알 수 없는 시나리오별 흐름, 파라미터 조합, 주의사항을 다룹니다.
 
@@ -3711,10 +3711,50 @@ curl -X POST .../api/v1/conversations/purge -H "X-API-Key: $API_KEY" -H "Content
 - 브라우저에 캐시된 v1.0.0 이전 위젯은 시스템 메시지로 보내고, 서버는 그대로 받습니다
 - 위젯 기능이 요청 칸을 더할 때(`extra`) `screen_context` 를 덮지 못합니다
 
+## 42. 회사 시스템 DB 연결과 읽기 [CR-215]
+
+소비앱이 회사 시스템 DB 읽기 계정을 Aimbase 연결로 등록하고, 워크플로우의 AI 단계가 그 계정으로 읽게 합니다. 비밀번호는 Aimbase 에만 있고 응답과 AI 에게 다시 나가지 않습니다.
+
+### 42-1. 등록과 접속 정보 바꾸기
+
+```bash
+curl -X POST /api/v1/connections \
+  -H "X-API-Key: $KEY" -H "X-Tenant-Id: $TENANT" -H "Content-Type: application/json" \
+  -d '{"name":"ERP 읽기","adapter":"postgresql","type":"DATABASE",
+       "config":{"host":"10.0.0.5","port":5432,"database":"erp","username":"erp_ro","password":"<비밀번호>"}}'
+```
+
+- 다섯 값이 모두 있어야 합니다. `port` 는 1 ~ 65535 정수, `adapter` 는 지금 `postgresql` 만 받습니다. 아니면 400 입니다
+- 목록, 상세, 생성, 수정 응답의 `config.password` 는 `"***"` 입니다
+- `PUT /api/v1/connections/{id}` 에서 `password` 를 비우거나 `"***"` 로 보내면 저장된 값을 씁니다. `host`, `port`, `database`, `username` 중 하나라도 바꾸면 새 `password` 를 함께 보내야 하고, 없으면 400 입니다
+
+### 42-2. 연결 시험
+
+`POST /api/v1/connections/{id}/test` 는 실제로 접속하고 그 계정의 쓰기 권한을 조사합니다. 아무것도 쓰지 않습니다.
+
+```json
+{ "ok": false, "latencyMs": 41, "connected": true, "writable": true,
+  "write_privileges": ["CREATE ON SCHEMA public", "INSERT ON public.orders"], "write_privilege_count": 37,
+  "reason": null, "tested_at": "2026-12-04T09:10:11.123+09:00" }
+```
+
+- `ok` 는 접속에 성공하고 쓰기 권한이 없을 때만 true 입니다
+- 접속에 실패해도 200 이고 `connected: false`, 이유는 `reason` 입니다
+- 쓰기 권한은 슈퍼유저, 역할 만들기, DB 만들기 속성, 표와 뷰의 INSERT, UPDATE, DELETE, TRUNCATE, 스키마 CREATE 입니다. PostgreSQL 14 까지는 `public` 스키마 CREATE 가 모두에게 열려 있으니 `REVOKE CREATE ON SCHEMA public FROM PUBLIC` 으로 닫습니다
+
+### 42-3. 워크플로우에서 읽기
+
+1. DB 를 읽을 LLM_CALL 단계 config 에 `"db_connections": "{{input.companySystems}}"` 를 적습니다. 단계 연결은 Claude CLI 나 Codex CLI 연결이어야 합니다
+2. 실행 입력 `companySystems` 에 연결 번호 목록을 넣습니다
+3. 지시문에는 접속값 대신 「회사 시스템 자료는 company_db_query 도구로 읽는다. connection_id 는 연결 번호, sql 은 SELECT 나 WITH 로 시작하는 한 문장」 이라고 적습니다
+
+도구 입력은 `{"connection_id": "...", "sql": "SELECT ..."}`, 결과는 `{"connection_id", "columns", "rows", "row_count", "truncated"}` 입니다. 범위 밖 연결, 둘 이상의 문장, 쓰기 문장, 시한 초과, 접속 실패는 도구 오류로 돌아가고 단계는 이어집니다. 문장 시한은 30초, 최대 행은 500 행입니다(플랫폼 설정 `company-db.*`).
+
 ## 변경 이력
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.50.0 | 2026-12-04 | **CR-215 회사 시스템 DB 연결과 읽기** (§ 42). DATABASE 연결 등록과 비밀번호 가림, 실제 접속과 쓰기 권한을 보는 연결 시험, LLM_CALL `db_connections` 와 서버 도구 `company_db_query` |
 | v3.49.5 | 2026-12-04 | **CR-216 강제 취소의 끝 상태** (§ 4-7 강제 취소). `force=true` 로 취소된 run 은 그 뒤 LLM 호출을 새로 띄우지 않고 상태가 `completed` 로 바뀌지 않는다. 끝 이벤트와 회신은 한 번, 하위 워크플로우 자식 run 포함. 경로, 칸, 응답 모양은 그대로 |
 | v3.49.4 | 2026-12-04 | **CR-214 LLM_CALL 의 대화와 객체 값** (§ 4-1). LLM_CALL 은 요청마다 새 대화이고(CLI 연결 포함), 글 안에 넣는 객체와 목록 값은 JSON 으로 들어갑니다 |
 | v3.49.3 | 2026-12-03 | **CR-213 CLI 계정 사용 막힘 오류** (§ 25-3). 오류 머리 `cli_account_disabled`. 연결 묶음은 그 커넥션을 5분 빼고 다음으로 넘기고, 단일 커넥션 비실시간은 503 |

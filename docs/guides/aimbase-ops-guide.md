@@ -1,6 +1,6 @@
 # Aimbase 운용 가이드
 
-> **v3.50.1** | 2026-12-04 | Aimbase v8.18.0 기준
+> **v3.51.0** | 2026-12-04 | Aimbase v8.18.0 기준
 
 Aimbase 플랫폼을 운영하기 위한 관리자 가이드입니다.
 소비앱 연동은 [aimbase-api-guide.md](aimbase-api-guide.md)를 참조하세요.
@@ -1153,7 +1153,9 @@ LLM 프로바이더(Anthropic, OpenAI, Ollama 등) 및 외부 어댑터(HTTP, SE
 | 상세 | `GET /connections/{id}` | 설정 상세 |
 | 수정 | `PUT /connections/{id}` | 키, 모델 변경 |
 | 삭제 | `DELETE /connections/{id}` | 연결 제거 |
-| 테스트 | `POST /connections/{id}/test` | 연결 상태 확인 |
+| 테스트 | `POST /connections/{id}/test` | 연결 상태 확인. 회사 시스템 DB 연결은 실제로 접속해 쓰기 권한까지 본다 |
+
+**회사 시스템 DB 연결 (CR-215)**: 소비앱의 회사가 AI 에게 읽게 할 업무 DB 읽기 계정이다. `type` `DATABASE`, `adapter` `postgresql`, config `host`, `port`, `database`, `username`, `password`. 화면과 API 응답의 비밀번호는 `***` 이고, 화면에서 저장해도 저장된 비밀번호가 그대로다. 주소, 포트, DB 이름, 계정을 바꾸면 비밀번호를 다시 넣어야 한다. 시험 결과 `writable: true` 면 그 계정에서 `write_privileges` 의 권한을 거둔다. 조회 시한과 최대 행 수는 플랫폼 설정 `company-db.connect-timeout-seconds`(5), `company-db.query-timeout-seconds`(30), `company-db.max-rows`(500) 이다.
 
 **LLM Connection 생성 예시**:
 
@@ -2426,6 +2428,7 @@ psql -U platform -h localhost -p 5432 aimbase_master \
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.51.0 | 2026-12-04 | **CR-215 회사 시스템 DB 연결** (§ 3-1). DATABASE 연결, 비밀번호 가림, 쓰기 권한을 보는 연결 시험, 플랫폼 설정 `company-db.*` |
 | v3.50.1 | 2026-12-04 | **CR-216 토큰 스크립트** (시나리오 H). `cli-token.py` 가 좁은 터미널에서 꺾여 찍힌 토큰과 두 줄로 붙여 넣은 토큰을 이어 받는다 |
 | v3.50.0 | 2026-12-04 | **CR-211 소비앱별 운영 서버 배포 구조** (§ 2-8, § 2-10, § 2-23). 우진비드 AWS 서버도 운영 3PL 서버와 같이 `WJBID_COMMIT` 으로 커밋을 지정해 별도 worktree 에서 빌드하고 `deployed.log` 에 기록합니다. 두 서버 모두 `origin/main` 에 없는 커밋은 거절합니다. 브랜치 규칙은 `docs/인계/Aimbase_개발_인계서.md` § 5 입니다. 배포 순서를 `deploy/release.sh` 하나로 통합하고 서버마다 다른 값은 `deploy/servers/<서버>.sh` 로 분리했습니다. 명령(`chaws-be`, `wjbid` 등)과 커밋 지정(`CHAWS_COMMIT`, `WJBID_COMMIT`)은 그대로입니다. 우진비드 AWS 서버도 그 서비스만 다시 생성하고(`--no-deps`), api 배포 전에 문서 해석기를 기동합니다. 운영 3PL 서버 설치 스크립트는 bp-wms 워크플로우를 다시 등록할 때 `compose` 단계에도 커넥션을 넣고, 연결 안내문을 바꾸는 `prompt` 단계를 둡니다(§ 2-10) |
 | v3.49.2 | 2026-12-02 | **CR-213 기본 모델과 예비 모델** (§ 2-14). 기본 모델 claude-sonnet-5-5, 예비 모델 설정 `llm.fallback-models`, 모델이 종료될 때 바꿀 곳, API 키 방식 Claude 연결의 요청값 |
