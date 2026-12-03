@@ -30,6 +30,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -63,6 +64,13 @@ public class ClaudeCliWorker implements AutoCloseable {
      * 와 같은 값이다. 두 모듈이 서로 의존하지 않아 한쪽을 바꾸면 다른 쪽도 바꾼다.
      */
     public static final String ACCOUNT_LIMITED_PREFIX = "cli_account_limited:";
+    /**
+     * CR-213 BIZ-313: 조직 설정으로 계정의 Claude Code 사용이 막힌 실패의 머리. platform-core
+     * {@code ConnectionGroupSelector.ACCOUNT_DISABLED_PREFIX} 와 같은 값이다.
+     */
+    public static final String ACCOUNT_DISABLED_PREFIX = "cli_account_disabled:";
+    /** CLI 는 이 실패를 is_error 결과의 안내 글로만 알리므로 글에서 본다. CLI 판이 바뀌어 글이 달라지면 여기를 고친다. */
+    static final String ACCOUNT_DISABLED_MARKER = "has disabled claude subscription access";
 
     /** stdout 파싱 스레드가 라인별로 적재하는 이벤트 큐. consumer 측은 {@code type=result} 이벤트까지 polling. */
     private final BlockingQueue<StreamEvent> eventQueue = new LinkedBlockingQueue<>();
@@ -1134,6 +1142,10 @@ public class ClaudeCliWorker implements AutoCloseable {
                         if (rejection != null) {
                             throw new ClaudeCliException(ACCOUNT_LIMITED_PREFIX + "resets_at=" + rejection.resetsAt()
                                     + ":type=" + rejection.type() + ":" + failure);
+                        }
+                        if (errText.toLowerCase(Locale.ROOT).contains(ACCOUNT_DISABLED_MARKER)) {
+                            throw new ClaudeCliException(ACCOUNT_DISABLED_PREFIX
+                                    + ClaudeAccountToken.accountDir(configDir) + ": " + failure);
                         }
                         throw new ClaudeCliException(failure);
                     }

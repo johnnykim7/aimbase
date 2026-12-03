@@ -2,6 +2,7 @@ package com.platform.llm;
 
 import com.platform.config.PlatformSettingsService;
 import com.platform.domain.ConnectionGroupEntity;
+import com.platform.llm.adapter.CliAccountDisabledException;
 import com.platform.repository.ConnectionGroupRepository;
 import com.platform.tenant.TenantContext;
 import org.junit.jupiter.api.AfterEach;
@@ -111,6 +112,43 @@ class ConnectionGroupSelectorTest {
             assertThat(calls).containsExactly("w01", "w02");
             assertThat(sel.getCircuitBreakerState("w01")).isEqualTo("OPEN");
         }
+    }
+
+    /** CR-213 TC-CG-126: 조직이 계정의 Claude Code 사용을 막은 멤버는 토큰 실패처럼 빼고 다음 멤버로 넘긴다. 5분 뒤 다시 본다. */
+    @Test
+    void tc_cg_126_disabledAccountIsSkipped() {
+        String head = "cli_account_disabled:/home/appuser/.claude-accounts/work02:";
+        String runnerMessage = head + " CLI result reported is_error=true (subtype=success): "
+                + "Your organization has disabled Claude subscription access for Claude Code";
+        for (RuntimeException failure : List.of(
+                new RuntimeException("LLM call failed: x", new RuntimeException(
+                        "cli_runner_unreachable:ResponseStatusException:Runner /v1/chat 실패: {\"error\":\"" + runnerMessage + "\"}")),
+                new RuntimeException("LLM call failed: x", new CliAccountDisabledException(head, null)))) {
+            ConnectionGroupSelector sel = new ConnectionGroupSelector(groupRepository, adapterFactory,
+                    settingsWithDefaults(), clock);
+            List<String> calls = new ArrayList<>();
+            String used = sel.execute(GROUP, "s1", id -> {
+                calls.add(id);
+                if (id.equals("w01")) throw failure;
+                return id;
+            });
+            assertThat(used).isEqualTo("w02");
+            assertThat(calls).containsExactly("w01", "w02");
+            assertThat(sel.getCircuitBreakerState("w01")).isEqualTo("OPEN");
+        }
+    }
+
+    /** CR-213 TC-CG-126: 모든 멤버가 막히면 묶음 사용 불가이고, 다시 볼 시각은 5분 뒤다. */
+    @Test
+    void tc_cg_126_allMembersDisabledRetryAfterFiveMinutes() {
+        Instant now = clock.instant();
+        assertThatThrownBy(() -> selector.execute(GROUP, "s1", id -> {
+            throw new RuntimeException("cli_account_disabled:/root/.claude-accounts/" + id
+                    + ": CLI result reported is_error=true (subtype=success): Your organization has disabled Claude subscription access");
+        }))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageStartingWith("connection_group_unavailable:retry_after="
+                        + now.plus(Duration.ofMinutes(5)));
     }
 
     /** CR-196 TC-TOK-015: 모든 멤버가 토큰 때문에 빠지면 묶음 사용 불가이고, 다시 볼 시각은 5분 뒤다. */

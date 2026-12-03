@@ -223,3 +223,5 @@
 | 때 | 무엇 |
 |---|---|
 | 2026-12-03 | 설계 |
+| 2026-12-03 | 구현. 단위시험 통과: cli-runner 148건, platform-core 2142건, aimbase-agent 58건(새 시험 TC-CG-125 ~ 127 포함) |
+| 2026-12-03 | 로컬 확인: 실행기 jar 를 17214 로 기동하고 가짜 CLI 가 막힘 안내를 `is_error` 결과로 내게 해 `/v1/chat` 이 500 `{"error":"cli_account_disabled:<계정 폴더>: CLI result reported is_error=true (subtype=success): Your organization has disabled …"}` 로 답함. 다른 글의 실패는 지금과 같이 머리 없이 옴(단위시험) |

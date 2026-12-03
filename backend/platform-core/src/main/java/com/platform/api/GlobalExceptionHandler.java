@@ -2,6 +2,7 @@ package com.platform.api;
 
 import com.platform.document.DocumentRenderException;
 import com.platform.session.ChatRejectedException;
+import com.platform.llm.adapter.CliAccountDisabledException;
 import com.platform.llm.adapter.CliAccountLimitedException;
 import com.platform.llm.adapter.CliAccountTokenException;
 import com.platform.session.BlockingLimitException;
@@ -79,6 +80,14 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(CliAccountTokenException.class)
     public ResponseEntity<ApiResponse<Void>> handleCliAccountToken(CliAccountTokenException ex) {
         log.warn("CLI account token unavailable: {}", ex.getMessage());
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .body(ApiResponse.error(ex.getMessage()));
+    }
+
+    /** CR-213: 단일 커넥션의 CLI 계정이 조직 설정으로 Claude Code 를 쓸 수 없다. 토큰 실패와 같이 503 이다. */
+    @ExceptionHandler(CliAccountDisabledException.class)
+    public ResponseEntity<ApiResponse<Void>> handleCliAccountDisabled(CliAccountDisabledException ex) {
+        log.warn("CLI account disabled: {}", ex.getMessage());
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
                 .body(ApiResponse.error(ex.getMessage()));
     }
