@@ -155,7 +155,7 @@ bp-office 는 여러 회사가 서버 하나와 Aimbase 하나를 같이 쓰도�
 
 Claude 계정 연결 순서(bp-office):
 
-1. 회사 키로 `POST /api/v1/connections`(`adapter=anthropic-cli`, `config={agent_name: cli-runner-bp-office, model}`)
+1. 회사 키로 `POST /api/v1/connections`(`name`, `type=llm`, `adapter=anthropic-cli`, `config={agent_name: cli-runner-bp-office, model}`)
 2. 회사 관리자가 자기 Claude 계정으로 `claude setup-token` 을 쳐 받은 1년 토큰을 bp-office 화면에 붙여 넣고, bp-office 가 회사 키로 `PUT /api/v1/connections/{id}/account-token` 본문 `{token}`(CR-196). 공용 경로면 api 가 실행기에 `company_account` 로 넘긴다
 3. `POST /api/v1/connection-groups` 로 연결 묶음
 

@@ -3788,7 +3788,7 @@ curl -X POST /api/v1/connections \
 
 회사 연결은 소비앱 공용 실행기(bp-office 는 `cli-runner-bp-office`)에서 돌고, 계정 폴더는 회사마다 따로입니다. 연결 config 의 `config_dir`, `runner_api_key` 는 넣지 않습니다.
 
-1. 회사 키로 `POST /api/v1/connections` `{adapter: "anthropic-cli", config: {agent_name: "cli-runner-bp-office", model}}`
+1. 회사 키로 `POST /api/v1/connections` `{name, type: "llm", adapter: "anthropic-cli", config: {agent_name: "cli-runner-bp-office", model}}`. `name`, `type` 이 없으면 400 입니다
 2. 회사 관리자가 자기 PC 에서 `claude setup-token` 으로 받은 1년 토큰을 소비앱 화면에 붙여 넣고, 소비앱이 회사 키로 `PUT /api/v1/connections/{id}/account-token` `{token}`(§ 25 와 같은 창구)
 3. 필요하면 `POST /api/v1/connection-groups` 로 묶습니다
 
@@ -3796,7 +3796,7 @@ curl -X POST /api/v1/connections \
 
 ### 43-5. 회사 관리자의 ChatGPT(Codex) 계정 연결
 
-1. 회사 키로 `POST /api/v1/connections` `{adapter: "codex-cli", config: {agent_name: "cli-runner-bp-office", model}}`
+1. 회사 키로 `POST /api/v1/connections` `{name, type: "llm", adapter: "codex-cli", config: {agent_name: "cli-runner-bp-office", model}}`
 2. `POST /api/v1/connections/{id}/codex-login` 200 `{login_id, verification_url, user_code, expires_at}`
 3. 소비앱 화면이 주소와 코드를 보여 주고, 회사 관리자가 그 주소에서 자기 ChatGPT 계정으로 코드를 승인합니다
 4. 소비앱이 `GET /api/v1/connections/{id}/codex-login/{login_id}` 로 `state` 가 `DONE` 이 될 때까지 묻습니다. `FAILED` 는 실패, `EXPIRED` 는 기한(기본 15분) 지남이며 2 부터 다시 합니다
