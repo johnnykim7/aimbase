@@ -225,3 +225,6 @@
 | 2026-12-03 | 설계 |
 | 2026-12-03 | 구현. 단위시험 통과: cli-runner 148건, platform-core 2142건, aimbase-agent 58건(새 시험 TC-CG-125 ~ 127 포함) |
 | 2026-12-03 | 로컬 확인: 실행기 jar 를 17214 로 기동하고 가짜 CLI 가 막힘 안내를 `is_error` 결과로 내게 해 `/v1/chat` 이 500 `{"error":"cli_account_disabled:<계정 폴더>: CLI result reported is_error=true (subtype=success): Your organization has disabled …"}` 로 답함. 다른 글의 실패는 지금과 같이 머리 없이 옴(단위시험) |
+| 2026-12-03 | dev 푸시(311f9509). 59 열쇠 교체: `.env` 의 `SKILL_SANDBOX_API_KEY` 를 서버 안에서 새로 만들어 바꾸고(백업 `.env.bak-20261203-094337`, 600) `deploy.sh mcp`, `deploy.sh fe` 뒤 skill-sandbox 를 다시 만듦. `.env`, api, skill-sandbox 세 곳의 열쇠 요약값이 같고, api 안에서 실행 컨테이너를 부르면 열쇠는 통과하고 빈 본문만 거절됨(400) |
+| 2026-12-03 | 59 반영 확인: master V98 적용(installed_rank 44, 00:47Z), `llm.fallback-models` 가 설정에 보임. api, 실행기 9개, skill-sandbox 모두 healthy. 배포 직전 실제로 도는 작업 0건(RUNNING 잔존 행은 8/13, 11/15 시작한 옛 기록) |
+| 2026-12-03 | IT-34-024 통과: bp_office 묶음 `cli-runner-bp-office-rr` 을 확인 번호 질문으로 4번 불러 4번 모두 200 과 맞는 답(claude-sonnet-5-5). 2번째 호출에서 work02 가 `ACCOUNT_DISABLED`, work03 이 `ACCOUNT_TOKEN` 으로 빠지고 work01 이 답함(api 기록 00:51:38Z). 이후 호출은 두 계정을 5분 건너뜀 |
