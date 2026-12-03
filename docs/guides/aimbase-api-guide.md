@@ -1,6 +1,6 @@
 # Aimbase REST API 통합 가이드
 
-> **v3.49.3** | 2026-12-03 | Aimbase v8.18.0 기준
+> **v3.49.4** | 2026-12-04 | Aimbase v8.18.0 기준
 
 Swagger만으로는 알 수 없는 시나리오별 흐름, 파라미터 조합, 주의사항을 다룹니다.
 
@@ -444,6 +444,10 @@ curl -X POST /api/v1/workflows \
 | `{{input.cfg.timeout}}` | input 도 중첩 경로 지원 |
 
 경로가 중간에 끊기거나(예: String에 더 들어감) 인덱스 범위를 벗어나면 기존과 동일하게 빈 문자열로 치환됩니다.
+
+**객체와 목록 값 (CR-214)**: 글 안에 넣는 참조의 값이 객체나 목록이면 JSON 한 줄로 들어갑니다(한글은 이스케이프하지 않습니다). 예: `"사건자료: {{input.case}}"` 는 `사건자료: {"court":{"dept":"민사1부"}}` 처럼 됩니다. 문자열, 숫자, 참거짓은 그 값 그대로입니다. 참조 하나만 적은 TOOL_CALL 입력, FOREACH `items`, `attachments` 는 지금처럼 객체 그대로 넘어갑니다.
+
+**LLM_CALL 의 대화 (CR-214)**: LLM_CALL 은 요청마다 새 대화에서 돕니다. Claude CLI, Codex CLI 연결도 앞 LLM_CALL 의 대화를 이어 받지 않으므로, 앞 단계 결과는 `{{stepId.output}}`, `{{stepId.structured_data}}` 로 넘깁니다. 검사 반복(EVALUATOR_LOOP)의 검사도 작성과 다른 대화에서 검사 지시문만 받습니다.
 
 **채널 reducer (CR-085)** — 스텝 config에 `output_channel` + `reduce`를 지정하면 결과를 채널에 누적할 수 있습니다. 미지정 시 기존 동작(스텝 결과 덮어쓰기) 100% 보존. `{{stepId.field}}` 참조는 reducer 사용 여부와 무관하게 항상 동작합니다.
 
@@ -3710,6 +3714,7 @@ curl -X POST .../api/v1/conversations/purge -H "X-API-Key: $API_KEY" -H "Content
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.49.4 | 2026-12-04 | **CR-214 LLM_CALL 의 대화와 객체 값** (§ 4-1). LLM_CALL 은 요청마다 새 대화이고(CLI 연결 포함), 글 안에 넣는 객체와 목록 값은 JSON 으로 들어갑니다 |
 | v3.49.3 | 2026-12-03 | **CR-213 CLI 계정 사용 막힘 오류** (§ 25-3). 오류 머리 `cli_account_disabled`. 연결 묶음은 그 커넥션을 5분 빼고 다음으로 넘기고, 단일 커넥션 비실시간은 503 |
 | v3.49.2 | 2026-12-02 | **CR-213 예시 모델** (§ 28). 종료된 claude-sonnet-4-5 예시를 claude-sonnet-5-5 로 바꿈 |
 | v3.49.1 | 2026-12-02 | **CR-212 Codex CLI 커넥터 첨부와 LLM_CALL 도구** (§ 4-1). Codex 연결의 `LLM_CALL` 은 도구 없이 돌고, 단계 첨부 그림은 그대로, PDF 는 쪽 그림과 뽑은 글로 싣는다 |
