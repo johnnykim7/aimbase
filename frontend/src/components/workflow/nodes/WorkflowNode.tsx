@@ -18,6 +18,14 @@ const TYPE_STYLES: Record<string, { color: string; icon: string }> = {
   ACTION: { color: "#6366f1", icon: "▶" },
   agent: { color: "#0891b2", icon: "🧬" },
   AGENT_CALL: { color: "#0891b2", icon: "🧬" },
+  evaluator_loop: { color: "#8b5cf6", icon: "🔁" },
+  EVALUATOR_LOOP: { color: "#8b5cf6", icon: "🔁" },
+  sub_workflow: { color: "#0d9488", icon: "🔗" },
+  SUB_WORKFLOW: { color: "#0d9488", icon: "🔗" },
+  foreach: { color: "#ca8a04", icon: "🔂" },
+  FOREACH: { color: "#ca8a04", icon: "🔂" },
+  large_input: { color: "#0ea5e9", icon: "📚" },
+  LARGE_INPUT: { color: "#0ea5e9", icon: "📚" },
 };
 
 const STATUS_COLORS: Record<string, string> = {

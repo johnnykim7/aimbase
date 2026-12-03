@@ -29,7 +29,7 @@ import com.platform.llm.model.LLMStreamChunk;
 import com.platform.llm.model.TokenUsage;
 import com.platform.llm.model.ToolCall;
 import com.platform.llm.model.UnifiedMessage;
-import com.platform.llm.model.UnifiedToolDef;
+import com.platform.tool.model.UnifiedToolDef;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -62,6 +62,12 @@ public class OpenAIAdapter implements LLMAdapter {
 
     @Override
     public String getProvider() { return "openai"; }
+
+    @Override
+    public AdapterCapability capabilities() {
+        // CR-061: GPT-4o 계열 이미지만 지원. PDF 는 ChatController 에서 텍스트 추출 폴백.
+        return AdapterCapability.IMAGE_ONLY;
+    }
 
     @Override
     public List<String> getSupportedModels() {
@@ -127,14 +133,19 @@ public class OpenAIAdapter implements LLMAdapter {
 
             ChatCompletion response = client.chat().completions().create(builder.build());
             long latencyMs = Instant.now().toEpochMilli() - start;
-            return toLLMResponse(response, request.model(), latencyMs);
+            return toLLMResponse(response, request.model(), latencyMs, request.responseSchema());
         });
     }
 
     @Override
     public void chatStream(LLMRequest request, Consumer<LLMStreamChunk> chunkConsumer) {
+        // CR-045: TenantContext 전파
+        final String propagatedTenantId = com.platform.tenant.TenantContext.getTenantId();
         Thread.ofVirtual().start(() -> {
-            long start = Instant.now().toEpochMilli();
+            if (propagatedTenantId != null) {
+                com.platform.tenant.TenantContext.setTenantId(propagatedTenantId);
+            }
+            try {
             String modelId = extractModelId(request.model());
             String responseId = "chatcmpl_" + System.currentTimeMillis();
 
@@ -143,21 +154,72 @@ public class OpenAIAdapter implements LLMAdapter {
 
             builder.messages(buildOpenAIMessages(request.messages()));
 
+            // CR-045 Phase 2-B: 스트리밍에도 tools 전달 (비스트리밍 경로와 동일)
+            if (request.tools() != null && !request.tools().isEmpty()) {
+                @SuppressWarnings("unchecked")
+                List<ChatCompletionTool> openAiTools = (List<ChatCompletionTool>) transformToolDefs(request.tools());
+                builder.tools(openAiTools);
+            }
+
+            // CR-045 Phase 2-B: tool_calls 인덱스별 누적 (id/name/arguments_string)
+            java.util.Map<Long, String[]> toolAcc = new java.util.LinkedHashMap<>();
+            final String[] finishReasonHolder = new String[]{""};
+
             try (var stream = client.chat().completions().createStreaming(builder.build())) {
                 stream.stream().forEach(chunk -> {
-                    chunk.choices().stream()
-                            .filter(c -> c.delta().content().isPresent())
-                            .forEach(c -> {
-                                String delta = c.delta().content().get();
-                                chunkConsumer.accept(LLMStreamChunk.text(responseId, request.model(), delta));
-                            });
+                    chunk.choices().forEach(c -> {
+                        // 텍스트 델타
+                        if (c.delta().content().isPresent()) {
+                            String delta = c.delta().content().get();
+                            chunkConsumer.accept(LLMStreamChunk.text(responseId, request.model(), delta));
+                        }
+                        // tool_calls 누적
+                        c.delta().toolCalls().ifPresent(tcs -> {
+                            for (var tc : tcs) {
+                                long idx = tc.index();
+                                String[] slot = toolAcc.computeIfAbsent(idx, k -> new String[]{null, null, ""});
+                                tc.id().ifPresent(v -> slot[0] = v);
+                                tc.function().ifPresent(fn -> {
+                                    fn.name().ifPresent(v -> slot[1] = v);
+                                    fn.arguments().ifPresent(v -> slot[2] = slot[2] + v);
+                                });
+                            }
+                        });
+                        c.finishReason().ifPresent(fr -> finishReasonHolder[0] = fr.asString());
+                    });
                 });
-                chunkConsumer.accept(LLMStreamChunk.done(responseId, request.model(), null));
+
+                LLMResponse.FinishReason fr = switch (finishReasonHolder[0]) {
+                    case "tool_calls" -> LLMResponse.FinishReason.TOOL_USE;
+                    case "length"     -> LLMResponse.FinishReason.MAX_TOKENS;
+                    default           -> LLMResponse.FinishReason.END;
+                };
+
+                List<com.platform.llm.model.ToolCall> toolUses = toolAcc.values().stream()
+                        .filter(s -> s[0] != null && s[1] != null)
+                        .map(s -> new com.platform.llm.model.ToolCall(s[0], s[1], parseJsonArgs(s[2])))
+                        .toList();
+
+                chunkConsumer.accept(LLMStreamChunk.done(responseId, request.model(), null, fr, toolUses));
             } catch (Exception e) {
                 log.error("OpenAI streaming error", e);
                 chunkConsumer.accept(new LLMStreamChunk("error", request.model(), null, true, null));
             }
+            } finally {
+                com.platform.tenant.TenantContext.clear();
+            }
         });
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> parseJsonArgs(String json) {
+        if (json == null || json.isBlank()) return Map.of();
+        try {
+            return (Map<String, Object>) new com.fasterxml.jackson.databind.ObjectMapper().readValue(json, Map.class);
+        } catch (Exception e) {
+            log.warn("OpenAI tool args parse failed: {}", json);
+            return Map.of();
+        }
     }
 
     @Override
@@ -336,11 +398,14 @@ public class OpenAIAdapter implements LLMAdapter {
                 .reduce("", (a, s) -> a + s);
     }
 
-    private LLMResponse toLLMResponse(ChatCompletion completion, String modelId, long latencyMs) {
+    private LLMResponse toLLMResponse(ChatCompletion completion, String modelId, long latencyMs,
+                                      Map<String, Object> responseSchema) {
         ChatCompletion.Choice choice = completion.choices().get(0);
         String text = choice.message().content().orElse("");
 
-        List<ContentBlock> content = List.of(new ContentBlock.Text(text));
+        // CR-113: response_schema 가 있으면 텍스트 JSON 을 Structured 블록으로 정규화 (단일 인터페이스).
+        List<ContentBlock> content = StructuredOutputNormalizer.normalize(
+                List.of(new ContentBlock.Text(text)), responseSchema);
         List<ToolCall> toolCalls = parseToolCalls(completion);
 
         long inputTokens = completion.usage().map(u -> u.promptTokens()).orElse(0L);

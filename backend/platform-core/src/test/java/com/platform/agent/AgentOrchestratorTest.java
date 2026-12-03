@@ -1,5 +1,6 @@
 package com.platform.agent;
 
+import com.platform.llm.ConnectionAdapterFactory;
 import com.platform.llm.model.ContentBlock;
 import com.platform.llm.model.TokenUsage;
 import com.platform.orchestrator.ChatResponse;
@@ -32,6 +33,8 @@ class AgentOrchestratorTest {
     @Mock private HookDispatcher hookDispatcher;
     @Mock private SubagentLifecycleManager lifecycleManager;
     @Mock private AgentTypeRegistry agentTypeRegistry;
+    @Mock private PlanService planService;
+    @Mock private ConnectionAdapterFactory connectionAdapterFactory;
 
     private AgentOrchestrator orchestrator;
 
@@ -40,8 +43,14 @@ class AgentOrchestratorTest {
         lenient().when(hookDispatcher.dispatch(any(), any())).thenReturn(HookOutput.PASSTHROUGH);
         lenient().when(subagentRunRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
+        // CR-034: AgentTypeRegistry mock
+        lenient().when(agentTypeRegistry.getConfig(any()))
+                .thenReturn(new AgentTypeRegistry.AgentTypeConfig(
+                        AgentType.GENERAL, "범용 에이전트", null, false));
+
         SubagentRunner runner = new SubagentRunner(orchestratorEngine, subagentRunRepository,
-                worktreeManager, hookDispatcher, lifecycleManager, agentTypeRegistry);
+                worktreeManager, hookDispatcher, lifecycleManager, agentTypeRegistry, planService, connectionAdapterFactory,
+                new com.platform.agent.ActiveCliWorkerRegistry(), null);
         orchestrator = new AgentOrchestrator(runner);
     }
 

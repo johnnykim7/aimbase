@@ -1,0 +1,506 @@
+#!/bin/bash
+# 운영 chaws 회사용 Aimbase 를 처음 세운 뒤 한 번씩 하는 일(CR-162, CR-173, CR-174, 운용 가이드 § 2-10, § 2-13).
+# ./deploy.sh chaws-be, chaws-agent-wes-cs 가 서버 build/ 에 올리고, 서버 폴더(/home/ubuntu/aimbase)에서 돌린다.
+#   ssh chaws 'cd /home/ubuntu/aimbase && bash build/chaws-bootstrap.sh <단계> [대상]'
+# 대상은 실행기 하나와 그 테넌트다. 주지 않으면 wms 다.
+#   wms     테넌트 bp_wms, 실행기 aimbase-agent(cli-runner-bp-wms), 비밀값 agent.env, 소비앱 키 secrets/bp-wms-api-key
+#   wes-cs  테넌트 bp_wes, 실행기 aimbase-agent-wes-cs(cli-runner-bp-wes-cs), 비밀값 agent-wes-cs.env,
+#           소비앱 키 secrets/bp-wes-api-key. CS 상세 AI 대화(위젯)용 연결 -001 을 더 둔다
+#   wes-assist  테넌트 bp_wes, 실행기 aimbase-agent-wes-assist(cli-runner-bp-wes-assist), 비밀값 agent-wes-assist.env.
+#           BO2 일반 화면 AI 대화(위젯). 위젯이 계정 묶음을 받으므로 CS 와 같이 계정별 연결과 묶음을 둔다(CR-194 3.9)
+#   3plgw   테넌트 bp_3plgw, 실행기 aimbase-agent-3plgw(cli-runner-bp-3plgw), 비밀값 agent-3plgw.env,
+#           소비앱 키 secrets/bp-3plgw-api-key. 품고 변경 수리(CR-174). HTTP 연결은 http 단계
+# 59 도 같은 스크립트로 세운다. ./deploy.sh be 가 build/ 에 올리고 서버 폴더(/home/therecommerce/aimbase)에서 돌린다.
+# 비밀값 파일 배치가 다르다. chaws 는 api.env, agent*.env 로 나뉘고 59 는 compose 가 읽는 .env 하나와 실행기별
+# .env.runner-* 다. api.env 가 있으면 chaws 배치로 본다.
+# 비밀값은 secrets/ 와 실행기 비밀값 파일에만 쓰고 화면과 명령 인자에 싣지 않는다. 이미 된 일은 건너뛴다.
+#   admin        첫 관리자(tenant_admins)와 CLI 허용 테넌트에 대상 테넌트
+#   tenant       대상 테넌트와 DB, 실행기 호출 키와 실행기 전용 키(실행기 비밀값 파일), 소비앱 키
+#   connections  1년 토큰을 넣은 계정마다 연결 하나와 ROUND_ROBIN 묶음. 계정은 실행기의 claude-accounts 아래
+#                토큰 파일(oauth-token.json)이 있는 폴더다. 토큰을 새로 넣은 뒤 다시 돌리면 연결을 더하고 묶음 구성원을 맞춘다.
+#                ACCOUNTS="work01 work02" 처럼 주면 그 목록을 쓴다. 위젯 연결의 계정은 WIDGET_ACCOUNT(기본 work01)
+#   widget       위젯 허용 주소(widget.allowed-origins)에 대상의 화면 주소. WIDGET_ORIGIN 으로 바꿀 수 있다
+#   http         (3plgw) HTTP 연결 bp-3plgw, github-bp-3plgw. 3PLGW 주소는 TPLGW_BASE_URL 로 준다
+#   workflow     워크플로우 정의(표준 입력)를 등록한다. wms 는 단계 opinion, compose 의 연결을 work01 로 바꾼다.
+#                3plgw 는 표준 입력이 없으면 build/poomgo-change-repair.workflow.json 을 쓴다
+#   prompt       연결 묶음(셋째 인자)의 연결마다 연결 안내문을 표준 입력의 글로 바꾼다. 다른 설정은 그대로 둔다.
+#                소비앱이 안내문을 보내지 않고 연결의 안내문을 쓰는 기능용이다(bp-wms 재배치 계획)
+#   smoke       소비앱이 부르는 길로 한 번 불러 본다. work01 토큰을 넣은 뒤에 한다. 3plgw 는 등록 상태와 실행기 도구를 본다
+#   token        계정 하나에 1년 토큰(claude setup-token)을 넣는다(CR-196). 셋째 인자가 계정 폴더 이름이다.
+#                사람이 ssh -t 로 친다. 실행기는 토큰 파일이 없거나 기한이 지난 계정으로 CLI 를 띄우지 않는다.
+#                둘째 인자가 대상 이름이 아니면 실행기 compose 서비스 이름으로 본다(59 의 aimbase-agent-axopm 등)
+set -euo pipefail
+umask 077
+
+STEP="${1:?단계를 주세요: admin | tenant | connections | widget | http | workflow | prompt | smoke | token}"
+TARGET="${2:-wms}"
+ACCOUNT="${3:-}"
+PROMPT_GROUP="${3:-}"
+# claude setup-token 토큰의 유효 기간. 토큰은 기한을 알려 주지 않아 넣은 날부터 세어 토큰 파일에 적는다.
+TOKEN_DAYS="${TOKEN_DAYS:-365}"
+TOKEN_PY="$(dirname "$0")/cli-token.py"
+API="http://127.0.0.1:8280/api/v1"
+ADMIN_EMAIL="platform-admin@aimbase.local"
+ACCOUNTS="${ACCOUNTS:-}"
+WIDGET_CONNECTION=""
+# 연결 기본 모델과 위젯에서 고를 수 있는 모델(config.models, 「id=이름」 을 쉼표로). 대상이 정하지 않으면 지금 값이다.
+MODEL="claude-sonnet-4-5"
+MODELS=""
+# 정의 파일에는 연결을 적지 않는다. 등록할 때 이 단계들(공백으로 나열)의 연결을 WORKFLOW_CONNECTION 으로 넣는다.
+WORKFLOW_STEP_CONNECTION="opinion compose"
+# 계정 하나에 1년 토큰을 넣는다(CR-196, 사용자 2026-11-16 06:01, 06:06). 실행기 컨테이너 안에서 cli-token.py 가
+# setup-token 을 띄우고, 붙여 넣은 값을 계정 폴더의 oauth-token.json 으로 적은 뒤 실행기와 같은 인증으로 확인한다.
+# 로그인 파일에 이미 1년 토큰이 있으면(CR-194 단계) 다시 받지 않고 옮길지 묻는다. 로그인 파일은 고치지 않는다.
+# 토큰 값은 컨테이너 안의 화면 입력으로만 받는다. 이 스크립트, 명령 인자, 기록에는 지나가지 않는다.
+step_token() {
+  [ -n "$ACCOUNT" ] || { echo "계정을 주세요: token <대상 또는 실행기 서비스> <계정>"; exit 1; }
+  [ -t 0 ] || { echo "[token] 사람이 ssh -t 로 칩니다. 토큰 값을 화면에서 받습니다"; exit 1; }
+  [ -f "$TOKEN_PY" ] || { echo "[token] $TOKEN_PY 가 없습니다. deploy.sh 가 build/ 에 같이 올립니다"; exit 1; }
+  echo "[token] 실행기 $AGENT_SERVICE 계정 $ACCOUNT"
+  docker compose exec -e TOKEN_DAYS="$TOKEN_DAYS" "$AGENT_SERVICE" \
+    python3 -c "$(cat "$TOKEN_PY")" "/home/appuser/.claude-accounts/$ACCOUNT"
+}
+
+case "$TARGET" in
+  wms)
+    TENANT="bp_wms"; APP="bp-wms"; LABEL="bp-wms"; TAG="CR-162"
+    RUNNER="cli-runner-bp-wms"; AGENT_SERVICE="aimbase-agent"; AGENT_ENV="agent.env"
+    TOOL_MODE="AIMBASE"; EXPOSED_TOOLS="get_current_time"
+    WIDGET_ORIGIN="${WIDGET_ORIGIN:-}" ;;
+  wes-cs)
+    # 연결 설정은 59 의 cli-runner-bp-wes-cs-* 와 같다. CLI 가 bash 로 psql 을 불러 운영 3PL DB 를 읽는다.
+    TENANT="bp_wes"; APP="bp-wes"; LABEL="bp-wes CS"; TAG="CR-173"
+    RUNNER="cli-runner-bp-wes-cs"; AGENT_SERVICE="aimbase-agent-wes-cs"; AGENT_ENV="agent-wes-cs.env"
+    TOOL_MODE="NATIVE"; EXPOSED_TOOLS="bash get_current_time"
+    # CS 상세 위젯은 연결 하나로 간다(bp-wes WES_CS_AIMBASE_WIDGET_CONNECTION_ID). 위젯은 CR-194 부터 묶음 번호도 받는다.
+    WIDGET_CONNECTION="$RUNNER-001"
+    WIDGET_ORIGIN="${WIDGET_ORIGIN:-https://admin.banpoom.co.kr}" ;;
+  wes-assist)
+    # BO2 일반 화면 AI 대화(CR-194, CR-WES-372 계약 5절). CS 와 같은 틀에 조회 계정만 wes_assist_ai 다.
+    # 시스템 지시 대체값을 두지 않는다. 두면 위젯이 보내는 화면 맥락이 모델에 닿지 않는다.
+    TENANT="bp_wes"; APP="bp-wes"; LABEL="bp-wes 일반 화면"; TAG="CR-194"
+    RUNNER="cli-runner-bp-wes-assist"; AGENT_SERVICE="aimbase-agent-wes-assist"; AGENT_ENV="agent-wes-assist.env"
+    TOOL_MODE="NATIVE"; EXPOSED_TOOLS="bash get_current_time"
+    # 대화창 모델 목록. 적은 순서가 화면 순서다. 실행기 CLI 를 2.1.325 로 고정한 뒤 넷을 둔다(CR-195).
+    MODEL="claude-opus-5-5"
+    MODELS="claude-opus-5-5=Opus 5.5,claude-fable-5-2=Fable 5.2,claude-sonnet-5-5=Sonnet 5.5,claude-haiku-5-5=Haiku 5.5"
+    WIDGET_ORIGIN="${WIDGET_ORIGIN:-https://admin.banpoom.co.kr}" ;;
+  3plgw)
+    # 품고 변경 수리 실행기(CR-174). CLI 가 레포를 고치고 PR 을 만들므로 HYBRID. 워크플로우 정의는 연결을 바꾸지 않는다.
+    TENANT="bp_3plgw"; APP="bp-3plgw"; LABEL="bp-3plgw"; TAG="CR-174"
+    RUNNER="cli-runner-bp-3plgw"; AGENT_SERVICE="aimbase-agent-3plgw"; AGENT_ENV="agent-3plgw.env"
+    TOOL_MODE="HYBRID"; EXPOSED_TOOLS="get_current_time"
+    WORKFLOW_STEP_CONNECTION=""
+    WIDGET_ORIGIN="${WIDGET_ORIGIN:-}" ;;
+  *)
+    if [ "$STEP" = token ]; then AGENT_SERVICE="$TARGET"; step_token; exit 0; fi
+    echo "대상: wms | wes-cs | wes-assist | 3plgw"; exit 1 ;;
+esac
+# 비밀값 배치. chaws 는 실행기마다 env 파일에 호출 키(AIMBASE_RUNNER_API_KEY)를 둔다.
+# 59 는 compose 가 .env 의 RUNNER_API_KEY(실행기 공유)와 실행기 전용 키 변수를 실행기 환경에 넣는다(docker-compose.prod.yml).
+if [ -f api.env ]; then
+  LAYOUT=split; API_ENV=api.env; RUNNER_KEY_FILE="$AGENT_ENV"; RUNNER_KEY_VAR=AIMBASE_RUNNER_API_KEY
+else
+  LAYOUT=dotenv; API_ENV=.env; AGENT_ENV=".env.runner-$TARGET"; RUNNER_KEY_FILE=.env; RUNNER_KEY_VAR=RUNNER_API_KEY
+  case "$TARGET" in wms) RUNNER_MCP_KEY_VAR=SERVER_MCP_API_KEY ;; 3plgw) RUNNER_MCP_KEY_VAR=BP_3PLGW_SERVER_MCP_API_KEY ;; *) RUNNER_MCP_KEY_VAR="" ;; esac
+fi
+WIDGET_ACCOUNT="${WIDGET_ACCOUNT:-work01}"
+APP_KEY_FILE="secrets/$APP-api-key"
+GROUP="$RUNNER-rr"
+WORKFLOW_CONNECTION="$RUNNER-work01"
+HDR="secrets/.auth-header"
+trap 'rm -f "$HDR" secrets/.app-header secrets/.prompt.txt' EXIT
+mkdir -p secrets
+
+envv() { grep -E "^$1=" "$API_ENV" | head -1 | cut -d= -f2-; }
+if [ "$LAYOUT" = split ]; then
+  sql() { docker compose exec -T db psql -U platform -d "$1" -v ON_ERROR_STOP=1 -tAq; }
+else
+  # 59 의 DB 는 호스트 PostgreSQL 이다. 접속값은 .env 의 DB_* 를 쓴다
+  sql() { PGPASSWORD="$(envv DB_PASSWORD)" psql -h localhost -p "$(envv DB_PORT)" -U "$(envv DB_USER)" -d "$1" -v ON_ERROR_STOP=1 -tAq; }
+fi
+
+# 쉼표로 나열한 master 설정값에 값 하나를 더하고 결과를 찍는다. 이미 있거나 전체 허용(*)이면 그대로 둔다.
+add_to_list() {
+  { printf "\\\\set k '%s'\n\\\\set v '%s'\n\\\\set d '%s'\n\\\\set by '%s'\n" "$1" "$2" "$3" "$TAG"
+    cat <<'SQL'
+insert into global_config (config_key, config_value, description, updated_by) values (:'k', :'v', :'d', :'by')
+on conflict (config_key) do update
+  set config_value = case when btrim(global_config.config_value) = '' then excluded.config_value
+                          else global_config.config_value || ',' || excluded.config_value end,
+      updated_by = excluded.updated_by, updated_at = now()
+  where btrim(global_config.config_value) <> '*'
+    and not (excluded.config_value = any (string_to_array(replace(global_config.config_value, ' ', ''), ',')));
+select config_value from global_config where config_key = :'k';
+SQL
+  } | sql aimbase_master
+}
+
+# 토큰은 머리 파일로만 curl 에 넘긴다(-H @파일).
+login() {
+  python3 - "$ADMIN_EMAIL" <<'PY' | curl -fsS -H 'Content-Type: application/json' -d @- "$API/auth/login" \
+    | python3 -c 'import json,sys; print("Authorization: Bearer " + json.load(sys.stdin)["data"]["access_token"])' > "$HDR"
+import json, sys
+print(json.dumps({"email": sys.argv[1], "password": open("secrets/admin-password").read().strip()}))
+PY
+}
+
+# 테넌트 API 는 그 테넌트로 들어간 토큰(CR-096)으로 부른다.
+login_tenant() {
+  login
+  curl -fsS -X POST -H @"$HDR" "$API/platform/tenants/$TENANT/impersonate" \
+    | python3 -c 'import json,sys; print("Authorization: Bearer " + json.load(sys.stdin)["data"]["access_token"])' > "$HDR.t"
+  mv "$HDR.t" "$HDR"
+}
+
+# 응답 본문에는 연결의 실행기 호출 키가 실려 오므로 찍지 않는다. 실패면 message 만 찍는다.
+call() {
+  local code
+  code=$(curl -sS -o secrets/.resp -w '%{http_code}' -H @"$HDR" -H 'Content-Type: application/json' -H "X-Tenant-Id: $TENANT" "$@")
+  case "$code" in 2*) ;; *) python3 -c 'import json,sys; b=json.load(open("secrets/.resp")); print("  message:", b.get("message") or b.get("error"), file=sys.stderr)' 2>&1 >&2 || true ;; esac
+  rm -f secrets/.resp
+  echo "$code"
+}
+status() { curl -s -o /dev/null -w '%{http_code}' -H @"$HDR" -H "X-Tenant-Id: $TENANT" "$1"; }
+
+step_admin() {
+  [ -s secrets/admin-password ] || openssl rand -hex 16 > secrets/admin-password
+  if [ "$(echo "select count(*) from tenant_admins where email = '$ADMIN_EMAIL';" | sql aimbase_master)" = 0 ]; then
+    echo "create extension if not exists pgcrypto;" | sql postgres
+    H=$({ printf "\\\\set pw '%s'\n" "$(cat secrets/admin-password)"; echo "select crypt(:'pw', gen_salt('bf', 10));"; } | sql postgres)
+    printf "insert into tenant_admins (email, password_hash, display_name, role) values ('%s', '%s', 'platform admin', 'super_admin');\n" "$ADMIN_EMAIL" "$H" | sql aimbase_master
+    echo "[admin] 첫 관리자 $ADMIN_EMAIL 만듦. 비밀번호는 secrets/admin-password"
+  else
+    echo "[admin] 첫 관리자 있음"
+  fi
+  echo "[admin] CLI 허용 테넌트: $(add_to_list llm.anthropic-cli.enabled-tenants "$TENANT" 'CLI 연결을 쓰는 테넌트(BIZ-099, CR-162)')"
+  login
+  echo "[admin] 관리자 로그인 됨"
+}
+
+# 발급 응답에서 키만 꺼내 파일에 쓴다.
+issue_key() {
+  python3 - "$1" "$TENANT" <<'PY' | curl -fsS -H @"$HDR" -H 'Content-Type: application/json' -d @- "$API/platform/api-keys" \
+    | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["apiKey"])'
+import json, sys
+print(json.dumps({"name": sys.argv[1], "domainApp": sys.argv[2], "tenantId": sys.argv[2]}))
+PY
+}
+
+step_tenant() {
+  login
+  if [ "$(status "$API/platform/tenants/$TENANT")" = 200 ]; then
+    echo "[tenant] 테넌트 $TENANT 있음"
+  else
+    [ -s "secrets/$TENANT-admin-password" ] || openssl rand -hex 16 > "secrets/$TENANT-admin-password"
+    code=$(python3 - "$TENANT" "$APP" <<'PY' | call -X POST -d @- "$API/platform/tenants"
+import json, sys
+t, app = sys.argv[1:3]
+print(json.dumps({"tenantId": t, "name": app, "adminEmail": f"{app}-admin@aimbase.local",
+                  "initialAdminPassword": open(f"secrets/{t}-admin-password").read().strip(), "domainApp": t}))
+PY
+)
+    echo "[tenant] 테넌트 $TENANT 만들기 응답 $code"
+    [ "$code" = 201 ] || exit 1
+  fi
+  if [ "$LAYOUT" = split ]; then
+    touch "$AGENT_ENV"
+    if grep -Eq '^AIMBASE_RUNNER_API_KEY=.+' "$AGENT_ENV"; then
+      echo "[tenant] 실행기 호출 키 있음"
+    else
+      printf 'AIMBASE_RUNNER_API_KEY=%s\n' "$(openssl rand -hex 32)" >> "$AGENT_ENV"
+      echo "[tenant] 실행기 호출 키를 $AGENT_ENV 에 넣음"
+    fi
+    if grep -Eq '^AIMBASE_RUNNER_SERVER_MCP_API_KEY=.+' "$AGENT_ENV"; then
+      echo "[tenant] 실행기 전용 키 있음"
+    else
+      K=$(issue_key "$TENANT 실행기 MCP 키 ($TAG)")
+      printf 'AIMBASE_RUNNER_SERVER_MCP_API_KEY=%s\nAGENT_API_KEY=%s\n' "$K" "$K" >> "$AGENT_ENV"
+      echo "[tenant] 실행기 전용 키를 $AGENT_ENV 에 넣음"
+    fi
+  else
+    [ -n "$RUNNER_MCP_KEY_VAR" ] || { echo "[tenant] 59 배치는 대상 wms, 3plgw 만 안다"; exit 1; }
+    if grep -Eq "^$RUNNER_MCP_KEY_VAR=.+" .env; then
+      echo "[tenant] 실행기 전용 키 있음(.env $RUNNER_MCP_KEY_VAR)"
+    else
+      K=$(issue_key "$TENANT 실행기 MCP 키 ($TAG)")
+      printf '%s=%s\n' "$RUNNER_MCP_KEY_VAR" "$K" >> .env
+      echo "[tenant] 실행기 전용 키를 .env 의 $RUNNER_MCP_KEY_VAR 에 넣음"
+    fi
+    [ -f "$AGENT_ENV" ] || { touch "$AGENT_ENV"; chmod 600 "$AGENT_ENV"; }
+  fi
+  if [ -s "$APP_KEY_FILE" ]; then
+    echo "[tenant] $APP 키 있음"
+  else
+    issue_key "$APP-app ($TAG)" > "$APP_KEY_FILE"
+    echo "[tenant] $APP 키를 $APP_KEY_FILE 에 넣음"
+  fi
+  if [ "$TARGET" = 3plgw ]; then
+    # 사람이 넣는 값. GitHub 토큰은 3plgw 레포 contents, pull_requests 쓰기 권한의 fine-grained 토큰.
+    for k in GH_TOKEN TPLGW_INTERNAL_KEY; do
+      grep -Eq "^$k=.+" "$AGENT_ENV" || echo "[tenant] $AGENT_ENV 에 $k 가 없다. 운용 가이드 § 2-13 대로 넣어야 실행기가 뜬다"
+    done
+    for k in TPLGW_INTERNAL_KEY GITHUB_TOKEN_3PLGW; do
+      grep -Eq "^$k=.+" "$API_ENV" || echo "[tenant] $API_ENV 에 $k 가 없다. HTTP 연결 auth 가 이 이름을 읽는다(§ 2-13)"
+    done
+  fi
+}
+
+# 계정 폴더는 실행 계정 999 소유라 서버 계정으로는 못 읽는다. 실행기 컨테이너 안에서 센다.
+token_accounts() {
+  docker compose exec -T "$AGENT_SERVICE" sh -c \
+    'for d in /home/appuser/.claude-accounts/*/; do [ -s "${d}oauth-token.json" ] && basename "$d"; done; true' \
+    | sort | paste -sd ' ' -
+}
+
+# 연결 하나를 없으면 만든다. 인자는 연결 ID, 계정 폴더 이름, 연결 이름.
+# 이미 있는 연결은 기본 모델과 모델 목록만 이 스크립트 값으로 맞춘다. 다른 설정과 실행기 열쇠는 그대로 둔다(CR-195).
+align_models() {
+  [ -n "$MODELS" ] || { echo "[connections] $1 있음"; return; }
+  local code
+  code=$(curl -fsS -H @"$HDR" -H "X-Tenant-Id: $TENANT" "$API/connections/$1" \
+    | python3 -c '
+import json, sys
+c = json.load(sys.stdin)["data"]
+model, models = sys.argv[1], sys.argv[2]
+cfg = dict(c.get("config") or {})
+cfg["model"] = model
+cfg["models"] = [{"id": i.strip(), "label": l.strip()} for i, l in (m.split("=", 1) for m in models.split(","))]
+print(json.dumps({"name": c["name"], "adapter": c["adapter"], "type": c["type"], "config": cfg}))' "$MODEL" "$MODELS" \
+    | call -X PUT -d @- "$API/connections/$1")
+  echo "[connections] $1 있음, 모델을 맞춤 응답 $code"
+}
+
+ensure_connection() {
+  if [ "$(status "$API/connections/$1")" = 200 ]; then align_models "$1"; return; fi
+  code=$(python3 - "$1" "$2" "$3" "$RUNNER" "$RUNNER_KEY_FILE" "$RUNNER_KEY_VAR" "$TOOL_MODE" "$MODEL" "$MODELS" $EXPOSED_TOOLS <<'PY' | call -X POST -d @- "$API/connections"
+import json, sys
+cid, acct, name, runner, env_file, key_var, tool_mode, model, models = sys.argv[1:10]
+key = [l.split("=", 1)[1].strip() for l in open(env_file) if l.startswith(key_var + "=")][0]
+config = {"model": model, "tool_mode": tool_mode, "agent_name": runner,
+          "config_dir": f"/home/appuser/.claude-accounts/{acct}",
+          "exposed_tools": sys.argv[10:], "runner_api_key": key}
+if models:
+    config["models"] = [{"id": i.strip(), "label": l.strip()} for i, l in (m.split("=", 1) for m in models.split(","))]
+print(json.dumps({"id": cid, "name": name, "adapter": "anthropic-cli", "type": "llm", "config": config}))
+PY
+)
+  echo "[connections] $1 만들기 응답 $code"
+}
+
+step_connections() {
+  if [ -z "$ACCOUNTS" ]; then
+    ACCOUNTS=$(token_accounts)
+    [ -n "${ACCOUNTS// /}" ] || { echo "[connections] 1년 토큰을 넣은 계정이 없음. token 단계 뒤 다시 돌린다"; exit 1; }
+    echo "[connections] 토큰을 넣은 계정: $ACCOUNTS"
+  fi
+  login_tenant
+  for a in $ACCOUNTS; do
+    ensure_connection "$RUNNER-$a" "$a" "$LABEL CLI $a"
+  done
+  [ -z "$WIDGET_CONNECTION" ] || ensure_connection "$WIDGET_CONNECTION" "$WIDGET_ACCOUNT" "$LABEL 위젯 $WIDGET_ACCOUNT"
+  body=$(python3 - "$GROUP" "$RUNNER" "$LABEL" $ACCOUNTS <<'PY'
+import json, sys
+gid, runner, label, accts = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]
+print(json.dumps({"id": gid, "name": f"{label} CLI 계정 묶음", "adapter": "anthropic-cli", "strategy": "ROUND_ROBIN",
+                  "members": [{"connection_id": f"{runner}-{a}", "priority": i + 1} for i, a in enumerate(accts)],
+                  "isDefault": False}))
+PY
+)
+  if [ "$(status "$API/connection-groups/$GROUP")" = 200 ]; then
+    code=$(printf '%s' "$body" | call -X PUT -d @- "$API/connection-groups/$GROUP")
+    echo "[connections] 묶음 $GROUP 구성원을 $ACCOUNTS 로 맞춤 응답 $code"
+  else
+    code=$(printf '%s' "$body" | call -X POST -d @- "$API/connection-groups")
+    echo "[connections] 묶음 $GROUP 만들기 응답 $code"
+  fi
+}
+
+# api 는 이 값을 5분까지 묵혀 두고 읽는다(PlatformSettingsService).
+step_widget() {
+  [ -n "$WIDGET_ORIGIN" ] || { echo "[widget] 대상 $TARGET 은 위젯 화면 주소가 없음. WIDGET_ORIGIN 으로 준다"; exit 1; }
+  echo "[widget] 위젯 허용 주소: $(add_to_list widget.allowed-origins "$WIDGET_ORIGIN" '위젯을 여는 화면 주소(CR-058)')"
+}
+
+# 워크플로우 단계(submit, activate, merge)와 종료 회신이 쓰는 HTTP 연결. 토큰 값은 api 컨테이너 env 에서 읽는다(value_env).
+step_http() {
+  [ "$TARGET" = 3plgw ] || { echo "[http] 대상 3plgw 에만 있는 단계"; exit 1; }
+  : "${TPLGW_BASE_URL:?3PLGW 주소를 TPLGW_BASE_URL 로 주세요(59 도 운영도 http://bp-3plgw:8187)}"
+  login_tenant
+  upsert_connection() {
+    local id=$1 body=$2 code
+    if [ "$(status "$API/connections/$id")" = 200 ]; then
+      code=$(printf '%s' "$body" | call -X PUT -d @- "$API/connections/$id"); echo "[http] $id 고침 응답 $code"
+    else
+      code=$(printf '%s' "$body" | call -X POST -d @- "$API/connections"); echo "[http] $id 만들기 응답 $code"
+    fi
+  }
+  upsert_connection bp-3plgw "$(python3 - "$TPLGW_BASE_URL" <<'PY'
+import json, sys
+print(json.dumps({"id": "bp-3plgw", "name": "bp-3plgw 품고 수리 내부 API", "adapter": "http", "type": "HTTP",
+                  "config": {"baseUrl": sys.argv[1],
+                             "auth": {"type": "API_KEY", "in": "header", "name": "X-Internal-Service-Key", "value_env": "TPLGW_INTERNAL_KEY"},
+                             "readTimeoutMs": 30000}}))
+PY
+)"
+  upsert_connection github-bp-3plgw "$(python3 -c '
+import json
+print(json.dumps({"id": "github-bp-3plgw", "name": "GitHub therecommerce-develop/3plgw", "adapter": "http", "type": "HTTP",
+                  "config": {"baseUrl": "https://api.github.com",
+                             "auth": {"type": "BEARER", "value_env": "GITHUB_TOKEN_3PLGW"},
+                             "readTimeoutMs": 30000}}))')"
+}
+
+step_workflow() {
+  login_tenant
+  if [ -t 0 ] && [ "$TARGET" = 3plgw ]; then
+    exec < build/poomgo-change-repair.workflow.json
+  fi
+  python3 -c '
+import json, sys
+wf = json.load(sys.stdin)
+step_ids, conn = sys.argv[1].split(), sys.argv[2]
+for s in wf["steps"]:
+    if s["id"] in step_ids:
+        s["config"]["connection_id"] = conn
+print(json.dumps(wf, ensure_ascii=False))' "$WORKFLOW_STEP_CONNECTION" "$WORKFLOW_CONNECTION" > secrets/.workflow.json
+  id=$(python3 -c 'import json; print(json.load(open("secrets/.workflow.json"))["id"])')
+  if [ "$(status "$API/workflows/$id")" = 200 ]; then
+    code=$(call -X PUT -d @secrets/.workflow.json "$API/workflows/$id")
+    echo "[workflow] $id 고침 응답 $code"
+  else
+    code=$(call -X POST -d @secrets/.workflow.json "$API/workflows")
+    echo "[workflow] $id 등록 응답 $code"
+  fi
+  rm -f secrets/.workflow.json
+}
+
+# 묶음 구성원을 묶음 정보에서 읽으므로 계정을 더하거나 뺀 뒤에도 그대로 쓴다.
+# 앞뒤 빈 줄은 뗀다. bp-wms register.py 가 넣은 운영 값과 같은 방식이다.
+step_prompt() {
+  [ -n "$PROMPT_GROUP" ] || { echo "연결 묶음을 주세요: prompt <대상> <연결 묶음> < 안내문 파일"; exit 1; }
+  [ ! -t 0 ] || { echo "안내문 파일을 표준 입력으로 주세요: prompt <대상> <연결 묶음> < 안내문 파일"; exit 1; }
+  cat > secrets/.prompt.txt
+  [ -n "$(tr -d '[:space:]' < secrets/.prompt.txt)" ] || { echo "[prompt] 안내문이 비어 있음"; exit 1; }
+  login_tenant
+  local members code
+  members=$(curl -fsS -H @"$HDR" -H "X-Tenant-Id: $TENANT" "$API/connection-groups/$PROMPT_GROUP" \
+    | python3 -c 'import json, sys; print(" ".join(m["connection_id"] for m in json.load(sys.stdin)["data"]["members"]))')
+  [ -n "$members" ] || { echo "[prompt] 묶음 $PROMPT_GROUP 에 연결이 없음"; exit 1; }
+  for c in $members; do
+    code=$(curl -fsS -H @"$HDR" -H "X-Tenant-Id: $TENANT" "$API/connections/$c" \
+      | python3 -c '
+import json, sys
+c = json.load(sys.stdin)["data"]
+cfg = dict(c.get("config") or {})
+cfg["system_prompt_override"] = open(sys.argv[1], encoding="utf-8").read().strip()
+print(json.dumps({"name": c["name"], "adapter": c["adapter"], "type": c["type"], "config": cfg}, ensure_ascii=False))' secrets/.prompt.txt \
+      | call -X PUT -d @- "$API/connections/$c")
+    echo "[prompt] $c 안내문 바꿈 응답 $code"
+  done
+}
+
+# 소비앱이 부르는 길 그대로 본다. aimbase-apps 망 안의 컨테이너가 소비앱 키로 aimbase-api 를 부른다.
+app() {
+  printf 'X-API-Key: %s\nX-Tenant-Id: %s\nContent-Type: application/json\n' "$(cat "$APP_KEY_FILE")" "$TENANT" > secrets/.app-header
+  local img
+  img=$(docker inspect --format '{{.Config.Image}}' "$(docker compose ps -q api)")
+  docker run --rm --user 0 --network aimbase-apps -v "$PWD/secrets:/s:ro" --entrypoint curl "$img" -sS -H @/s/.app-header "$@"
+}
+
+# 입력은 시험용으로 지은 차수 후보 둘이다. 운영 WMS 자료는 읽지 않는다.
+smoke_wms() {
+  python3 -c '
+import json
+plan = {"planAt": "2026-10-27T14:00", "nextPlanAt": "2026-10-27T15:00", "remainingPlanTimes": ["15:00", "16:00"],
+        "floorNo": 2, "unassignedOrderCount": 120, "stockHoldOrderCount": 3, "ruleKey": "A",
+        "candidates": [
+          {"key": "A", "name": "전체", "orderCount": 120, "itemQty": 180, "singleBasketCount": 6, "multiBasketCount": 2,
+           "crossZoneBasketCount": 1, "cartCount": 3, "finishAt": "2026-10-27T15:20", "withinCutoff": True, "dueBeforeNextCount": 40,
+           "zones": [{"zoneNo": 1, "workerCount": 2, "finishAt": "2026-10-27T15:20"}]},
+          {"key": "B", "name": "마감 임박분", "orderCount": 70, "itemQty": 95, "singleBasketCount": 4, "multiBasketCount": 1,
+           "crossZoneBasketCount": 0, "cartCount": 2, "finishAt": "2026-10-27T14:50", "withinCutoff": True, "dueBeforeNextCount": 40,
+           "zones": [{"zoneNo": 1, "workerCount": 2, "finishAt": "2026-10-27T14:50"}]}]}
+print(json.dumps({"planJson": json.dumps(plan, ensure_ascii=False)}, ensure_ascii=False))' > secrets/.smoke.json
+  run=$(app -X POST -d @/s/.smoke.json http://aimbase-api:8080/api/v1/workflows/wms-wave-plan-opinion/run \
+    | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["data"]["id"])')
+  echo "[smoke] 실행 $run"
+  for _ in $(seq 1 60); do
+    app "http://aimbase-api:8080/api/v1/workflows/runs/$run" > secrets/.smoke-run.json
+    st=$(python3 -c 'import json; print(json.load(open("secrets/.smoke-run.json"))["data"]["status"])')
+    case "$st" in completed|failed|cancelled) break ;; esac
+    sleep 5
+  done
+  python3 -c '
+import json
+d = json.load(open("secrets/.smoke-run.json"))["data"]
+print("[smoke] 상태", d["status"])
+o = (d.get("stepResults") or {}).get("opinion") or {}
+print("[smoke] 결과", json.dumps(o.get("structured_data") or o.get("error") or d.get("error"), ensure_ascii=False)[:600])'
+  rm -f secrets/.smoke.json secrets/.smoke-run.json
+}
+
+# 실행기의 DB 계정을 보고, bp-wes 가 부르는 길(stream=false)로 CLI 가 그 계정으로 psql 을 부르게 한다.
+# 인자는 부르는 길(connection_group_id 또는 connection_id), 그 값, 모델(없으면 연결 기본)이다.
+smoke_runner_db() {
+  echo "[smoke] 실행기 DB 계정: $(docker compose exec -T "$AGENT_SERVICE" psql -tAc 'select current_user' 2>&1 | head -c 300)"
+  # 같은 질문은 답 저장분에서 나와 실행기에 닿지 않으므로 질문마다 시험 번호를 붙인다.
+  python3 - "$1" "$2" "${3:-}" <<'PY' > secrets/.smoke.json
+import json, sys, time
+body = {sys.argv[1]: sys.argv[2], "stream": False,
+        "messages": [{"role": "user", "content": "시험 %d. Bash 도구로 psql -tAc 'select current_user' 를 실행하고 출력 한 줄만 답하세요." % time.time_ns()}]}
+if sys.argv[3]:
+    body["model"] = sys.argv[3]
+print(json.dumps(body, ensure_ascii=False))
+PY
+  if [ "$LAYOUT" = dotenv ]; then
+    # 59 에는 소비앱 키와 aimbase-apps 망이 없다. 관리자가 테넌트로 대리 로그인해 같은 API 를 부른다.
+    login_tenant
+    curl -sS --max-time 330 -w '\n%{http_code}' -H @"$HDR" -H 'Content-Type: application/json' -H "X-Tenant-Id: $TENANT" \
+      -X POST -d @secrets/.smoke.json "$API/chat/completions" > secrets/.smoke-run.txt
+  else
+    app --max-time 330 -w '\n%{http_code}' -X POST -d @/s/.smoke.json http://aimbase-api:8080/api/v1/chat/completions > secrets/.smoke-run.txt
+  fi
+  python3 -c '
+import json
+body, _, code = open("secrets/.smoke-run.txt").read().rpartition("\n")
+print("[smoke] 응답", code)
+try:
+    b = json.loads(body)
+except ValueError:
+    b = {"body": body}
+print("[smoke] 결과", json.dumps(b.get("data") or b, ensure_ascii=False)[:600])'
+  rm -f secrets/.smoke.json secrets/.smoke-run.txt
+}
+
+# 수리 워크플로우는 실제 변경 없이 돌릴 수 없다(레포 가지와 PR 이 생긴다). 등록 상태와 실행기 도구만 본다.
+# 끝까지 돌리는 시험은 3PLGW 의 가짜 품고와 함께 한다(CR-174 7절).
+smoke_3plgw() {
+  login_tenant
+  for p in "workflows/poomgo-change-repair" "connections/bp-3plgw" "connections/github-bp-3plgw" "connection-groups/$GROUP"; do
+    echo "[smoke] $p $(status "$API/$p")"
+  done
+  docker compose exec -T "$AGENT_SERVICE" sh -c 'curl -sf http://localhost:8304/v1/health >/dev/null && echo "[smoke] 실행기 health ok"; git --version; gh --version | head -1; [ -n "$GH_TOKEN" ] && gh auth status 2>&1 | grep -i "logged in" || echo "[smoke] GH_TOKEN 없음 또는 인증 실패"; [ -n "$TPLGW_INTERNAL_KEY" ] && echo "[smoke] TPLGW_INTERNAL_KEY 있음" || echo "[smoke] TPLGW_INTERNAL_KEY 없음"'
+}
+
+step_smoke() {
+  case "$TARGET" in
+    wms) smoke_wms ;;
+    wes-cs) smoke_runner_db connection_group_id "$GROUP" ;;
+    wes-assist) smoke_runner_db connection_group_id "$GROUP" "$MODEL" ;;
+    3plgw) smoke_3plgw ;;
+  esac
+}
+
+case "$STEP" in
+  admin) step_admin ;;
+  tenant) step_tenant ;;
+  connections) step_connections ;;
+  widget) step_widget ;;
+  http) step_http ;;
+  workflow) step_workflow ;;
+  prompt) step_prompt ;;
+  smoke) step_smoke ;;
+  token) step_token ;;
+  *) echo "단계: admin | tenant | connections | widget | http | workflow | prompt | smoke | token"; exit 1 ;;
+esac

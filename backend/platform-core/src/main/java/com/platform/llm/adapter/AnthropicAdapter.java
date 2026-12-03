@@ -4,9 +4,11 @@ import com.anthropic.client.AnthropicClient;
 import com.anthropic.core.JsonValue;
 import com.anthropic.helpers.MessageAccumulator;
 import com.anthropic.models.messages.Base64ImageSource;
+import com.anthropic.models.messages.Base64PdfSource;
 import com.anthropic.models.messages.CacheControlEphemeral;
 import com.anthropic.models.messages.ContentBlock;
 import com.anthropic.models.messages.ContentBlockParam;
+import com.anthropic.models.messages.DocumentBlockParam;
 import com.anthropic.models.messages.ImageBlockParam;
 import com.anthropic.models.messages.MessageCreateParams;
 import com.anthropic.models.messages.MessageParam;
@@ -33,7 +35,7 @@ import com.platform.llm.model.LLMStreamChunk;
 import com.platform.llm.model.TokenUsage;
 import com.platform.llm.model.ToolCall;
 import com.platform.llm.model.UnifiedMessage;
-import com.platform.llm.model.UnifiedToolDef;
+import com.platform.tool.model.UnifiedToolDef;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -54,30 +56,50 @@ public class AnthropicAdapter implements LLMAdapter {
 
     private final AnthropicClient client;
     private final int defaultMaxTokens;
+    /** CR-048 PRD-302: Adaptive Thinking budget 동적 계산 */
+    private final com.platform.llm.thinking.AdaptiveThinkingPolicy adaptiveThinkingPolicy;
 
     // [input$/MTok, output$/MTok, cacheWrite$/MTok, cacheRead$/MTok]
     private static final Map<String, double[]> COSTS = Map.of(
             "claude-opus-4-6",           new double[]{15.0,  75.0, 18.75, 1.50},
             "claude-sonnet-4-6",         new double[]{ 3.0,  15.0,  3.75, 0.30},
-            "claude-sonnet-4-5",         new double[]{ 3.0,  15.0,  3.75, 0.30},
+            "claude-sonnet-5-5",         new double[]{ 2.0,  10.0,  2.50, 0.10},
             "claude-haiku-4-5-20251001", new double[]{ 0.25,  1.25, 0.30, 0.03}
     );
 
-    private static final CacheControlEphemeral CACHE_EPHEMERAL =
-            CacheControlEphemeral.builder().build();
+    /** CR-047 PRD-300: cache_control 소스별 TTL 분기 (system 1h / tools 5m / messages 미적용) */
+    private static final CacheControlEphemeral CACHE_SYSTEM = CacheControlStrategy.SYSTEM_PROMPT.resolve();
+    private static final CacheControlEphemeral CACHE_TOOLS  = CacheControlStrategy.TOOL_SCHEMA.resolve();
+
+    /** CR-088: 구조화 출력 가상 tool 이름 — ToolCallHandler 가 루프 종료 시그널로 사용 */
+    public static final String STRUCTURED_OUTPUT_TOOL_NAME = "structured_output";
 
     public AnthropicAdapter(AnthropicClient client,
-                           @org.springframework.beans.factory.annotation.Value("${platform.orchestrator.default-max-tokens:16000}") int defaultMaxTokens) {
+                           @org.springframework.beans.factory.annotation.Value("${platform.orchestrator.default-max-tokens:16000}") int defaultMaxTokens,
+                           com.platform.llm.thinking.AdaptiveThinkingPolicy adaptiveThinkingPolicy) {
         this.client = client;
         this.defaultMaxTokens = defaultMaxTokens;
+        this.adaptiveThinkingPolicy = adaptiveThinkingPolicy;
     }
 
     @Override
     public String getProvider() { return "anthropic"; }
 
+    /** CR-175: ModelConfig 의 생각 모드를 요청마다 읽어 thinking 블록을 붙인다. */
+    @Override
+    public boolean supportsThinkingOverride() {
+        return true;
+    }
+
+    @Override
+    public AdapterCapability capabilities() {
+        // CR-061: Claude 3.5+ 는 이미지 + PDF Document 블록 네이티브 지원
+        return AdapterCapability.IMAGE_AND_PDF;
+    }
+
     @Override
     public List<String> getSupportedModels() {
-        return List.of("claude-opus-4-6", "claude-sonnet-4-5", "claude-haiku-4-5-20251001");
+        return List.of("claude-opus-4-6", "claude-sonnet-5-5", "claude-haiku-4-5-20251001");
     }
 
     @Override
@@ -85,6 +107,7 @@ public class AnthropicAdapter implements LLMAdapter {
         return CompletableFuture.supplyAsync(() -> {
             long start = Instant.now().toEpochMilli();
             String modelId = extractModelId(request.model());
+            AnthropicRequestProfile profile = AnthropicRequestProfile.of(modelId);
 
             MessageCreateParams.Builder builder = MessageCreateParams.builder()
                     .model(Model.of(modelId))
@@ -95,6 +118,8 @@ public class AnthropicAdapter implements LLMAdapter {
             StringBuilder systemText = new StringBuilder();
             for (UnifiedMessage msg : request.messages()) {
                 if (msg.role() == UnifiedMessage.Role.SYSTEM) {
+                    // 시스템 메시지가 여럿이면(기억, 검색 자료, 위젯 내 선호) 붙여 쓰지 않고 문단으로 가른다.
+                    if (!systemText.isEmpty()) systemText.append("\n\n");
                     systemText.append(extractText(msg));
                 } else {
                     userMessages.add(toAnthropicMessage(msg));
@@ -114,13 +139,13 @@ public class AnthropicAdapter implements LLMAdapter {
                     log.warn("Failed to serialize schema for Anthropic prompt injection: {}", e.getMessage());
                 }
             }
-            // Prompt Cache: system prompt를 TextBlockParam 목록으로 전달하고 마지막 블록에 cache_control 적용
-            // 5분 ephemeral 캐시 → 반복 호출 시 cache_read 요금(0.1x)만 과금
+            appendForcedToolInstruction(systemText, request, profile);
+            // CR-047 PRD-300: System prompt → 1h TTL (long-lived)
             if (!systemText.isEmpty()) {
                 builder.systemOfTextBlockParams(List.of(
                         TextBlockParam.builder()
                                 .text(systemText.toString())
-                                .cacheControl(CACHE_EPHEMERAL)
+                                .cacheControl(CACHE_SYSTEM)
                                 .build()
                 ));
             }
@@ -131,22 +156,19 @@ public class AnthropicAdapter implements LLMAdapter {
                     ? request.config().resolveThinkingMode()
                     : com.platform.llm.model.ThinkingMode.DISABLED;
 
-            if (thinkingMode == com.platform.llm.model.ThinkingMode.ADAPTIVE) {
-                // ADAPTIVE: 모델이 자동으로 budget 결정
-                // Claude 4.6+ 모델에서만 지원. 미지원 시 ENABLED로 폴백.
-                String reqModel = request.model() != null ? request.model() : "";
-                if (reqModel.contains("opus-4-6") || reqModel.contains("sonnet-4-6")) {
-                    builder.enabledThinking(0); // budget=0 → API가 adaptive로 처리
-                } else {
-                    // 미지원 모델 → ENABLED 폴백 (기본 budget 10000)
-                    int budget = request.config().thinkingBudgetTokens() != null
-                            ? request.config().thinkingBudgetTokens() : 10000;
-                    int maxTok = request.config().maxTokens() != null
-                            ? request.config().maxTokens() : 16000;
-                    budget = Math.max(1024, Math.min(budget, maxTok - 1));
-                    builder.enabledThinking(budget);
-                    log.debug("ADAPTIVE thinking 미지원 모델 '{}' → ENABLED 폴백 (budget={})", modelId, budget);
-                }
+            if (!profile.legacy()) {
+                applyAdaptiveThinking(builder, profile, thinkingMode);
+            } else if (thinkingMode == com.platform.llm.model.ThinkingMode.ADAPTIVE) {
+                // CR-048 PRD-302: 직전 턴 지표 기반 동적 budget 계산
+                com.platform.llm.thinking.AdaptiveThinkingInputs inputs = collectAdaptiveInputs(request);
+                int dynamicBudget = adaptiveThinkingPolicy.calculate(inputs);
+                int maxTok = request.config() != null && request.config().maxTokens() != null
+                        ? request.config().maxTokens() : defaultMaxTokens;
+                int budget = Math.max(1024, Math.min(dynamicBudget, maxTok - 1));
+                builder.enabledThinking(budget);
+                log.debug("ADAPTIVE thinking budget={} (toolCalls={}, errors={}, qLen={})",
+                        budget, inputs.lastTurnToolCalls(), inputs.lastTurnHadErrors(),
+                        inputs.userQuestionLength());
             } else if (thinkingMode == com.platform.llm.model.ThinkingMode.ENABLED) {
                 int budget = request.config().thinkingBudgetTokens() != null
                         ? request.config().thinkingBudgetTokens() : 10000;
@@ -159,39 +181,51 @@ public class AnthropicAdapter implements LLMAdapter {
                 builder.temperature(request.config().temperature());
             }
 
-            // CR-007: structured mode → 가상 tool 정의 + tool_choice: any
-            if (structuredMode) {
-                Map<String, JsonValue> schemaProps = request.responseSchema().entrySet().stream()
-                        .collect(Collectors.toMap(Map.Entry::getKey, e -> JsonValue.from(e.getValue())));
-                Tool structuredTool = Tool.builder()
-                        .name("structured_output")
-                        .description("Return structured data matching the requested JSON Schema")
-                        .inputSchema(Tool.InputSchema.builder()
-                                .type(JsonValue.from("object"))
-                                .putAllAdditionalProperties(schemaProps)
-                                .build())
-                        .build();
-                builder.tools(List.of(ToolUnion.Companion.ofTool(structuredTool)));
-                builder.toolChoice(ToolChoice.ofAny(ToolChoiceAny.builder().build()));
-            } else if (request.tools() != null && !request.tools().isEmpty()) {
-                @SuppressWarnings("unchecked")
-                List<Tool> anthropicTools = (List<Tool>) transformToolDefs(request.tools());
-                // Prompt Cache: 마지막 도구 정의에 cache_control 적용 (도구 목록 전체 캐시)
-                List<Tool> cachedTools = new ArrayList<>(anthropicTools);
-                if (!cachedTools.isEmpty()) {
-                    int last = cachedTools.size() - 1;
-                    cachedTools.set(last, cachedTools.get(last).toBuilder()
-                            .cacheControl(CACHE_EPHEMERAL)
-                            .build());
+            // CR-088: structured tool + 진짜 도구 결합 — 두 종류를 한 ToolUnion 배열에 합쳐 전달.
+            // 단독 structured 모드는 기존 CR-007 동작(tool_choice: any) 유지.
+            // 결합 모드는 모델이 도구 자율 사용 후 마지막에 structured_output 으로 마무리하도록 prompt 가이드 + tool_choice: auto.
+            boolean hasRealTools = request.tools() != null && !request.tools().isEmpty();
+            if (structuredMode || hasRealTools) {
+                List<ToolUnion> toolUnions = new ArrayList<>();
+
+                if (hasRealTools) {
+                    @SuppressWarnings("unchecked")
+                    List<Tool> anthropicTools = (List<Tool>) transformToolDefs(request.tools());
+                    // CR-047 PRD-300: Tool schemas → 5m TTL (도구 추가/제거 시 자연스러운 invalidation)
+                    List<Tool> cachedTools = new ArrayList<>(anthropicTools);
+                    if (!cachedTools.isEmpty()) {
+                        int last = cachedTools.size() - 1;
+                        cachedTools.set(last, cachedTools.get(last).toBuilder()
+                                .cacheControl(CACHE_TOOLS)
+                                .build());
+                    }
+                    cachedTools.forEach(t -> toolUnions.add(ToolUnion.Companion.ofTool(t)));
                 }
-                List<ToolUnion> toolUnions = cachedTools.stream()
-                        .map(t -> ToolUnion.Companion.ofTool(t))
-                        .toList();
+
+                if (structuredMode) {
+                    Map<String, JsonValue> schemaProps = request.responseSchema().entrySet().stream()
+                            .collect(Collectors.toMap(Map.Entry::getKey, e -> JsonValue.from(e.getValue())));
+                    Tool structuredTool = Tool.builder()
+                            .name(STRUCTURED_OUTPUT_TOOL_NAME)
+                            .description("Return structured data matching the requested JSON Schema. Call this once you have all the information needed to produce the final structured output.")
+                            .inputSchema(Tool.InputSchema.builder()
+                                    .type(JsonValue.from("object"))
+                                    .putAllAdditionalProperties(schemaProps)
+                                    .build())
+                            .build();
+                    toolUnions.add(ToolUnion.Companion.ofTool(structuredTool));
+                }
+
                 builder.tools(toolUnions);
 
-                // CR-006: tool_choice 매핑
-                if (request.toolChoice() != null) {
-                    ToolChoice choice = mapToolChoice(request.toolChoice());
+                // tool_choice 정책:
+                // - structured 단독: any 강제 (CR-007 기존 동작). 강제를 받지 않는 모델은 auto (CR-213 BIZ-311)
+                // - 결합(structured + 진짜 도구): auto — 모델이 도구 사용 마치면 structured_output 호출하도록 prompt 가이드에 의존
+                // - 진짜 도구 단독: 요청 toolChoice 매핑 (CR-006)
+                if (structuredMode && !hasRealTools) {
+                    builder.toolChoice(mapToolChoice("required", profile));
+                } else if (hasRealTools && request.toolChoice() != null) {
+                    ToolChoice choice = mapToolChoice(request.toolChoice(), profile);
                     if (choice != null) {
                         builder.toolChoice(choice);
                     }
@@ -206,9 +240,16 @@ public class AnthropicAdapter implements LLMAdapter {
 
     @Override
     public void chatStream(LLMRequest request, Consumer<LLMStreamChunk> chunkConsumer) {
+        // CR-045: TenantContext 전파 (자식 가상 스레드에 ThreadLocal 재주입)
+        final String propagatedTenantId = com.platform.tenant.TenantContext.getTenantId();
         Thread.ofVirtual().start(() -> {
+            if (propagatedTenantId != null) {
+                com.platform.tenant.TenantContext.setTenantId(propagatedTenantId);
+            }
+            try {
             long start = Instant.now().toEpochMilli();
             String modelId = extractModelId(request.model());
+            AnthropicRequestProfile profile = AnthropicRequestProfile.of(modelId);
             String responseId = "msg_" + System.currentTimeMillis();
 
             MessageCreateParams.Builder builder = MessageCreateParams.builder()
@@ -220,27 +261,52 @@ public class AnthropicAdapter implements LLMAdapter {
             StringBuilder streamSystemText = new StringBuilder();
             for (UnifiedMessage msg : request.messages()) {
                 if (msg.role() == UnifiedMessage.Role.SYSTEM) {
+                    if (!streamSystemText.isEmpty()) streamSystemText.append("\n\n");
                     streamSystemText.append(extractText(msg));
                 } else {
                     userMessages.add(toAnthropicMessage(msg));
                 }
             }
+            appendForcedToolInstruction(streamSystemText, request, profile);
             if (!streamSystemText.isEmpty()) {
                 builder.systemOfTextBlockParams(List.of(
                         TextBlockParam.builder()
                                 .text(streamSystemText.toString())
-                                .cacheControl(CACHE_EPHEMERAL)
+                                .cacheControl(CACHE_SYSTEM)
                                 .build()
                 ));
             }
             builder.messages(userMessages);
+
+            // CR-045 Phase 2-B: 스트리밍에도 tools + tool_choice 전달 (비스트리밍 경로와 동일)
+            if (request.tools() != null && !request.tools().isEmpty()) {
+                @SuppressWarnings("unchecked")
+                List<Tool> anthropicTools = (List<Tool>) transformToolDefs(request.tools());
+                List<Tool> cachedTools = new ArrayList<>(anthropicTools);
+                if (!cachedTools.isEmpty()) {
+                    int last = cachedTools.size() - 1;
+                    cachedTools.set(last, cachedTools.get(last).toBuilder()
+                            .cacheControl(CACHE_TOOLS)
+                            .build());
+                }
+                List<ToolUnion> toolUnions = cachedTools.stream()
+                        .map(t -> ToolUnion.Companion.ofTool(t))
+                        .toList();
+                builder.tools(toolUnions);
+                if (request.toolChoice() != null) {
+                    ToolChoice choice = mapToolChoice(request.toolChoice(), profile);
+                    if (choice != null) builder.toolChoice(choice);
+                }
+            }
 
             // CR-031 PRD-214: 스트리밍에도 Adaptive Thinking 3모드 적용
             com.platform.llm.model.ThinkingMode streamThinkingMode = request.config() != null
                     ? request.config().resolveThinkingMode()
                     : com.platform.llm.model.ThinkingMode.DISABLED;
 
-            if (streamThinkingMode == com.platform.llm.model.ThinkingMode.ADAPTIVE) {
+            if (!profile.legacy()) {
+                applyAdaptiveThinking(builder, profile, streamThinkingMode);
+            } else if (streamThinkingMode == com.platform.llm.model.ThinkingMode.ADAPTIVE) {
                 String reqModel = request.model() != null ? request.model() : "";
                 if (reqModel.contains("opus-4-6") || reqModel.contains("sonnet-4-6")) {
                     builder.enabledThinking(0);
@@ -282,10 +348,25 @@ public class AnthropicAdapter implements LLMAdapter {
                         (int) finalMsg.usage().inputTokens(),
                         (int) finalMsg.usage().outputTokens()
                 );
-                chunkConsumer.accept(LLMStreamChunk.done(responseId, request.model(), usage));
+                // CR-045 Phase 2-B: finishReason + toolUses를 완료 청크에 실어 보냄.
+                // Anthropic SDK의 stopReason()은 Optional<StopReason>을 반환하므로 asString() 사용.
+                String stopReason = finalMsg.stopReason()
+                        .map(StopReason::asString).orElse("end_turn");
+                LLMResponse.FinishReason fr = switch (stopReason) {
+                    case "tool_use"   -> LLMResponse.FinishReason.TOOL_USE;
+                    case "max_tokens" -> LLMResponse.FinishReason.MAX_TOKENS;
+                    default           -> LLMResponse.FinishReason.END;
+                };
+                @SuppressWarnings("unchecked")
+                List<com.platform.llm.model.ToolCall> toolUses =
+                        (List<com.platform.llm.model.ToolCall>) (List<?>) parseToolCalls(finalMsg);
+                chunkConsumer.accept(LLMStreamChunk.done(responseId, request.model(), usage, fr, toolUses));
             } catch (Exception e) {
                 log.error("Anthropic streaming error", e);
                 chunkConsumer.accept(new LLMStreamChunk("error", request.model(), null, true, null));
+            }
+            } finally {
+                com.platform.tenant.TenantContext.clear();
             }
         });
     }
@@ -332,8 +413,14 @@ public class AnthropicAdapter implements LLMAdapter {
      * - "none" → null (tools 전달하되 tool_choice 미설정 → Anthropic 기본 동작)
      * - "required" → ToolChoice.ofAny
      * - 그 외 → ToolChoice.ofTool (특정 도구 강제)
+     *
+     * <p>CR-213 BIZ-311: 강제를 받지 않는 모델은 required 와 도구 이름도 auto 로 보낸다.
+     * 부르게 하는 것은 시스템 글 지시가 맡는다({@link #appendForcedToolInstruction}).
      */
-    private ToolChoice mapToolChoice(String toolChoice) {
+    private ToolChoice mapToolChoice(String toolChoice, AnthropicRequestProfile profile) {
+        if (!profile.legacy() && !"none".equals(toolChoice)) {
+            return ToolChoice.ofAuto(ToolChoiceAuto.builder().build());
+        }
         return switch (toolChoice) {
             case "auto" -> ToolChoice.ofAuto(ToolChoiceAuto.builder().build());
             case "none" -> ToolChoice.ofNone(ToolChoiceNone.builder().build());
@@ -341,6 +428,27 @@ public class AnthropicAdapter implements LLMAdapter {
             default -> ToolChoice.ofTool(
                     ToolChoiceTool.builder().name(toolChoice).build());
         };
+    }
+
+    private static void appendForcedToolInstruction(StringBuilder systemText, LLMRequest request,
+                                                    AnthropicRequestProfile profile) {
+        String choice = request.toolChoice();
+        boolean hasTools = request.tools() != null && !request.tools().isEmpty();
+        if (profile.legacy() || !hasTools || choice == null
+                || "auto".equals(choice) || "none".equals(choice)) {
+            return;
+        }
+        if (!systemText.isEmpty()) systemText.append("\n\n");
+        systemText.append("[TOOL USE INSTRUCTION]\n").append("required".equals(choice)
+                ? "You MUST call at least one of the provided tools before answering."
+                : "You MUST call the '" + choice + "' tool before answering.");
+    }
+
+    /** CR-213 BIZ-311: 생각 예산을 받지 않는 모델의 생각하기. SDK 2.12.0 에 이 값들의 타입이 없어 본문 칸으로 싣는다. */
+    private static void applyAdaptiveThinking(MessageCreateParams.Builder builder, AnthropicRequestProfile profile,
+                                              com.platform.llm.model.ThinkingMode mode) {
+        profile.thinkingBody(mode != com.platform.llm.model.ThinkingMode.DISABLED)
+                .forEach((key, value) -> builder.putAdditionalBodyProperty(key, JsonValue.from(value)));
     }
 
     private String extractModelId(String model) {
@@ -416,14 +524,17 @@ public class AnthropicAdapter implements LLMAdapter {
                         .build();
             }
             default -> {
-                // PRD-111: 멀티모달 — Image 블록 포함 시 ContentBlockParam 목록으로 변환
-                boolean hasImage = msg.content().stream()
-                        .anyMatch(b -> b instanceof com.platform.llm.model.ContentBlock.Image);
-                if (hasImage) {
+                // PRD-111 + CR-061: 멀티모달 — Image / Document 블록 포함 시 ContentBlockParam 목록으로 변환
+                boolean hasMultimodal = msg.content().stream()
+                        .anyMatch(b -> b instanceof com.platform.llm.model.ContentBlock.Image
+                                || b instanceof com.platform.llm.model.ContentBlock.Document);
+                if (hasMultimodal) {
                     List<ContentBlockParam> params = msg.content().stream()
                             .map(b -> {
                                 if (b instanceof com.platform.llm.model.ContentBlock.Image img) {
                                     return toImageBlockParam(img);
+                                } else if (b instanceof com.platform.llm.model.ContentBlock.Document doc) {
+                                    return toDocumentBlockParam(doc);
                                 } else if (b instanceof com.platform.llm.model.ContentBlock.Text text) {
                                     return ContentBlockParam.ofText(
                                             TextBlockParam.builder().text(text.text()).build());
@@ -470,6 +581,22 @@ public class AnthropicAdapter implements LLMAdapter {
                             .build());
         }
         return ContentBlockParam.ofText(TextBlockParam.builder().text("[unsupported image]").build());
+    }
+
+    /** CR-061: Document ContentBlock → Anthropic DocumentBlockParam (Base64 PDF). */
+    private ContentBlockParam toDocumentBlockParam(com.platform.llm.model.ContentBlock.Document doc) {
+        if (doc.isBase64() && "application/pdf".equals(doc.mediaType())) {
+            return ContentBlockParam.ofDocument(
+                    DocumentBlockParam.builder()
+                            .source(DocumentBlockParam.Source.ofBase64(
+                                    Base64PdfSource.builder()
+                                            .data(doc.data())
+                                            .build()))
+                            .build());
+        }
+        String hint = doc.filename() != null ? doc.filename() : "document";
+        return ContentBlockParam.ofText(TextBlockParam.builder()
+                .text("[unsupported document: " + hint + "]").build());
     }
 
     private LLMResponse toLLMResponse(com.anthropic.models.messages.Message msg,
@@ -537,5 +664,51 @@ public class AnthropicAdapter implements LLMAdapter {
         } catch (Exception e) {
             return Map.of();
         }
+    }
+
+    /**
+     * CR-048 PRD-302: Adaptive Thinking 입력 지표 수집.
+     * messages 리스트를 뒤에서부터 훑어 직전 턴 tool_use 수, 에러 발생, 현재 사용자 질문 길이를 추출.
+     */
+    private com.platform.llm.thinking.AdaptiveThinkingInputs collectAdaptiveInputs(LLMRequest request) {
+        List<UnifiedMessage> msgs = request.messages();
+        if (msgs == null || msgs.isEmpty()) {
+            return com.platform.llm.thinking.AdaptiveThinkingInputs.empty();
+        }
+
+        int userQuestionLength = 0;
+        for (int i = msgs.size() - 1; i >= 0; i--) {
+            UnifiedMessage m = msgs.get(i);
+            if (m.role() == UnifiedMessage.Role.USER) {
+                String text = extractText(m);
+                userQuestionLength = text != null ? text.length() : 0;
+                break;
+            }
+        }
+
+        int toolCalls = 0;
+        boolean hadErrors = false;
+        for (int i = msgs.size() - 1; i >= 0; i--) {
+            UnifiedMessage m = msgs.get(i);
+            if (m.content() == null) continue;
+            for (com.platform.llm.model.ContentBlock block : m.content()) {
+                if (block instanceof com.platform.llm.model.ContentBlock.ToolUse) {
+                    toolCalls++;
+                } else if (block instanceof com.platform.llm.model.ContentBlock.ToolResult tr) {
+                    String c = tr.content();
+                    if (c != null && (c.startsWith("Error:")
+                            || c.contains("TOOL_RESULT_FORBIDDEN")
+                            || c.contains("TOOL_RESULT_NOT_FOUND")
+                            || c.contains("blocked by policy hook"))) {
+                        hadErrors = true;
+                    }
+                }
+            }
+            // 현재 턴(마지막 assistant tool_use + 그 직전 tool_result 블록)까지만 집계
+            if (m.role() == UnifiedMessage.Role.USER && i < msgs.size() - 1) break;
+        }
+
+        return new com.platform.llm.thinking.AdaptiveThinkingInputs(
+                toolCalls, hadErrors, userQuestionLength);
     }
 }

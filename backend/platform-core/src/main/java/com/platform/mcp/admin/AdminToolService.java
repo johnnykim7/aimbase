@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.platform.domain.WorkflowEntity;
 import com.platform.repository.*;
 import com.platform.workflow.WorkflowEngine;
+import com.platform.workflow.WorkflowValidator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.PageRequest;
@@ -30,6 +31,8 @@ public class AdminToolService {
     private final WorkflowRepository workflowRepository;
     private final WorkflowRunRepository workflowRunRepository;
     private final WorkflowEngine workflowEngine;
+    private final WorkflowValidator workflowValidator;
+    private final ProjectRepository projectRepository;
 
     public AdminToolService(ObjectMapper objectMapper,
                             ConnectionRepository connectionRepository,
@@ -39,7 +42,9 @@ public class AdminToolService {
                             PolicyRepository policyRepository,
                             WorkflowRepository workflowRepository,
                             WorkflowRunRepository workflowRunRepository,
-                            WorkflowEngine workflowEngine) {
+                            WorkflowEngine workflowEngine,
+                            WorkflowValidator workflowValidator,
+                            ProjectRepository projectRepository) {
         this.objectMapper = objectMapper;
         this.connectionRepository = connectionRepository;
         this.knowledgeSourceRepository = knowledgeSourceRepository;
@@ -49,6 +54,8 @@ public class AdminToolService {
         this.workflowRepository = workflowRepository;
         this.workflowRunRepository = workflowRunRepository;
         this.workflowEngine = workflowEngine;
+        this.workflowValidator = workflowValidator;
+        this.projectRepository = projectRepository;
     }
 
     // ── 조회 도구 (6개) ──────────────────────────────────────
@@ -151,21 +158,32 @@ public class AdminToolService {
 
     public String getWorkflow(Map<String, Object> input) {
         String id = requireString(input, "workflow_id");
-        return workflowRepository.findById(id)
+        return workflowRepository.findByIdAndIsActiveTrue(id)
                 .map(this::toJson)
                 .orElse("{\"error\":\"Workflow not found: " + id + "\"}");
     }
 
+    // CR-149: 저장 API(WorkflowController)를 거치지 않는 저장 경로라 같은 검사를 여기서도 한다
     @SuppressWarnings("unchecked")
     public String createWorkflow(Map<String, Object> input) {
+        String name = requireString(input, "name");
+        List<Map<String, Object>> steps = (List<Map<String, Object>>) input.get("steps");
+        Map<String, Object> errorHandling = (Map<String, Object>) input.get("error_handling");
+        String projectId = (String) input.get("project_id");
+        workflowValidator.validate(steps);
+        workflowValidator.validateErrorHandling(errorHandling);
+        if (projectId != null && !projectRepository.existsById(projectId)) {
+            throw new IllegalArgumentException("Project not found: " + projectId);
+        }
+
         WorkflowEntity entity = new WorkflowEntity();
         entity.setId(UUID.randomUUID().toString());
-        entity.setName(requireString(input, "name"));
+        entity.setName(name);
         entity.setDomain((String) input.get("domain"));
-        entity.setProjectId((String) input.get("project_id"));
+        entity.setProjectId(projectId);
         entity.setTriggerConfig((Map<String, Object>) input.getOrDefault("trigger_config", Map.of("type", "manual")));
-        entity.setSteps((List<Map<String, Object>>) input.get("steps"));
-        entity.setErrorHandling((Map<String, Object>) input.get("error_handling"));
+        entity.setSteps(steps);
+        entity.setErrorHandling(errorHandling);
         entity.setOutputSchema((Map<String, Object>) input.get("output_schema"));
         entity.setInputSchema((Map<String, Object>) input.get("input_schema"));
         entity.setActive(true);
@@ -175,7 +193,13 @@ public class AdminToolService {
     @SuppressWarnings("unchecked")
     public String updateWorkflow(Map<String, Object> input) {
         String id = requireString(input, "workflow_id");
-        return workflowRepository.findById(id)
+        if (input.containsKey("steps")) {
+            workflowValidator.validate((List<Map<String, Object>>) input.get("steps"));
+        }
+        if (input.containsKey("error_handling")) {
+            workflowValidator.validateErrorHandling((Map<String, Object>) input.get("error_handling"));
+        }
+        return workflowRepository.findByIdAndIsActiveTrue(id)
                 .map(entity -> {
                     if (input.containsKey("name")) entity.setName((String) input.get("name"));
                     if (input.containsKey("trigger_config")) entity.setTriggerConfig((Map<String, Object>) input.get("trigger_config"));
@@ -190,17 +214,20 @@ public class AdminToolService {
 
     public String deleteWorkflow(Map<String, Object> input) {
         String id = requireString(input, "workflow_id");
-        if (!workflowRepository.existsById(id)) {
+        // BIZ-116: 실행 기록을 남기기 위해 행을 지우지 않고 비활성화한다
+        var entity = workflowRepository.findByIdAndIsActiveTrue(id).orElse(null);
+        if (entity == null) {
             return "{\"error\":\"Workflow not found: " + id + "\"}";
         }
-        workflowRepository.deleteById(id);
+        entity.setActive(false);
+        workflowRepository.save(entity);
         return "{\"success\":true,\"message\":\"Workflow deleted: " + id + "\"}";
     }
 
     @SuppressWarnings("unchecked")
     public String runWorkflow(Map<String, Object> input) {
         String id = requireString(input, "workflow_id");
-        if (!workflowRepository.existsById(id)) {
+        if (!workflowRepository.existsByIdAndIsActiveTrue(id)) {
             return "{\"error\":\"Workflow not found: " + id + "\"}";
         }
         Map<String, Object> runInput = (Map<String, Object>) input.get("input");

@@ -2,7 +2,9 @@ package com.platform.mcp;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.platform.domain.MCPServerEntity;
-import com.platform.llm.model.UnifiedToolDef;
+import com.platform.tenant.TenantContext;
+import com.platform.tenant.TenantDataSourceManager;
+import com.platform.tool.model.UnifiedToolDef;
 import com.platform.repository.MCPServerRepository;
 import com.platform.tool.ToolRegistry;
 import org.slf4j.Logger;
@@ -10,6 +12,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.context.event.EventListener;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
@@ -31,14 +34,17 @@ public class MCPServerManager {
     private final MCPServerRepository mcpServerRepository;
     private final ToolRegistry toolRegistry;
     private final ObjectMapper objectMapper;
+    private final TenantDataSourceManager tenantDataSourceManager;
     private final Map<String, MCPServerClient> connections = new ConcurrentHashMap<>();
 
     public MCPServerManager(MCPServerRepository mcpServerRepository,
                              @Lazy ToolRegistry toolRegistry,
-                             ObjectMapper objectMapper) {
+                             ObjectMapper objectMapper,
+                             TenantDataSourceManager tenantDataSourceManager) {
         this.mcpServerRepository = mcpServerRepository;
         this.toolRegistry = toolRegistry;
         this.objectMapper = objectMapper;
+        this.tenantDataSourceManager = tenantDataSourceManager;
     }
 
     /**
@@ -47,31 +53,36 @@ public class MCPServerManager {
      */
     @EventListener(ApplicationReadyEvent.class)
     public void connectAutoStartServers() {
-        // tenant context 없는 상태에서 실행되므로, DB 조회 실패(테이블 미존재 등)는 warn만 출력 (non-fatal)
-        try {
-            List<MCPServerEntity> autoStartServers = mcpServerRepository.findAll()
-                    .stream()
-                    .filter(MCPServerEntity::isAutoStart)
-                    .toList();
+        for (String tenantId : tenantDataSourceManager.getAllCachedDataSources().keySet()) {
+            try {
+                TenantContext.setTenantId(tenantId);
+                List<MCPServerEntity> autoStartServers = mcpServerRepository.findAll()
+                        .stream()
+                        .filter(MCPServerEntity::isAutoStart)
+                        .toList();
 
-            if (autoStartServers.isEmpty()) {
-                log.info("No auto-start MCP servers configured");
-                return;
-            }
-
-            log.info("Auto-connecting {} MCP server(s)...", autoStartServers.size());
-            for (MCPServerEntity server : autoStartServers) {
-                try {
-                    connect(server);
-                    log.info("Auto-connected to MCP server: {}", server.getId());
-                } catch (Exception e) {
-                    log.warn("Failed to auto-connect to MCP server '{}': {} (server may not be running)",
-                            server.getId(), e.getMessage());
+                if (autoStartServers.isEmpty()) {
+                    continue;
                 }
+
+                log.info("Auto-connecting {} MCP server(s) for tenant {}...", autoStartServers.size(), tenantId);
+                for (MCPServerEntity server : autoStartServers) {
+                    try {
+                        // connect 만 하면 connections 만 채워지고 ToolRegistry 에 도구가 등록되지 않는다 —
+                        // discover() 가 도구를 ToolRegistry 에 register 한다. 재기동 후 워크플로우 TOOL_CALL 이
+                        // "알 수 없는 도구" 로 실패하는 원인 차단.
+                        discover(server.getId());
+                        log.info("Auto-connected + discovered MCP server: {} (tenant {})", server.getId(), tenantId);
+                    } catch (Exception e) {
+                        log.warn("Failed to auto-connect to MCP server '{}' (tenant {}): {}",
+                                server.getId(), tenantId, e.getMessage());
+                    }
+                }
+            } catch (Exception e) {
+                log.warn("Could not load MCP servers for tenant {}: {}", tenantId, e.getMessage());
+            } finally {
+                TenantContext.clear();
             }
-        } catch (Exception e) {
-            log.warn("Could not load MCP servers at startup (tenant DB may not be initialized yet): {}",
-                    e.getMessage());
         }
     }
 
@@ -106,12 +117,83 @@ public class MCPServerManager {
         }
 
         // ToolRegistry에 MCP 도구 등록 (기존 동일 이름 도구 덮어쓰기)
+        // manager + serverId 를 넘겨 lazy reconnect 가 가능하게 함.
+        // CR-146: 등록 테넌트도 넘긴다. 테넌트 없는 스레드에서 불려도 재연결이 이 등록을 찾게 한다.
+        String tenantId = TenantContext.getTenantId();
         for (UnifiedToolDef tool : tools) {
-            toolRegistry.register(new MCPToolExecutor(client, tool));
+            toolRegistry.register(new MCPToolExecutor(client, tool, this, serverId, tenantId));
         }
         log.info("Registered {} tool(s) from MCP server '{}'", tools.size(), serverId);
 
         return tools;
+    }
+
+    /**
+     * MCP 서버 재연결.
+     * 기존 연결을 닫고(있다면), discover 를 통해 새 client 로 재연결 + 도구 재등록.
+     * 호출자는 TenantContext 를 미리 설정해야 한다.
+     *
+     * @param serverId MCP 서버 ID
+     * @return 재연결 후 등록된 도구 목록
+     */
+    public List<UnifiedToolDef> reconnect(String serverId) {
+        MCPServerClient existing = connections.remove(serverId);
+        if (existing != null) {
+            try {
+                existing.close();
+            } catch (Exception e) {
+                log.warn("Error closing stale MCP client for server '{}': {}", serverId, e.getMessage());
+            }
+        }
+        // 상태를 disconnected 로 일단 기록 (discover 가 성공하면 connected 로 갱신)
+        mcpServerRepository.findById(serverId).ifPresent(entity -> {
+            entity.setStatus("disconnected");
+            mcpServerRepository.save(entity);
+        });
+        return discover(serverId);
+    }
+
+    /**
+     * 주기 health check + 자동 재연결.
+     *
+     * 60초마다 모든 캐시된 테넌트의 autoStart=true 서버를 점검:
+     * - connections 에 없는 서버 → 재연결 시도 (실패는 warn 만)
+     * - connections 에 있지만 client.isInitialized()==false → 재연결 시도
+     *
+     * ApplicationReadyEvent autoconnect 의 일시적 실패(SSE cold start, 일시 네트워크 장애 등)
+     * 를 자동 복구하기 위한 안전망. initialDelay=120s 로 부팅 직후 첫 autoconnect 와 겹치지 않게 함.
+     */
+    @Scheduled(fixedDelayString = "${aimbase.mcp.healthcheck.interval-ms:60000}",
+               initialDelayString = "${aimbase.mcp.healthcheck.initial-delay-ms:120000}")
+    public void healthCheckAndReconnect() {
+        for (String tenantId : tenantDataSourceManager.getAllCachedDataSources().keySet()) {
+            try {
+                TenantContext.setTenantId(tenantId);
+                List<MCPServerEntity> autoStartServers = mcpServerRepository.findAll()
+                        .stream()
+                        .filter(MCPServerEntity::isAutoStart)
+                        .toList();
+                for (MCPServerEntity server : autoStartServers) {
+                    MCPServerClient current = connections.get(server.getId());
+                    boolean needsReconnect = current == null || !current.isInitialized();
+                    if (!needsReconnect) {
+                        continue;
+                    }
+                    try {
+                        reconnect(server.getId());
+                        log.info("Health check reconnected MCP server '{}' (tenant {})",
+                                server.getId(), tenantId);
+                    } catch (Exception e) {
+                        log.warn("Health check reconnect failed for MCP server '{}' (tenant {}): {}",
+                                server.getId(), tenantId, e.getMessage());
+                    }
+                }
+            } catch (Exception e) {
+                log.warn("Health check failed for tenant {}: {}", tenantId, e.getMessage());
+            } finally {
+                TenantContext.clear();
+            }
+        }
     }
 
     /**
@@ -148,13 +230,6 @@ public class MCPServerManager {
     /** 특정 서버의 클라이언트 반환 (연결 안 되어 있으면 null) */
     public MCPServerClient getClient(String serverId) {
         return connections.get(serverId);
-    }
-
-    private MCPServerClient connect(MCPServerEntity entity) {
-        MCPServerClient client = createClient(entity);
-        client.connect();
-        connections.put(entity.getId(), client);
-        return client;
     }
 
     private MCPServerClient createClient(MCPServerEntity entity) {

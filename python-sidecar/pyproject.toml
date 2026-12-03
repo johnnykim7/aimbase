@@ -8,6 +8,7 @@ dependencies = [
     "fastmcp>=2.0.0",
     # Document Parsing
     "unstructured[all-docs]>=0.16.0",
+    "pdfplumber>=0.11.0",
     # Semantic Chunking
     "llama-index-core>=0.12.0",
     "llama-index-embeddings-huggingface>=0.4.0",
@@ -34,6 +35,10 @@ dependencies = [
     "python-docx>=1.1.0",
     "reportlab>=4.0.0",
     "openpyxl>=3.1.0",
+    # OCR (CR-092)
+    "pytesseract>=0.3.10",
+    "pdf2image>=1.17.0",
+    "Pillow>=10.0.0",
 ]
 
 [project.optional-dependencies]

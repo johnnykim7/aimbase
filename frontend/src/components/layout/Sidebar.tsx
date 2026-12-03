@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import {
+  KeySquare,
   LayoutDashboard,
   PlugZap,
   Wrench,
@@ -20,10 +21,14 @@ import {
   Globe,
   LogOut,
   MessageSquareText,
+  MessageCircle,
   Layers,
   Settings2,
   Clock,
   Sparkles,
+  History,
+  Package,
+  ThumbsUp,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -45,11 +50,14 @@ const NAV_ITEMS: NavItemDef[] = [
   { path: "/policies", icon: Shield, label: "정책" },
   { path: "/prompts", icon: MessageSquare, label: "프롬프트" },
   { path: "/workflows", icon: Zap, label: "워크플로우" },
+  { path: "/workflow-runs", icon: History, label: "실행 내역" },
   { path: "/knowledge", icon: BookOpen, label: "Knowledge" },
   { path: "/rag-evaluation", icon: Target, label: "RAG 평가" },
   { path: "/documents", icon: FileText, label: "문서 생성" },
   { path: "/projects", icon: FolderOpen, label: "프로젝트" },
   { path: "/sessions", icon: MessageSquareText, label: "세션" },
+  { path: "/chat-feedback", icon: ThumbsUp, label: "응답 평가" },
+  { path: "/chat", icon: MessageCircle, label: "Chat" },
   { path: "/context-recipes", icon: Layers, label: "Context Recipe" },
   { path: "/domain-configs", icon: Settings2, label: "도메인 설정" },
   { path: "/scheduled-jobs", icon: Clock, label: "스케줄" },
@@ -63,7 +71,9 @@ const PLATFORM_ITEMS: NavItemDef[] = [
   { path: "/platform/tenants", icon: Building2, label: "테넌트 관리" },
   { path: "/platform/subscriptions", icon: CreditCard, label: "구독 관리" },
   { path: "/platform/api-keys", icon: KeyRound, label: "API Key 관리" },
+  { path: "/platform/cli-account-tokens", icon: KeySquare, label: "실행기 계정 토큰" },
   { path: "/platform/monitoring", icon: Globe, label: "플랫폼 현황" },
+  { path: "/platform/skill-bundles", icon: Package, label: "공용 스킬" },
   { path: "/platform/settings", icon: Settings2, label: "런타임 설정" },
 ];
 

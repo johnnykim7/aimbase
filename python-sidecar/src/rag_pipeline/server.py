@@ -9,20 +9,54 @@ Tools: ingest_document, ingest_file, search_hybrid, embed_texts, chunk_document,
        upload_file_template, read_pptx, read_docx, read_excel, read_pdf, convert_format
 """
 
+import base64
+import functools
+import inspect
 import json
 import logging
 
 from fastmcp import FastMCP
 
 from rag_pipeline.config import settings
+from rag_pipeline.db import tenant_db as _tenant_db
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 mcp = FastMCP("Aimbase RAG Pipeline")
 
+TENANT_DB_ARG = "tenant_db"
 
-@mcp.tool()
+
+def tenant_tool(fn):
+    """Register fn as an MCP tool that accepts the tenant_db argument.
+
+    The backend adds tenant_db to every call of this server (CR-142), and
+    FastMCP rejects an argument the tool does not declare, so a tool without
+    it failed on every tenant request (CR-207). A tool that declares tenant_db
+    binds it itself; for any other tool the wrapper binds it around the call,
+    so a tool that later reads the database still uses the tenant's database.
+    """
+    signature = inspect.signature(fn)
+    if TENANT_DB_ARG in signature.parameters:
+        return mcp.tool()(fn)
+
+    @functools.wraps(fn)
+    def wrapper(*args, tenant_db: str = "", **kwargs):
+        with _tenant_db(tenant_db):
+            return fn(*args, **kwargs)
+
+    tenant_param = inspect.Parameter(
+        TENANT_DB_ARG, inspect.Parameter.KEYWORD_ONLY, default="", annotation=str
+    )
+    wrapper.__signature__ = signature.replace(
+        parameters=[*signature.parameters.values(), tenant_param]
+    )
+    wrapper.__annotations__ = {**fn.__annotations__, TENANT_DB_ARG: str}
+    return mcp.tool()(wrapper)
+
+
+@tenant_tool
 def chunk_document(
     content: str,
     strategy: str = "semantic",
@@ -45,10 +79,11 @@ def chunk_document(
     return json.dumps({"chunks": chunks}, ensure_ascii=False)
 
 
-@mcp.tool()
+@tenant_tool
 def embed_texts(
     texts: list[str],
     model: str = "",
+    tenant_db: str = "",
 ) -> str:
     """Generate embedding vectors for text array.
 
@@ -58,13 +93,14 @@ def embed_texts(
         texts: List of text strings to embed
         model: Model name (default: KoSimCSE-roberta-multitask)
     """
-    from rag_pipeline.tools.embedder import embed_texts as do_embed
+    with _tenant_db(tenant_db):
+        from rag_pipeline.tools.embedder import embed_texts as do_embed
 
-    result = do_embed(texts, model)
-    return json.dumps(result, ensure_ascii=False)
+        result = do_embed(texts, model)
+        return json.dumps(result, ensure_ascii=False)
 
 
-@mcp.tool()
+@tenant_tool
 def search_hybrid(
     query: str,
     source_id: str,
@@ -72,6 +108,7 @@ def search_hybrid(
     vector_weight: float = 0.7,
     keyword_weight: float = 0.3,
     embedding_model: str = "",
+    tenant_db: str = "",
 ) -> str:
     """Hybrid search combining BM25 keyword and vector semantic search.
 
@@ -85,13 +122,14 @@ def search_hybrid(
         keyword_weight: Weight for BM25 keyword search (0.0-1.0)
         embedding_model: 쿼리 임베딩에 사용할 모델 (빈 문자열이면 기본 모델)
     """
-    from rag_pipeline.tools.searcher import search_hybrid as do_search
+    with _tenant_db(tenant_db):
+        from rag_pipeline.tools.searcher import search_hybrid as do_search
 
-    results = do_search(query, source_id, top_k, vector_weight, keyword_weight, embedding_model)
-    return json.dumps({"query": query, "results": results}, ensure_ascii=False)
+        results = do_search(query, source_id, top_k, vector_weight, keyword_weight, embedding_model)
+        return json.dumps({"query": query, "results": results}, ensure_ascii=False)
 
 
-@mcp.tool()
+@tenant_tool
 def rerank_results(
     query: str,
     documents: str,
@@ -115,7 +153,7 @@ def rerank_results(
     return json.dumps({"results": results}, ensure_ascii=False)
 
 
-@mcp.tool()
+@tenant_tool
 def ingest_document(
     source_id: str,
     content: str,
@@ -123,30 +161,35 @@ def ingest_document(
     chunking_strategy: str = "semantic",
     chunking_config: str = "{}",
     embedding_model: str = "",
+    tenant_db: str = "",
 ) -> str:
     """Full ingestion pipeline: parse → chunk → embed → store in pgvector.
 
     Processes document through semantic chunking, generates embeddings,
     and stores them in PostgreSQL with pgvector.
 
+    With a document_id only that document's embeddings are replaced, so one
+    source can hold many documents. Without one the whole source is replaced.
+
     Args:
         source_id: Knowledge source ID
         content: Raw document text to ingest
-        document_id: Optional document identifier
+        document_id: Document identifier. Empty replaces the whole source
         chunking_strategy: "semantic", "recursive", or "fixed"
         chunking_config: JSON string with chunking parameters
         embedding_model: Embedding model name (default: KoSimCSE)
     """
-    from rag_pipeline.tools.ingestor import ingest_document as do_ingest
+    with _tenant_db(tenant_db):
+        from rag_pipeline.tools.ingestor import ingest_document as do_ingest
 
-    cfg = json.loads(chunking_config) if isinstance(chunking_config, str) else chunking_config
-    result = do_ingest(
-        source_id, content, document_id, chunking_strategy, cfg, embedding_model
-    )
-    return json.dumps(result, ensure_ascii=False)
+        cfg = json.loads(chunking_config) if isinstance(chunking_config, str) else chunking_config
+        result = do_ingest(
+            source_id, content, document_id, chunking_strategy, cfg, embedding_model
+        )
+        return json.dumps(result, ensure_ascii=False)
 
 
-@mcp.tool()
+@tenant_tool
 def ingest_file(
     source_id: str,
     file_path: str,
@@ -155,11 +198,13 @@ def ingest_file(
     chunking_strategy: str = "semantic",
     chunking_config: str = "{}",
     embedding_model: str = "",
+    tenant_db: str = "",
 ) -> str:
     """File-based ingestion: read file → parse → chunk → embed → store.
 
     Sidecar handles the entire pipeline including file parsing.
     Supports: txt, md, csv, html, pdf (PyMuPDF), docx (python-docx), pptx (python-pptx).
+    A file source holds one file, so once the file is parsed the whole source is replaced.
 
     Args:
         source_id: Knowledge source ID
@@ -170,17 +215,18 @@ def ingest_file(
         chunking_config: JSON string with chunking parameters
         embedding_model: Embedding model name (default: KoSimCSE)
     """
-    from rag_pipeline.tools.ingestor import ingest_file as do_ingest_file
+    with _tenant_db(tenant_db):
+        from rag_pipeline.tools.ingestor import ingest_file as do_ingest_file
 
-    cfg = json.loads(chunking_config) if isinstance(chunking_config, str) else chunking_config
-    result = do_ingest_file(
-        source_id, file_path, storage_base_path,
-        document_id, chunking_strategy, cfg, embedding_model,
-    )
-    return json.dumps(result, ensure_ascii=False)
+        cfg = json.loads(chunking_config) if isinstance(chunking_config, str) else chunking_config
+        result = do_ingest_file(
+            source_id, file_path, storage_base_path,
+            document_id, chunking_strategy, cfg, embedding_model,
+        )
+        return json.dumps(result, ensure_ascii=False)
 
 
-@mcp.tool()
+@tenant_tool
 def transform_query(
     query: str,
     strategy: str = "multi_query",
@@ -210,7 +256,7 @@ def transform_query(
     return json.dumps(result, ensure_ascii=False)
 
 
-@mcp.tool()
+@tenant_tool
 def finetune_embeddings(
     base_model: str = "",
     training_data: str = "[]",
@@ -241,27 +287,37 @@ def finetune_embeddings(
     return json.dumps(result, ensure_ascii=False)
 
 
-@mcp.tool()
+@tenant_tool
 def parse_document(
-    file_content: str,
+    file_content: str = "",
     file_type: str = "",
+    url: str = "",
+    file_path: str = "",
 ) -> str:
-    """Parse a base64-encoded document file into plain text + metadata (PY-013).
+    """Parse a document file into plain text + metadata (PY-013).
 
     Supports: PDF, DOCX, PPTX, XLSX, CSV, HTML, TXT, Markdown.
-    Input must be base64-encoded file bytes.
+    Source is one of: local path (file_path) / base64 (file_content) / URL (url).
+    Priority: file_path > url > file_content.
 
     Args:
-        file_content: Base64-encoded file bytes
+        file_content: Base64-encoded file bytes (required if file_path/url omitted)
         file_type: File type hint (e.g. "pdf", "docx"). If empty, auto-detected.
+        url: File URL to download (http/https). When set (and no file_path), bytes are
+             fetched directly and parsed without base64 round-trip; file_content is ignored.
+        file_path: Local absolute file path. Parsed directly without temp file.
+             Allowed only within PARSE_ALLOWED_ROOTS whitelist (disabled if unset).
+             When set, url/file_content are ignored. (로컬 사이드카가 그 PC 문서를 읽는 경로)
     """
     from rag_pipeline.tools.parser import parse_document as do_parse
 
-    result = do_parse(file_content, file_type)
+    result = do_parse(
+        file_content=file_content, file_type=file_type, url=url, file_path=file_path
+    )
     return json.dumps(result, ensure_ascii=False)
 
 
-@mcp.tool()
+@tenant_tool
 def compress_context(
     query: str,
     documents: str,
@@ -284,7 +340,7 @@ def compress_context(
     return json.dumps(result, ensure_ascii=False)
 
 
-@mcp.tool()
+@tenant_tool
 def self_rag_search(
     query: str,
     source_id: str,
@@ -315,7 +371,7 @@ def self_rag_search(
     return json.dumps(result, ensure_ascii=False, default=str)
 
 
-@mcp.tool()
+@tenant_tool
 def embed_multimodal(
     items: str,
     model: str = "",
@@ -337,7 +393,7 @@ def embed_multimodal(
     return json.dumps(result, ensure_ascii=False)
 
 
-@mcp.tool()
+@tenant_tool
 def scrape_url(
     url: str,
     mode: str = "basic",
@@ -367,12 +423,13 @@ def scrape_url(
     return json.dumps(result, ensure_ascii=False)
 
 
-@mcp.tool()
+@tenant_tool
 def evaluate_rag(
     source_id: str,
     test_set: str = "[]",
     config: str = "{}",
     mode: str = "fast",
+    tenant_db: str = "",
 ) -> str:
     """Evaluate RAG quality using RAGAS metrics (PY-026, CR-016).
 
@@ -389,15 +446,16 @@ def evaluate_rag(
         config: JSON string with {top_k, metrics}
         mode: Evaluation mode - "fast" (embedding similarity) or "accurate" (LLM Judge)
     """
-    from rag_pipeline.tools.evaluator import evaluate_rag as do_evaluate
+    with _tenant_db(tenant_db):
+        from rag_pipeline.tools.evaluator import evaluate_rag as do_evaluate
 
-    ts = json.loads(test_set) if isinstance(test_set, str) else test_set
-    cfg = json.loads(config) if isinstance(config, str) else config
-    result = do_evaluate(source_id, ts, cfg, mode=mode)
-    return json.dumps(result, ensure_ascii=False)
+        ts = json.loads(test_set) if isinstance(test_set, str) else test_set
+        cfg = json.loads(config) if isinstance(config, str) else config
+        result = do_evaluate(source_id, ts, cfg, mode=mode)
+        return json.dumps(result, ensure_ascii=False)
 
 
-@mcp.tool()
+@tenant_tool
 def advanced_parse(
     file_content: str,
     file_type: str = "",
@@ -420,11 +478,12 @@ def advanced_parse(
     return json.dumps(result, ensure_ascii=False)
 
 
-@mcp.tool()
+@tenant_tool
 def cache_lookup(
     query: str,
     source_id: str,
     threshold: float = 0.95,
+    tenant_db: str = "",
 ) -> str:
     """Semantic cache lookup — find cached response for similar query (PY-028).
 
@@ -435,19 +494,21 @@ def cache_lookup(
         source_id: Knowledge source ID
         threshold: Cosine similarity threshold for cache hit (default 0.95)
     """
-    from rag_pipeline.tools.semantic_cache import cache_lookup as do_lookup
+    with _tenant_db(tenant_db):
+        from rag_pipeline.tools.semantic_cache import cache_lookup as do_lookup
 
-    result = do_lookup(query, source_id, threshold)
-    return json.dumps(result, ensure_ascii=False)
+        result = do_lookup(query, source_id, threshold)
+        return json.dumps(result, ensure_ascii=False)
 
 
-@mcp.tool()
+@tenant_tool
 def cache_store(
     query: str,
     source_id: str,
     response_text: str,
     metadata: str = "{}",
     ttl_hours: int = 24,
+    tenant_db: str = "",
 ) -> str:
     """Store query-response pair in semantic cache (PY-028).
 
@@ -458,14 +519,15 @@ def cache_store(
         metadata: JSON string with additional metadata
         ttl_hours: Cache TTL in hours (default 24, 0 = no expiry)
     """
-    from rag_pipeline.tools.semantic_cache import cache_store as do_store
+    with _tenant_db(tenant_db):
+        from rag_pipeline.tools.semantic_cache import cache_store as do_store
 
-    meta = json.loads(metadata) if isinstance(metadata, str) else metadata
-    result = do_store(query, source_id, response_text, meta, ttl_hours)
-    return json.dumps(result, ensure_ascii=False)
+        meta = json.loads(metadata) if isinstance(metadata, str) else metadata
+        result = do_store(query, source_id, response_text, meta, ttl_hours)
+        return json.dumps(result, ensure_ascii=False)
 
 
-@mcp.tool()
+@tenant_tool
 def contextual_chunk(
     content: str,
     document_context: str = "",
@@ -488,11 +550,12 @@ def contextual_chunk(
     return json.dumps(result, ensure_ascii=False)
 
 
-@mcp.tool()
+@tenant_tool
 def parent_child_search(
     query: str,
     source_id: str,
     top_k: int = 5,
+    tenant_db: str = "",
 ) -> str:
     """Parent-Child hierarchical search (PY-024).
 
@@ -504,13 +567,14 @@ def parent_child_search(
         source_id: Knowledge source ID to search in
         top_k: Number of parent results to return
     """
-    from rag_pipeline.tools.parent_child_search import parent_child_search as do_pc_search
+    with _tenant_db(tenant_db):
+        from rag_pipeline.tools.parent_child_search import parent_child_search as do_pc_search
 
-    result = do_pc_search(query, source_id, top_k)
-    return json.dumps(result, ensure_ascii=False)
+        result = do_pc_search(query, source_id, top_k)
+        return json.dumps(result, ensure_ascii=False)
 
 
-@mcp.tool()
+@tenant_tool
 def generate_document(
     code: str,
     output_format: str = "pptx",
@@ -535,7 +599,7 @@ def generate_document(
     return json.dumps(result, ensure_ascii=False)
 
 
-@mcp.tool()
+@tenant_tool
 def list_document_formats() -> str:
     """List supported document generation formats and their availability (CR-018).
 
@@ -548,7 +612,7 @@ def list_document_formats() -> str:
     return json.dumps(result, ensure_ascii=False)
 
 
-@mcp.tool()
+@tenant_tool
 def save_document_template(
     name: str,
     format: str,
@@ -558,6 +622,7 @@ def save_document_template(
     description: str = "",
     tags: str = "[]",
     created_by: str = "",
+    tenant_db: str = "",
 ) -> str:
     """Save a document template for reuse (CR-018).
 
@@ -574,20 +639,22 @@ def save_document_template(
         tags: JSON array of tags
         created_by: Creator identifier
     """
-    from rag_pipeline.tools.template_manager import save_template
+    with _tenant_db(tenant_db):
+        from rag_pipeline.tools.template_manager import save_template
 
-    result = save_template(
-        name=name, format=format, template_type=template_type,
-        code_template=code_template, variables=variables,
-        description=description, tags=tags, created_by=created_by,
-    )
-    return json.dumps(result, ensure_ascii=False)
+        result = save_template(
+            name=name, format=format, template_type=template_type,
+            code_template=code_template, variables=variables,
+            description=description, tags=tags, created_by=created_by,
+        )
+        return json.dumps(result, ensure_ascii=False)
 
 
-@mcp.tool()
+@tenant_tool
 def list_document_templates(
     format: str = "",
     template_type: str = "",
+    tenant_db: str = "",
 ) -> str:
     """List saved document templates (CR-018).
 
@@ -595,43 +662,47 @@ def list_document_templates(
         format: Filter by format (empty for all)
         template_type: Filter by type 'code' or 'file' (empty for all)
     """
-    from rag_pipeline.tools.template_manager import list_templates
+    with _tenant_db(tenant_db):
+        from rag_pipeline.tools.template_manager import list_templates
 
-    result = list_templates(format=format, template_type=template_type)
-    return json.dumps(result, ensure_ascii=False)
+        result = list_templates(format=format, template_type=template_type)
+        return json.dumps(result, ensure_ascii=False)
 
 
-@mcp.tool()
-def get_document_template(template_id: str) -> str:
+@tenant_tool
+def get_document_template(template_id: str, tenant_db: str = "") -> str:
     """Get document template details including code (CR-018).
 
     Args:
         template_id: Template UUID
     """
-    from rag_pipeline.tools.template_manager import get_template
+    with _tenant_db(tenant_db):
+        from rag_pipeline.tools.template_manager import get_template
 
-    result = get_template(template_id)
-    return json.dumps(result, ensure_ascii=False)
+        result = get_template(template_id)
+        return json.dumps(result, ensure_ascii=False)
 
 
-@mcp.tool()
-def delete_document_template(template_id: str) -> str:
+@tenant_tool
+def delete_document_template(template_id: str, tenant_db: str = "") -> str:
     """Delete a document template (CR-018).
 
     Args:
         template_id: Template UUID
     """
-    from rag_pipeline.tools.template_manager import delete_template
+    with _tenant_db(tenant_db):
+        from rag_pipeline.tools.template_manager import delete_template
 
-    result = delete_template(template_id)
-    return json.dumps(result, ensure_ascii=False)
+        result = delete_template(template_id)
+        return json.dumps(result, ensure_ascii=False)
 
 
-@mcp.tool()
+@tenant_tool
 def render_document_template(
     template_id: str,
     variables: str = "{}",
     output_format: str = "",
+    tenant_db: str = "",
 ) -> str:
     """Generate a document from a saved template (CR-018).
 
@@ -644,26 +715,27 @@ def render_document_template(
         variables: JSON object with variable values {"title": "Report", "items": [...]}
         output_format: Output file format (pdf, docx, pptx). Empty = same as template format.
     """
-    # 먼저 템플릿 타입을 확인하여 적절한 렌더러로 분기
-    from rag_pipeline.tools.template_manager import get_template
+    with _tenant_db(tenant_db):
+        # 먼저 템플릿 타입을 확인하여 적절한 렌더러로 분기
+        from rag_pipeline.tools.template_manager import get_template
 
-    tpl_result = get_template(template_id)
-    if not tpl_result.get("success"):
-        return json.dumps(tpl_result, ensure_ascii=False)
+        tpl_result = get_template(template_id)
+        if not tpl_result.get("success"):
+            return json.dumps(tpl_result, ensure_ascii=False)
 
-    tpl_type = tpl_result["template"]["template_type"]
+        tpl_type = tpl_result["template"]["template_type"]
 
-    if tpl_type == "file":
-        from rag_pipeline.tools.file_template import render_file_template
-        result = render_file_template(template_id=template_id, variables=variables, output_format=output_format)
-    else:
-        from rag_pipeline.tools.template_manager import render_template
-        result = render_template(template_id=template_id, variables=variables)
+        if tpl_type == "file":
+            from rag_pipeline.tools.file_template import render_file_template
+            result = render_file_template(template_id=template_id, variables=variables, output_format=output_format)
+        else:
+            from rag_pipeline.tools.template_manager import render_template
+            result = render_template(template_id=template_id, variables=variables)
 
-    return json.dumps(result, ensure_ascii=False, default=str)
+        return json.dumps(result, ensure_ascii=False, default=str)
 
 
-@mcp.tool()
+@tenant_tool
 def upload_file_template(
     name: str,
     format: str,
@@ -671,6 +743,7 @@ def upload_file_template(
     original_filename: str = "",
     description: str = "",
     tags: str = "[]",
+    tenant_db: str = "",
 ) -> str:
     """Upload a PPTX/DOCX file as a template (CR-018).
 
@@ -685,19 +758,20 @@ def upload_file_template(
         description: Template description
         tags: JSON array of tags
     """
-    from rag_pipeline.tools.file_template import upload_file_template as do_upload
+    with _tenant_db(tenant_db):
+        from rag_pipeline.tools.file_template import upload_file_template as do_upload
 
-    result = do_upload(
-        name=name, format=format, file_base64=file_base64,
-        original_filename=original_filename, description=description, tags=tags,
-    )
-    return json.dumps(result, ensure_ascii=False)
-
-
-# ── CR-013: Document Intelligence (스키마 기반 문서 생성) ─────
+        result = do_upload(
+            name=name, format=format, file_base64=file_base64,
+            original_filename=original_filename, description=description, tags=tags,
+        )
+        return json.dumps(result, ensure_ascii=False)
 
 
-@mcp.tool()
+    # ── CR-013: Document Intelligence (스키마 기반 문서 생성) ─────
+
+
+@tenant_tool
 def generate_document_from_schema(
     schema: str,
     output_format: str = "pptx",
@@ -751,7 +825,7 @@ def generate_document_from_schema(
     return json.dumps(result, ensure_ascii=False)
 
 
-@mcp.tool()
+@tenant_tool
 def validate_document_schema(schema: str) -> str:
     """Validate a document schema before generation (CR-013).
 
@@ -772,7 +846,7 @@ def validate_document_schema(schema: str) -> str:
     return json.dumps(result, ensure_ascii=False)
 
 
-@mcp.tool()
+@tenant_tool
 def list_document_themes() -> str:
     """List available document themes/presets (CR-013).
 
@@ -788,7 +862,7 @@ def list_document_themes() -> str:
 # ── CR-019: 플랫폼 공통 Tool ─────────────────────────────────
 
 
-@mcp.tool()
+@tenant_tool
 def read_pptx(
     file_base64: str,
     output_mode: str = "json",
@@ -806,7 +880,7 @@ def read_pptx(
     return json.dumps(result, ensure_ascii=False, default=str)
 
 
-@mcp.tool()
+@tenant_tool
 def read_docx(
     file_base64: str,
     output_mode: str = "json",
@@ -824,7 +898,7 @@ def read_docx(
     return json.dumps(result, ensure_ascii=False, default=str)
 
 
-@mcp.tool()
+@tenant_tool
 def read_excel(
     file_base64: str,
     sheet_name: str = "",
@@ -842,25 +916,135 @@ def read_excel(
     return json.dumps(result, ensure_ascii=False, default=str)
 
 
-@mcp.tool()
+@tenant_tool
 def read_pdf(
     file_base64: str,
     extract_images: bool = False,
     ocr_enabled: bool = False,
+    ocr_languages: str = "kor+eng",
+    ocr_max_pages: int = 50,
 ) -> str:
-    """Read a PDF file and extract text/structure per page (CR-019).
+    """Read a PDF file and extract text/structure per page (CR-019, OCR by CR-092).
 
     Args:
         file_base64: Base64-encoded PDF file content
         extract_images: Whether to extract embedded images as base64
-        ocr_enabled: Enable OCR for scanned pages (requires pytesseract)
+        ocr_enabled: Enable Tesseract OCR for scanned pages (CR-092)
+        ocr_languages: Tesseract lang codes, '+' joined (e.g. 'kor+eng', 'jpn'). BIZ-106 whitelist
+        ocr_max_pages: Max pages to OCR per call (BIZ-105 default 50)
     """
     from rag_pipeline.tools.document_reader import read_pdf as do_read
-    result = do_read(file_base64=file_base64, extract_images=extract_images, ocr_enabled=ocr_enabled)
+    result = do_read(
+        file_base64=file_base64,
+        extract_images=extract_images,
+        ocr_enabled=ocr_enabled,
+        ocr_languages=ocr_languages,
+        ocr_max_pages=ocr_max_pages,
+    )
     return json.dumps(result, ensure_ascii=False, default=str)
 
 
-@mcp.tool()
+@tenant_tool
+def ocr_image(
+    file_base64: str,
+    languages: str = "kor+eng",
+) -> str:
+    """OCR a single image (JPG/PNG/etc.) via Tesseract (CR-092).
+
+    Args:
+        file_base64: Base64-encoded image bytes
+        languages: Tesseract lang codes, '+' joined (e.g. 'kor+eng', 'jpn'). BIZ-106 whitelist
+    """
+    from rag_pipeline.tools.ocr import ocr_image_bytes
+    try:
+        image_bytes = base64.b64decode(file_base64)
+    except Exception as e:
+        return json.dumps({"success": False, "error": f"invalid_base64: {e}"})
+    result = ocr_image_bytes(image_bytes, languages=languages)
+    return json.dumps(result, ensure_ascii=False, default=str)
+
+
+def _read_pdf_bytes(file_path: str, file_base64: str) -> bytes:
+    """CR-120: PDF 바이트 소스 해석 — file_path 우선, 없으면 base64.
+
+    file_path 가 주어지면 PARSE_ALLOWED_ROOTS 화이트리스트 검증 후 디스크에서 직접 읽는다
+    (BE 가 작업장 경로만 넘기고 전체 PDF base64 전송을 생략하는 경로 — openclaude pdftoppm
+    filePath 직접 처리와 동형). 작업장은 BE/사이드카가 같은 볼륨을 공유(/data/workspace).
+    file_path 미지정 시 기존 base64 경로(attachment 바이트 등 디스크 파일이 없는 소스).
+    """
+    if file_path and file_path.strip():
+        from rag_pipeline.tools.parser import _validate_local_path
+        p = _validate_local_path(file_path.strip())
+        return p.read_bytes()
+    return base64.b64decode(file_base64)
+
+
+@tenant_tool
+def pdf_page_count(file_base64: str = "", file_path: str = "") -> str:
+    """Count total pages of a PDF without rendering (CR-095 page guard).
+
+    Fast metadata-only read. Used to decide whether a PDF is too large to read
+    in one shot (openclaude getPDFPageCount/pdfinfo 대응).
+
+    Source priority: file_path > file_base64. file_path 가 주어지면 디스크에서 직접 읽어
+    전체 PDF 전송을 생략한다(CR-120, PARSE_ALLOWED_ROOTS 화이트리스트 내).
+
+    Args:
+        file_base64: Base64-encoded PDF content (file_path 미지정 시)
+        file_path: Local PDF path within PARSE_ALLOWED_ROOTS (작업장 공유 경로)
+    Returns: {"success": true, "page_count": N} or {"success": false, "error": ...}
+    """
+    from rag_pipeline.tools.pdf_images import pdf_page_count_bytes
+    try:
+        pdf_bytes = _read_pdf_bytes(file_path, file_base64)
+    except Exception as e:
+        return json.dumps({"success": False, "error": f"pdf_source_failed: {e}"})
+    count = pdf_page_count_bytes(pdf_bytes)
+    if count is None:
+        return json.dumps({"success": False, "error": "page_count_failed"})
+    return json.dumps({"success": True, "page_count": count})
+
+
+@tenant_tool
+def pdf_to_images(
+    file_base64: str = "",
+    pages: str = "",
+    dpi: int = 100,
+    max_pages: int = 20,
+    file_path: str = "",
+) -> str:
+    """Render PDF pages to JPEG images for vision parsing (CR-095).
+
+    Unlike parse_document/read_pdf (which extract text via unstructured/OCR), this
+    renders each page as an image so the LLM can read it directly with vision.
+    Used when a PDF is too large for a base64 document block (>3MB) or when the
+    model lacks native PDF support — the BE sends these images as image blocks.
+
+    Source priority: file_path > file_base64. file_path 가 주어지면 디스크에서 직접 읽어
+    청크마다 전체 PDF base64 를 전송하던 비용을 제거한다(CR-120 — BE→사이드카 운반 0).
+
+    Args:
+        file_base64: Base64-encoded PDF content (file_path 미지정 시)
+        pages: Page range, 1-indexed (e.g. "1-5", "3", "10-"). Empty = all (up to max_pages)
+        dpi: Render resolution (default 100, matches openclaude)
+        max_pages: Max pages to render in one call (default 20, polyfill cap)
+        file_path: Local PDF path within PARSE_ALLOWED_ROOTS (작업장 공유 경로)
+    """
+    from rag_pipeline.tools.pdf_images import pdf_to_images_bytes
+    try:
+        pdf_bytes = _read_pdf_bytes(file_path, file_base64)
+    except Exception as e:
+        return json.dumps({"success": False, "error": f"pdf_source_failed: {e}"})
+    result = pdf_to_images_bytes(
+        pdf_bytes,
+        pages=pages or None,
+        dpi=dpi,
+        max_pages=max_pages,
+    )
+    return json.dumps(result, ensure_ascii=False, default=str)
+
+
+@tenant_tool
 def convert_format(
     file_base64: str,
     input_format: str,
@@ -880,7 +1064,7 @@ def convert_format(
     return json.dumps(result, ensure_ascii=False, default=str)
 
 
-@mcp.tool()
+@tenant_tool
 def run_python(
     code: str,
     timeout: int = 30,
@@ -898,7 +1082,7 @@ def run_python(
     return json.dumps(result, ensure_ascii=False, default=str)
 
 
-@mcp.tool()
+@tenant_tool
 def render_chart(
     chart_type: str,
     data: str,
@@ -918,7 +1102,7 @@ def render_chart(
     return json.dumps(result, ensure_ascii=False, default=str)
 
 
-@mcp.tool()
+@tenant_tool
 def web_search(
     query: str,
     max_results: int = 5,
@@ -934,7 +1118,7 @@ def web_search(
     return json.dumps(result, ensure_ascii=False, default=str)
 
 
-@mcp.tool()
+@tenant_tool
 def web_fetch(
     url: str,
     extract_mode: str = "text",

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { cn } from "@/lib/utils";
 import { Badge } from "../components/common/Badge";
 import { ActionButton } from "../components/common/ActionButton";
@@ -6,6 +7,8 @@ import { Modal } from "../components/common/Modal";
 import { FormField, inputStyle } from "../components/common/FormField";
 import { EmptyState } from "../components/common/EmptyState";
 import { LoadingSpinner } from "../components/common/LoadingSpinner";
+import { DataTable, type Column } from "../components/common/DataTable";
+import { Input } from "../components/ui/input";
 import { Page } from "../components/layout/Page";
 import { PlugZap } from "lucide-react";
 import {
@@ -15,29 +18,36 @@ import {
   useDeleteConnection,
   useTestConnection,
 } from "../hooks/useConnections";
+import {
+  useCliAccountTokens,
+  useConnectionAccountToken,
+  usePutConnectionAccountToken,
+  useTokenRecipients,
+  useUpdateTokenRecipients,
+} from "../hooks/useCliAccountTokens";
 import type { Connection, ConnectionRequest } from "../types/connection";
-
-const TYPE_ICONS: Record<string, string> = {
-  database: "🗄️",
-  messaging: "💬",
-  llm: "🤖",
-  realtime: "🔌",
-  postgresql: "🐘",
-  mysql: "🐬",
-  slack: "💬",
-  kakao: "💛",
-  claude: "🤖",
-  openai: "🧠",
-  websocket: "🔌",
-};
-
-function getIcon(conn: Connection) {
-  return (
-    TYPE_ICONS[conn.adapter?.toLowerCase() ?? ""] ??
-    TYPE_ICONS[conn.type?.toLowerCase() ?? ""] ??
-    "🔗"
-  );
-}
+import { AccountTokenField } from "../components/connections/AccountTokenField";
+import { TokenRecipientsCard } from "../components/connections/TokenRecipientsCard";
+import { TokenStateChips, type ChipFilter } from "../components/connections/TokenStateChips";
+import { TokenBadge, dateOf, folderName, type ChipState } from "../components/connections/accountTokenState";
+import { displayAdapter, isServerRunner } from "../components/connections/adapterName";
+import { useConnectionTokenList, type ConnectionRow } from "../hooks/useConnectionTokenList";
+import {
+  WidgetModelsField,
+  hasWidgetModelsErrors,
+  parseWidgetModels,
+  serializeWidgetModels,
+  validateWidgetModels,
+  type WidgetModel,
+  type WidgetModelsErrors,
+} from "../components/connections/WidgetModelsField";
+import {
+  ImageGenerationFields,
+  parseImageGeneration,
+  serializeImageGeneration,
+  type ImageConnectionOption,
+  type ImageGenerationValues,
+} from "../components/connections/ImageGenerationFields";
 
 function statusColor(s?: string): "success" | "warning" | "danger" | "muted" {
   if (s === "connected") return "success";
@@ -45,6 +55,8 @@ function statusColor(s?: string): "success" | "warning" | "danger" | "muted" {
   if (s === "error" || s === "disconnected") return "danger";
   return "muted";
 }
+
+const TENANT_CHIPS: ChipState[] = ["expired", "missing", "soon", "ok", "platform", "not_cli"];
 
 const CONNECTION_TYPES = [
   { id: "database", icon: "🗄️", label: "Database" },
@@ -56,9 +68,12 @@ const CONNECTION_TYPES = [
 const ADAPTERS: Record<string, string[]> = {
   database: ["PostgreSQL", "MySQL", "MongoDB", "Redis"],
   messaging: ["Slack", "카카오톡", "Discord", "Webhook"],
-  llm: ["Claude (Anthropic)", "OpenAI", "Ollama", "OpenAI Compatible", "AWS Bedrock", "Vertex AI"],
+  llm: ["Claude (Anthropic)", "Claude CLI", "Codex CLI", "OpenAI", "Ollama", "OpenAI Compatible", "AWS Bedrock", "Vertex AI"],
   realtime: ["WebSocket", "SSE"],
 };
+
+// 플랫폼 기본 모델을 쓸 수 없어 모델을 꼭 적어야 하는 연결 (CR-210, CR-213)
+const MODEL_REQUIRED_ADAPTERS = ["Codex CLI", "AWS Bedrock"];
 
 const DB_FIELDS = ["연결 ID", "이름", "호스트", "포트", "데이터베이스", "사용자", "비밀번호"];
 
@@ -75,15 +90,108 @@ export default function Connections() {
   const [selectedAdapter, setSelectedAdapter] = useState("PostgreSQL");
   const [testResults, setTestResults] = useState<Record<string, { ok: boolean; latencyMs: number }>>({});
   const [form, setForm] = useState<Record<string, string>>({});
+  const [widgetModels, setWidgetModels] = useState<WidgetModel[]>([]);
+  const [widgetModelsErrors, setWidgetModelsErrors] = useState<WidgetModelsErrors | undefined>();
+  const [imageGen, setImageGen] = useState<ImageGenerationValues>(() => parseImageGeneration({}));
+  // CR-210: Codex CLI 연결은 모델이 있어야 한다. 플랫폼 기본 모델은 Claude 모델이라 Codex 에 쓸 수 없다.
+  const [modelError, setModelError] = useState<string | undefined>();
+
+  // CR-196: 1년 토큰 목록과 수신자
+  const qc = useQueryClient();
+  const tokens = useCliAccountTokens();
+  const recipients = useTokenRecipients();
+  const updateRecipients = useUpdateTokenRecipients();
+  const putToken = usePutConnectionAccountToken();
+  const [query, setQuery] = useState("");
+  const [chip, setChip] = useState<ChipFilter>("all");
+  const editingServerRunner = !!editingConn && isServerRunner(editingConn);
+  const editingToken = useConnectionAccountToken(showModal && editingServerRunner ? editingConn.id : null);
+
+  const { searched, counts, shown } = useConnectionTokenList(connections, tokens.data, query, chip);
+
+  const closeModal = () => {
+    setShowModal(false);
+    setEditingConn(null);
+    setModelError(undefined);
+    qc.invalidateQueries({ queryKey: ["connections"] });
+    qc.invalidateQueries({ queryKey: ["cliAccountTokens"] });
+  };
 
   const handleTest = async (id: string) => {
     const result = await testConnection.mutateAsync(id);
     setTestResults((prev) => ({ ...prev, [id]: result }));
   };
 
+  const columns: Column<ConnectionRow>[] = [
+    {
+      header: "이름",
+      render: (r) => <span className="font-mono text-xs font-semibold">{r.conn.name || r.conn.id}</span>,
+    },
+    { header: "어댑터", width: "150px", render: (r) => <span className="text-muted-foreground">{r.kind}</span> },
+    {
+      header: "상태",
+      width: "110px",
+      render: (r) => <Badge color={statusColor(r.conn.status)}>{r.conn.status ?? "-"}</Badge>,
+    },
+    {
+      header: "실행기",
+      render: (r) => <span className="font-mono text-xs">{r.token?.agent_name ?? "-"}</span>,
+    },
+    {
+      header: "계정 폴더",
+      render: (r) =>
+        r.token ? (
+          <span className="font-mono text-xs" title={r.token.config_dir}>
+            {folderName(r.token.config_dir)}
+          </span>
+        ) : (
+          <span className="text-muted-foreground">-</span>
+        ),
+    },
+    {
+      header: "1년 토큰",
+      width: "130px",
+      render: (r) =>
+        r.token ? (
+          <TokenBadge row={r.token} platformAsGroup />
+        ) : r.state === "unknown" ? (
+          <span className="text-xs text-muted-foreground">{tokens.isLoading ? "불러오는 중입니다." : "불러오지 못했습니다."}</span>
+        ) : (
+          <span className="text-muted-foreground">-</span>
+        ),
+    },
+    {
+      header: "기한",
+      width: "100px",
+      render: (r) => <span className="text-xs text-muted-foreground">{dateOf(r.token?.expires_at)}</span>,
+    },
+    {
+      header: "",
+      width: "170px",
+      render: (r) => {
+        const result = testResults[r.conn.id];
+        return (
+          // 단추를 눌러도 줄 누름(수정 창 열기)으로 번지지 않게 막는다.
+          <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
+            {result && (
+              <span className={cn("mr-1 text-[11px]", result.ok ? "text-success" : "text-destructive")}>
+                {result.ok ? `성공 ${result.latencyMs}ms` : "실패"}
+              </span>
+            )}
+            <ActionButton variant="ghost" small disabled={testConnection.isPending} onClick={() => handleTest(r.conn.id)}>테스트</ActionButton>
+            <ActionButton variant="ghost" small onClick={() => deleteConnection.mutate(r.conn.id)}>삭제</ActionButton>
+          </div>
+        );
+      },
+    },
+  ];
+
   const openCreateModal = () => {
     setEditingConn(null);
     setForm({});
+    setWidgetModels([]);
+    setWidgetModelsErrors(undefined);
+    setImageGen(parseImageGeneration({}));
     setSelectedType("database");
     setSelectedAdapter("PostgreSQL");
     setShowModal(true);
@@ -92,8 +200,11 @@ export default function Connections() {
   const openEditModal = (conn: Connection) => {
     setEditingConn(conn);
     setSelectedType(conn.type ?? "llm");
-    setSelectedAdapter(conn.adapter ?? "");
+    setSelectedAdapter(displayAdapter(conn.type ?? "llm", conn.adapter ?? ""));
     const cfg = conn.config ?? {};
+    setWidgetModels(parseWidgetModels(cfg.models));
+    setWidgetModelsErrors(undefined);
+    setImageGen(parseImageGeneration(cfg));
     setForm({
       "연결 이름": conn.name ?? conn.id,
       "이름": conn.name ?? "",
@@ -114,12 +225,37 @@ export default function Connections() {
       "GCP Project ID": (cfg.project_id as string) ?? "",
       "Location": (cfg.location as string) ?? "",
       "Service Account Key": (cfg.service_account_key as string) ?? "",
+      // CR-071: Claude CLI 어댑터 전용
+      "Tool Mode": (cfg.tool_mode as string) ?? "AIMBASE",
+      "Config Dir": (cfg.config_dir as string) ?? "",
+      "Runner API Key": (cfg.runner_api_key as string) ?? "",
+      "System Prompt Override": (cfg.system_prompt_override as string) ?? "",
+      // CR-117: CLI 본체 Agent 서브에이전트 허용 여부. 키 없음 = 기본 ON(현행).
+      "Subagent Enabled": cfg.subagent_enabled === false || cfg.subagent_enabled === "false" ? "false" : "true",
+      // CR-129: CLI 에 노출할 도구 화이트리스트(CSV). 배열로 저장돼 있으면 CSV 로 펼쳐 보여준다.
+      "Exposed Tools": Array.isArray(cfg.exposed_tools)
+        ? (cfg.exposed_tools as string[]).join(",")
+        : ((cfg.exposed_tools as string) ?? ""),
     });
     setShowModal(true);
   };
 
   const handleSave = () => {
+    if (selectedType === "llm" && MODEL_REQUIRED_ADAPTERS.includes(selectedAdapter) && !(form["모델"] ?? "").trim()) {
+      setModelError(`${selectedAdapter} 연결은 모델을 입력해야 합니다.`);
+      return;
+    }
+    setModelError(undefined);
+    if (selectedType === "llm") {
+      const errors = validateWidgetModels(widgetModels, form["모델"] ?? "");
+      if (hasWidgetModelsErrors(errors)) {
+        setWidgetModelsErrors(errors);
+        return;
+      }
+    }
+    // 서버는 설정을 통째로 바꿔 끼운다. 이 창에 칸이 없는 값(실행기를 고르는 agent_name 등)을 잃지 않게 기존 설정을 깔고 덮는다.
     const config: Record<string, unknown> = {
+      ...(editingConn?.config ?? {}),
       host: form["호스트"],
       port: form["포트"],
       database: form["데이터베이스"],
@@ -129,6 +265,8 @@ export default function Connections() {
       apiKey: form["API Key"],
       token: form["Token"],
       model: form["모델"],
+      // CR-175: 허용 모델. 비면 키를 저장하지 않는다(BIZ-150)
+      models: selectedType === "llm" ? serializeWidgetModels(widgetModels) : undefined,
       // CR-032: 프로바이더 확장 필드
       base_url: form["Base URL"],
       aws_region: form["AWS Region"],
@@ -137,12 +275,33 @@ export default function Connections() {
       project_id: form["GCP Project ID"],
       location: form["Location"],
       service_account_key: form["Service Account Key"],
+      // CR-071: Claude CLI 어댑터 전용 (BE 키명과 일치)
+      tool_mode: form["Tool Mode"],
+      config_dir: form["Config Dir"],
+      runner_api_key: form["Runner API Key"],
+      system_prompt_override: form["System Prompt Override"],
+      // CR-117: "false" 일 때만 차단 — 그 외(미설정 포함)는 true(현행 유지)
+      subagent_enabled: form["Subagent Enabled"] === "false" ? false : true,
+      // CR-129: CSV 입력을 배열로 정규화해 저장. 비면 undefined → 키 미저장 = 전체 노출(기존 동작).
+      exposed_tools: (() => {
+        const raw = (form["Exposed Tools"] ?? "").trim();
+        if (!raw) return undefined;
+        const list = raw.split(",").map((t) => t.trim()).filter(Boolean);
+        return list.length > 0 ? list : undefined;
+      })(),
+      // CR-184: 그림 칸. LLM 연결이 아니면 키를 모두 뺀다
+      ...(selectedType === "llm"
+        ? serializeImageGeneration(imageGen, selectedAdapter === "OpenAI")
+        : { image_model: undefined, image_quality: undefined, image_connection_id: undefined }),
     };
 
     if (editingConn) {
+      // 어댑터를 바꾸지 않았으면 저장값을 그대로 보낸다. 서버가 기본 CLI 연결을 adapter 원문으로 찾는다.
+      const storedAdapter = editingConn.adapter ?? "";
+      const adapter = displayAdapter(selectedType, storedAdapter) === selectedAdapter ? storedAdapter : selectedAdapter;
       updateConnection.mutate(
-        { id: editingConn.id, data: { id: editingConn.id, name: form["이름"] ?? editingConn.name, adapter: selectedAdapter, type: selectedType, config } },
-        { onSuccess: () => { setShowModal(false); setEditingConn(null); } },
+        { id: editingConn.id, data: { id: editingConn.id, name: form["이름"] ?? editingConn.name, adapter, type: selectedType, config } },
+        { onSuccess: closeModal },
       );
     } else {
       const req: ConnectionRequest = {
@@ -152,9 +311,24 @@ export default function Connections() {
         type: selectedType,
         config,
       };
-      createConnection.mutate(req, { onSuccess: () => setShowModal(false) });
+      createConnection.mutate(req, { onSuccess: closeModal });
     }
   };
+
+  // CR-184: 그림 연결로 고를 수 있는 연결. 서버 조건과 같이 OpenAI 이면서 그림 모델이 있는 것만, 편집 중인 자기는 지금 칸 값으로 본다.
+  const imageConnectionOptions: ImageConnectionOption[] = connections
+    .filter(
+      (c: Connection) =>
+        c.id !== editingConn?.id &&
+        (c.type ?? "llm") === "llm" &&
+        displayAdapter("llm", c.adapter ?? "") === "OpenAI" &&
+        typeof c.config?.image_model === "string" &&
+        c.config.image_model.trim() !== "",
+    )
+    .map((c: Connection) => ({ id: c.id, label: c.name || c.id }));
+  if (editingConn && selectedAdapter === "OpenAI" && imageGen.imageModel.trim() !== "") {
+    imageConnectionOptions.unshift({ id: editingConn.id, label: form["이름"] || editingConn.name || editingConn.id });
+  }
 
   if (isLoading) return <LoadingSpinner fullPage />;
 
@@ -166,6 +340,13 @@ export default function Connections() {
         </ActionButton>
       }
     >
+
+      <TokenRecipientsCard
+        description="이 소비앱이 넣은 1년 토큰의 기한이 다가오면 이 수신자에게 이메일과 문자가 갑니다."
+        recipients={recipients.data}
+        loadError={recipients.isError}
+        onSave={(next) => updateRecipients.mutateAsync(next)}
+      />
 
       {connections.length === 0 ? (
         <EmptyState
@@ -179,60 +360,29 @@ export default function Connections() {
           }
         />
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {connections.map((conn: Connection) => {
-            const testResult = testResults[conn.id];
-            return (
-              <div
-                key={conn.id}
-                className={cn(
-                  "bg-card border border-border rounded-xl p-5 relative",
-                  conn.status === "connected" ? "border-l-[3px] border-l-success" : "border-l-[3px] border-l-warning"
-                )}
-              >
-                <div className="flex justify-between items-start mb-3">
-                  <div className="flex gap-2.5 items-center">
-                    <span className="text-2xl">{getIcon(conn)}</span>
-                    <div>
-                      <div className="text-sm font-semibold font-mono text-foreground">
-                        {conn.name || conn.id}
-                      </div>
-                      <div className="text-xs text-muted-foreground">{conn.adapter}</div>
-                    </div>
-                  </div>
-                  <Badge color={statusColor(conn.status)}>{conn.type}</Badge>
-                </div>
-
-                <div className="text-xs font-mono text-muted-foreground/60 mb-2">
-                  {conn.name}
-                </div>
-
-                {testResult && (
-                  <div className={cn("text-[11px] font-mono mb-2", testResult.ok ? "text-success" : "text-destructive")}>
-                    {testResult.ok ? `✓ 연결 성공 (${testResult.latencyMs}ms)` : "✕ 연결 실패"}
-                  </div>
-                )}
-
-                <div className="flex justify-between items-center">
-                  <span className="text-[11px] font-mono text-muted-foreground/60">
-                    {conn.lastHealthCheckAt
-                      ? `${new Date(conn.lastHealthCheckAt).toLocaleTimeString("ko-KR")} 확인`
-                      : conn.status ?? "—"}
-                  </span>
-                  <div className="flex gap-1">
-                    <ActionButton variant="ghost" small onClick={() => openEditModal(conn)}>수정</ActionButton>
-                    <ActionButton variant="ghost" small disabled={testConnection.isPending} onClick={() => handleTest(conn.id)}>테스트</ActionButton>
-                    <ActionButton variant="ghost" small onClick={() => deleteConnection.mutate(conn.id)}>삭제</ActionButton>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
+        <>
+          <div className="mb-3 flex flex-wrap items-center gap-3">
+            <Input
+              className="w-72"
+              placeholder="이름, 어댑터, 실행기, 계정 폴더로 찾기"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+            <TokenStateChips states={TENANT_CHIPS} counts={counts} total={searched.length} selected={chip} onSelect={setChip} />
+            <span className="ml-auto text-xs text-muted-foreground">{shown.length}건</span>
+          </div>
+          <DataTable
+            columns={columns}
+            data={shown}
+            keyExtractor={(r) => r.conn.id}
+            onRowClick={(r) => openEditModal(r.conn)}
+            emptyMessage="조건에 맞는 연결이 없습니다"
+          />
+        </>
       )}
 
       {/* New Connection Modal */}
-      <Modal open={showModal} onClose={() => { setShowModal(false); setEditingConn(null); }} title={editingConn ? "연결 수정" : "새 연결 추가"}>
+      <Modal open={showModal} onClose={closeModal} title={editingConn ? "연결 수정" : "새 연결 추가"}>
         <FormField label="연결 유형">
           <div className="flex gap-2 mt-2">
             {CONNECTION_TYPES.map((t) => (
@@ -318,9 +468,102 @@ export default function Connections() {
               </FormField>
             )}
 
-            <FormField label="API Key">
-              <input type="password" style={inputStyle} value={form["API Key"] ?? ""} onChange={(e) => setForm((p) => ({ ...p, "API Key": e.target.value }))} />
-            </FormField>
+            {/* Claude CLI(anthropic-cli)는 OAuth(CLAUDE_CONFIG_DIR) 기반 — API Key 불필요 */}
+            {/* CR-210: Codex CLI 도 계정 폴더(CODEX_HOME)의 구독 로그인으로 돈다 */}
+            {selectedAdapter !== "Claude CLI" && selectedAdapter !== "Codex CLI" && (
+              <FormField label="API Key">
+                <input type="password" style={inputStyle} value={form["API Key"] ?? ""} onChange={(e) => setForm((p) => ({ ...p, "API Key": e.target.value }))} />
+              </FormField>
+            )}
+
+            {/* CR-071: Claude CLI 어댑터 전용 필드 (BE ConnectionAdapterFactory.createAdapter 'anthropic-cli' 분기와 키 일치) */}
+            {selectedAdapter === "Claude CLI" && (
+              <>
+                <FormField label="Tool Mode">
+                  <select
+                    style={inputStyle}
+                    value={form["Tool Mode"] ?? "AIMBASE"}
+                    onChange={(e) => setForm((p) => ({ ...p, "Tool Mode": e.target.value }))}
+                  >
+                    <option value="AIMBASE">AIMBASE (Aimbase MCP 도구만)</option>
+                    <option value="NATIVE">NATIVE (CLI 네이티브 도구만)</option>
+                    <option value="HYBRID">HYBRID (둘 다)</option>
+                  </select>
+                </FormField>
+                <FormField label="Config Dir (선택)">
+                  <input style={inputStyle} placeholder="/data/agents/<id>/.claude" value={form["Config Dir"] ?? ""} onChange={(e) => setForm((p) => ({ ...p, "Config Dir": e.target.value }))} />
+                </FormField>
+                {editingConn && editingServerRunner && (
+                  <AccountTokenField
+                    key={editingConn.id}
+                    row={editingToken.data}
+                    loading={editingToken.isLoading}
+                    loadError={editingToken.isError}
+                    platformView={false}
+                    separateFromEdit
+                    onSubmit={(token) => putToken.mutateAsync({ connectionId: editingConn.id, token })}
+                  />
+                )}
+                {editingConn && !editingServerRunner && (
+                  <div className="mb-4 rounded-lg border border-border p-3.5 text-xs text-muted-foreground">
+                    사용자 PC 실행기는 그 PC 에서 넣습니다.
+                  </div>
+                )}
+                <FormField label="Runner API Key (선택)">
+                  <input type="password" style={inputStyle} placeholder="Runner 인증용 (미지정 시 무인증)" value={form["Runner API Key"] ?? ""} onChange={(e) => setForm((p) => ({ ...p, "Runner API Key": e.target.value }))} />
+                </FormField>
+                <FormField label="System Prompt Override (선택)">
+                  <textarea style={{ ...inputStyle, minHeight: 80 }} placeholder="--append-system-prompt 로 주입할 추가 지침" value={form["System Prompt Override"] ?? ""} onChange={(e) => setForm((p) => ({ ...p, "System Prompt Override": e.target.value }))} />
+                </FormField>
+                {/* CR-129: 이 커넥션이 CLI 에 노출할 도구 화이트리스트. 비우면 전체(~110개) 노출(기존 동작). */}
+                <FormField label="Exposed Tools (선택)">
+                  <textarea
+                    style={{ ...inputStyle, minHeight: 60 }}
+                    placeholder="쉼표로 구분. 비우면 전체 노출 (예: get_progress,get_bottleneck,bash,get_current_time)"
+                    value={form["Exposed Tools"] ?? ""}
+                    onChange={(e) => setForm((p) => ({ ...p, "Exposed Tools": e.target.value }))}
+                  />
+                  <div style={{ fontSize: 12, color: "var(--tw-gray-600)", marginTop: 4 }}>
+                    비우면 서버 MCP 노출 도구 전체(~110개)가 CLI 에 실립니다. 소비앱이 실제 쓰는 도구만 지정하면
+                    CLI 가 도구를 고르기 쉬워지고 초기 지연도 줄어듭니다.
+                  </div>
+                </FormField>
+                {/* CR-117: CLI 본체 Agent 서브에이전트 허용 토글. 기본 ON(현행). OFF 면 --disallowedTools Agent 주입. */}
+                <FormField label="Subagent 허용">
+                  <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, cursor: "pointer" }}>
+                    <input
+                      type="checkbox"
+                      checked={form["Subagent Enabled"] !== "false"}
+                      onChange={(e) => setForm((p) => ({ ...p, "Subagent Enabled": e.target.checked ? "true" : "false" }))}
+                    />
+                    <span>CLI 자율 서브에이전트(Agent) 허용 — 끄면 spawn 차단. 제어는 불가하고 spawn 여부만 결정합니다.</span>
+                  </label>
+                </FormField>
+              </>
+            )}
+
+            {/* CR-210: Codex CLI 전용 필드. 도구 방식은 AIMBASE 만이고 1년 토큰, Subagent 칸은 없다 */}
+            {selectedAdapter === "Codex CLI" && (
+              <>
+                <FormField label="Config Dir (선택)" hint="실행기 안 Codex 계정 폴더입니다. 비우면 실행기 사용자의 기본 Codex 폴더를 씁니다.">
+                  <input style={inputStyle} placeholder="/home/appuser/.codex-accounts/<계정>" value={form["Config Dir"] ?? ""} onChange={(e) => setForm((p) => ({ ...p, "Config Dir": e.target.value }))} />
+                </FormField>
+                <FormField label="Runner API Key (선택)">
+                  <input type="password" style={inputStyle} placeholder="Runner 인증용 (미지정 시 무인증)" value={form["Runner API Key"] ?? ""} onChange={(e) => setForm((p) => ({ ...p, "Runner API Key": e.target.value }))} />
+                </FormField>
+                <FormField label="System Prompt Override (선택)">
+                  <textarea style={{ ...inputStyle, minHeight: 80 }} placeholder="질문 앞에 붙일 추가 지침" value={form["System Prompt Override"] ?? ""} onChange={(e) => setForm((p) => ({ ...p, "System Prompt Override": e.target.value }))} />
+                </FormField>
+                <FormField label="Exposed Tools (선택)" hint="쉼표로 구분합니다. 비우면 서버 MCP 노출 도구 전체가 Codex 에 실립니다.">
+                  <textarea
+                    style={{ ...inputStyle, minHeight: 60 }}
+                    placeholder="예: get_review_context,get_review_section,save_review_findings"
+                    value={form["Exposed Tools"] ?? ""}
+                    onChange={(e) => setForm((p) => ({ ...p, "Exposed Tools": e.target.value }))}
+                  />
+                </FormField>
+              </>
+            )}
 
             {/* CR-032: Bedrock 전용 필드 */}
             {selectedAdapter === "AWS Bedrock" && (
@@ -352,21 +595,40 @@ export default function Connections() {
               </>
             )}
 
-            <FormField label="모델 (선택사항)">
+            <FormField label={MODEL_REQUIRED_ADAPTERS.includes(selectedAdapter) ? "모델" : "모델 (선택사항)"}>
               <input
                 style={inputStyle}
                 placeholder={
-                  selectedAdapter === "Claude (Anthropic)" ? "claude-sonnet-4-6" :
+                  selectedAdapter === "Claude (Anthropic)" ? "claude-sonnet-5-5" :
+                  selectedAdapter === "Claude CLI" ? "claude-sonnet-5-5 (미지정 시 CLI 기본)" :
+                  selectedAdapter === "Codex CLI" ? "Codex 계정에서 쓸 수 있는 모델 (예: gpt-6.1-sol)" :
                   selectedAdapter === "OpenAI" ? "gpt-4o" :
                   selectedAdapter === "Ollama" ? "llama3.2" :
                   selectedAdapter === "OpenAI Compatible" ? "deepseek-chat" :
-                  selectedAdapter === "AWS Bedrock" ? "anthropic.claude-sonnet-4-5-20250514-v1:0" :
+                  selectedAdapter === "AWS Bedrock" ? "anthropic.claude-sonnet-5-5" :
                   selectedAdapter === "Vertex AI" ? "gemini-2.0-flash" : ""
                 }
                 value={form["모델"] ?? ""}
-                onChange={(e) => setForm((p) => ({ ...p, 모델: e.target.value }))}
+                onChange={(e) => {
+                  setModelError(undefined);
+                  setForm((p) => ({ ...p, 모델: e.target.value }));
+                }}
               />
+              {modelError && <div className="mt-1 text-[11px] text-destructive">{modelError}</div>}
             </FormField>
+            <WidgetModelsField
+              rows={widgetModels}
+              defaultModel={form["모델"] ?? ""}
+              errors={widgetModelsErrors}
+              onRowsChange={(rows) => { setWidgetModels(rows); setWidgetModelsErrors(undefined); }}
+              onDefaultChange={(id) => { setForm((p) => ({ ...p, 모델: id })); setWidgetModelsErrors(undefined); }}
+            />
+            <ImageGenerationFields
+              isOpenAi={selectedAdapter === "OpenAI"}
+              values={imageGen}
+              options={imageConnectionOptions}
+              onChange={setImageGen}
+            />
           </>
         )}
 
@@ -388,7 +650,7 @@ export default function Connections() {
         )}
 
         <div className="flex gap-2 justify-end mt-2">
-          <ActionButton variant="ghost" onClick={() => { setShowModal(false); setEditingConn(null); }}>취소</ActionButton>
+          <ActionButton variant="ghost" onClick={closeModal}>취소</ActionButton>
           <ActionButton
             variant="primary"
             icon="💾"

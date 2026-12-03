@@ -1,5 +1,6 @@
 package com.platform.llm.adapter;
 
+import com.platform.tool.model.UnifiedToolDef;
 import com.platform.llm.model.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -55,6 +56,12 @@ public class VertexAIAdapter implements LLMAdapter {
 
     @Override
     public String getProvider() { return "vertex_ai"; }
+
+    @Override
+    public AdapterCapability capabilities() {
+        // CR-061: Vertex AI Gemini/Claude 모두 이미지 지원. PDF 는 폴백 경로 이용.
+        return AdapterCapability.IMAGE_ONLY;
+    }
 
     @Override
     public List<String> getSupportedModels() {

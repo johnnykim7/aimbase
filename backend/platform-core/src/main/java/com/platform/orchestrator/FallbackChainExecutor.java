@@ -42,7 +42,7 @@ public class FallbackChainExecutor {
      * primaryModel 실패 시 fallbackModels 순서대로 재시도.
      *
      * @param request        원본 요청
-     * @param primaryModel   1차 모델 ID (예: "anthropic/claude-sonnet-4-5")
+     * @param primaryModel   1차 모델 ID (예: "anthropic/claude-sonnet-5-5")
      * @param fallbackModels 대체 모델 ID 리스트
      * @return 성공한 모델의 응답
      * @throws RuntimeException 모든 모델 실패 시

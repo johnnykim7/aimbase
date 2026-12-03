@@ -10,10 +10,11 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-import com.platform.llm.model.UnifiedToolDef;
+import com.platform.tool.model.UnifiedToolDef;
 import com.platform.tool.ToolRegistry;
 
 import org.springframework.context.annotation.Lazy;
+import org.springframework.scheduling.annotation.Scheduled;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import java.util.List;
@@ -35,6 +36,8 @@ public class MCPRagClient {
 
     private final ObjectMapper objectMapper;
     private final ToolRegistry toolRegistry;
+    // CR-142: 테넌트 → 물리 DB 이름 해석(사이드카 라우팅 인자용)
+    private final com.platform.tenant.TenantDataSourceManager tenantDataSourceManager;
 
     @Value("${rag.mcp.url:http://localhost:8002}")
     private String mcpServerUrl;
@@ -42,22 +45,29 @@ public class MCPRagClient {
     @Value("${rag.mcp.enabled:false}")
     private boolean mcpEnabled;
 
+    // 사이드카 호출 타임아웃(초). parse_document 의 PDF 다운로드+파싱이 30초를 넘기는 사례(대용량 PDF)로
+    // 기본 30초가 부족 → 180초로 상향. 환경변수 RAG_MCP_REQUEST_TIMEOUT_SECONDS 로 조정 가능.
+    @Value("${rag.mcp.request-timeout-seconds:180}")
+    private int requestTimeoutSeconds;
+
     private MCPServerClient mcpClient;
     private boolean connected = false;
 
-    public MCPRagClient(ObjectMapper objectMapper, @Lazy ToolRegistry toolRegistry) {
+    public MCPRagClient(ObjectMapper objectMapper, @Lazy ToolRegistry toolRegistry,
+                        @Lazy com.platform.tenant.TenantDataSourceManager tenantDataSourceManager) {
         this.objectMapper = objectMapper;
         this.toolRegistry = toolRegistry;
+        this.tenantDataSourceManager = tenantDataSourceManager;
     }
 
     @PostConstruct
     public void init() {
         if (mcpEnabled) {
             try {
-                mcpClient = new MCPServerClient("rag-pipeline", "sse", Map.of("url", mcpServerUrl));
+                mcpClient = new MCPServerClient("rag-pipeline", "sse", Map.of("url", mcpServerUrl), requestTimeoutSeconds);
                 mcpClient.connect();
                 connected = true;
-                log.info("Connected to RAG Pipeline MCP Server at {}", mcpServerUrl);
+                log.info("Connected to RAG Pipeline MCP Server at {} (requestTimeout={}s)", mcpServerUrl, requestTimeoutSeconds);
                 registerToolsInRegistry();
             } catch (Exception e) {
                 log.warn("Failed to connect to RAG Pipeline MCP Server at {}: {}. Falling back to Java implementation.",
@@ -94,6 +104,68 @@ public class MCPRagClient {
     }
 
     /**
+     * CR-142: 사이드카 도구 호출 단일 창구 — 현재 테넌트의 DB 이름을 인자로 주입한다.
+     *
+     * <p>사이드카는 테넌트 개념이 없어 단일 {@code DB_NAME} env 로 고정되어 있었다. 그 결과 어느
+     * 테넌트의 요청이든 같은 DB 로 임베딩이 적재되어 BIZ-003(Database-per-Tenant) 을 위반한다.
+     * 여기서 {@code tenant_db} 를 실어 보내면 사이드카가 요청 단위로 해당 DB 에 바인딩한다.</p>
+     *
+     * <p>호출 지점이 25곳이라 각 지점에서 인자를 채우면 누락이 생기므로, 모든 호출을 이 메서드로
+     * 모아 한 곳에서 주입한다. 테넌트를 못 구하면 인자를 넣지 않으며, 이때 사이드카는 기존
+     * {@code DB_NAME} 으로 폴백한다(무회귀).</p>
+     */
+    private String callTool(String toolName, Map<String, Object> input) {
+        Map<String, Object> args = new java.util.HashMap<>(input);
+        String tenantDb = resolveTenantDb();
+        if (tenantDb != null) {
+            args.put("tenant_db", tenantDb);
+        }
+        return mcpClient.callTool(toolName, args);
+    }
+
+    /** 현재 요청의 테넌트 DB 이름. 테넌트 컨텍스트가 없으면 null(사이드카 기본 DB 로 폴백). */
+    private String resolveTenantDb() {
+        try {
+            String tenantId = com.platform.tenant.TenantContext.getTenantId();
+            if (tenantId == null || tenantId.isBlank()) {
+                return null;
+            }
+            String dbName = tenantDataSourceManager.getDbName(tenantId);
+            if (dbName == null) {
+                log.warn("CR-142: no DataSource for tenant '{}' — sidecar falls back to default DB", tenantId);
+            }
+            return dbName;
+        } catch (Exception e) {
+            log.warn("CR-142: failed to resolve tenant db, falling back to sidecar default: {}", e.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * 사이드카 SSE 세션 워밍업 핑.
+     *
+     * SDK 0.10.0 의 SSE 세션은 사이드카 재기동/유휴 시 무효화되는데, MCPServerClient 가
+     * 죽은 session_id 로 POST 하면 사이드카는 404("Could not find session") 를 주지만 SDK 가
+     * 이를 응답으로 전파하지 못해 다음 첫 tool call 이 requestTimeout 풀타임아웃(180초) 으로 hang 한다.
+     * 가벼운 호출(list_document_formats, 인자 없음)을 주기적으로 보내 세션을 살아있게 유지 →
+     * 첫 호출 cold-start hang 자체를 예방한다. 실패하면 callTool 내부 재연결 로직이 새 세션을 만든다.
+     * (MCPServerManager.healthCheckAndReconnect 의 사이드카 버전)
+     */
+    @Scheduled(fixedDelayString = "${rag.mcp.healthcheck.interval-ms:60000}",
+               initialDelayString = "${rag.mcp.healthcheck.initial-delay-ms:90000}")
+    public void healthCheckPing() {
+        if (!mcpEnabled || !connected || mcpClient == null) {
+            return;
+        }
+        try {
+            mcpClient.callTool("list_document_formats", Map.of());
+        } catch (Exception e) {
+            // callTool 내부에서 이미 1회 재연결을 시도한다. 여기까지 오면 사이드카 자체가 죽은 상태.
+            log.warn("RAG sidecar health ping failed (session may be re-established on next call): {}", e.getMessage());
+        }
+    }
+
+    /**
      * Python MCP Server의 ingest_document 도구 호출.
      *
      * @return {source_id, document_id, chunks_created, success, errors}
@@ -111,7 +183,7 @@ public class MCPRagClient {
                 "embedding_model", embeddingModel != null ? embeddingModel : ""
         );
 
-        String result = mcpClient.callTool("ingest_document", input);
+        String result = callTool("ingest_document", input);
         log.info("MCP ingest_document result: {}", result);
         return parseJson(result);
     }
@@ -147,7 +219,7 @@ public class MCPRagClient {
         input.put("chunking_config", toJsonString(chunkingConfig != null ? chunkingConfig : Map.of()));
         input.put("embedding_model", embeddingModel != null ? embeddingModel : "");
 
-        String result = mcpClient.callTool("ingest_file", input);
+        String result = callTool("ingest_file", input);
         log.info("MCP ingest_file result: {}", result);
         return parseJson(result);
     }
@@ -181,7 +253,7 @@ public class MCPRagClient {
             input.put("embedding_model", embeddingModel);
         }
 
-        String result = mcpClient.callTool("search_hybrid", input);
+        String result = callTool("search_hybrid", input);
         return parseJson(result);
     }
 
@@ -198,7 +270,7 @@ public class MCPRagClient {
                 "top_k", topK
         );
 
-        String result = mcpClient.callTool("rerank_results", input);
+        String result = callTool("rerank_results", input);
         return parseJson(result);
     }
 
@@ -213,7 +285,7 @@ public class MCPRagClient {
                 "config", toJsonString(config != null ? config : Map.of())
         );
 
-        String result = mcpClient.callTool("chunk_document", input);
+        String result = callTool("chunk_document", input);
         return parseJson(result);
     }
 
@@ -231,7 +303,7 @@ public class MCPRagClient {
                 "llm_config", "{}"
         );
 
-        String result = mcpClient.callTool("transform_query", input);
+        String result = callTool("transform_query", input);
         return parseJson(result);
     }
 
@@ -250,7 +322,7 @@ public class MCPRagClient {
                 "batch_size", batchSize
         );
 
-        String result = mcpClient.callTool("finetune_embeddings", input);
+        String result = callTool("finetune_embeddings", input);
         return parseJson(result);
     }
 
@@ -263,7 +335,7 @@ public class MCPRagClient {
                 "model", model != null ? model : ""
         );
 
-        String result = mcpClient.callTool("embed_texts", input);
+        String result = callTool("embed_texts", input);
         return parseJson(result);
     }
 
@@ -278,7 +350,142 @@ public class MCPRagClient {
                 "file_type", fileType != null ? fileType : ""
         );
 
-        String result = mcpClient.callTool("parse_document", input);
+        String result = callTool("parse_document", input);
+        return parseJson(result);
+    }
+
+    /**
+     * parse_document 를 로컬 path 로 호출 (사이드카가 직접 읽음 — base64 왕복 제거).
+     * LLM 이 준 file_path 를 BE 가 읽지 않고 그대로 사이드카에 패스한다.
+     * 사이드카 PARSE_ALLOWED_ROOTS 화이트리스트 내 path 만 허용된다.
+     *
+     * @return {content, metadata, file_type, success}
+     */
+    public Map<String, Object> parseDocumentByPath(String filePath, String fileType) {
+        Map<String, Object> input = Map.of(
+                "file_path", filePath,
+                "file_type", fileType != null ? fileType : ""
+        );
+
+        String result = callTool("parse_document", input);
+        return parseJson(result);
+    }
+
+    /**
+     * Python MCP Server의 read_pdf 도구 호출 (CR-092 — OCR 옵션 포함).
+     *
+     * @param fileBase64    Base64 인코딩된 PDF
+     * @param extractImages 이미지 추출 여부 (텍스트 추출 경로에서만)
+     * @param ocrEnabled    OCR 사용 여부. true 면 Tesseract 경로
+     * @param ocrLanguages  Tesseract 언어 코드 (BIZ-106 화이트리스트, 예: "kor+eng")
+     * @param ocrMaxPages   OCR 페이지 상한 (BIZ-105)
+     * @return {pages, page_count, success, ...}
+     */
+    public Map<String, Object> readPdf(String fileBase64, boolean extractImages,
+                                       boolean ocrEnabled, String ocrLanguages, int ocrMaxPages) {
+        Map<String, Object> input = Map.of(
+                "file_base64", fileBase64,
+                "extract_images", extractImages,
+                "ocr_enabled", ocrEnabled,
+                "ocr_languages", ocrLanguages != null ? ocrLanguages : "kor+eng",
+                "ocr_max_pages", ocrMaxPages
+        );
+
+        String result = callTool("read_pdf", input);
+        return parseJson(result);
+    }
+
+    /**
+     * Python MCP Server의 ocr_image 도구 호출 (CR-092).
+     *
+     * @param fileBase64 Base64 인코딩된 이미지 (JPG/PNG/etc.)
+     * @param languages  Tesseract 언어 코드 (BIZ-106 화이트리스트, 예: "kor+eng")
+     * @return {text, success, languages, ...} 또는 {success: false, error}
+     */
+    public Map<String, Object> ocrImage(String fileBase64, String languages) {
+        Map<String, Object> input = Map.of(
+                "file_base64", fileBase64,
+                "languages", languages != null ? languages : "kor+eng"
+        );
+
+        String result = callTool("ocr_image", input);
+        return parseJson(result);
+    }
+
+    /**
+     * Python MCP Server의 pdf_page_count 도구 호출 (CR-095 — 페이지 가드).
+     *
+     * 렌더 없이 페이지 수만 빠르게 센다 (openclaude getPDFPageCount/pdfinfo 대응).
+     * 10페이지 분할 가드 판단에 쓴다.
+     *
+     * @param fileBase64 Base64 인코딩된 PDF
+     * @return {success, page_count} 또는 {success:false, error}
+     */
+    public Map<String, Object> pdfPageCount(String fileBase64) {
+        Map<String, Object> input = Map.of("file_base64", fileBase64);
+        String result = callTool("pdf_page_count", input);
+        return parseJson(result);
+    }
+
+    /**
+     * CR-120: 작업장 파일 경로 기반 페이지 카운트 — 전체 PDF base64 전송 생략.
+     * BE/사이드카가 같은 작업장 볼륨(/data/workspace)을 공유하므로 경로만 넘기고
+     * 사이드카가 디스크에서 직접 읽는다(PARSE_ALLOWED_ROOTS 화이트리스트 내).
+     *
+     * @param filePath 작업장 내 PDF 절대경로(사이드카가 보는 경로)
+     */
+    public Map<String, Object> pdfPageCountByPath(String filePath) {
+        Map<String, Object> input = Map.of("file_path", filePath);
+        String result = callTool("pdf_page_count", input);
+        return parseJson(result);
+    }
+
+    /**
+     * Python MCP Server의 pdf_to_images 도구 호출 (CR-095 — 비전 파싱).
+     *
+     * PDF 페이지를 JPEG 이미지로 렌더한다 (텍스트 추출/OCR 아님). LLM 이 이미지를
+     * 비전으로 직접 읽도록, BE 가 image 블록으로 변환해 컨텍스트에 주입한다.
+     *
+     * @param fileBase64 Base64 인코딩된 PDF
+     * @param pages      페이지 범위(1-indexed, 예 "1-5", "3", "10-"). null/빈값=전체(maxPages 상한)
+     * @param dpi        렌더 해상도 (기본 100)
+     * @param maxPages   한 번에 변환할 최대 페이지 수
+     * @return {success, images:[{page_number, media_type, data}], page_count, truncated, dpi}
+     *         또는 {success:false, error}
+     */
+    public Map<String, Object> pdfToImages(String fileBase64, String pages, int dpi, int maxPages) {
+        Map<String, Object> input = Map.of(
+                "file_base64", fileBase64,
+                "pages", pages != null ? pages : "",
+                "dpi", dpi,
+                "max_pages", maxPages
+        );
+
+        String result = callTool("pdf_to_images", input);
+        return parseJson(result);
+    }
+
+    /**
+     * CR-120: 작업장 파일 경로 기반 페이지 이미지화 — 전체 PDF base64 전송 생략.
+     *
+     * <p>기존 {@link #pdfToImages(String, String, int, int)} 는 청크마다 전체 PDF 를 base64 로
+     * 인코딩해 사이드카에 통째로 보냈다(100p PDF · 13청크면 전체 PDF 를 13회 전송 → 180초 timeout 의
+     * 진범). 작업장 볼륨이 BE/사이드카 공유이므로 경로만 넘기면 사이드카가 디스크에서 직접 읽어
+     * 해당 페이지 범위만 렌더한다(openclaude pdftoppm filePath 직접 처리와 동형). 전송량 0.
+     *
+     * @param filePath 작업장 내 PDF 절대경로(사이드카가 보는 경로, PARSE_ALLOWED_ROOTS 내)
+     * @param pages    페이지 범위(1-indexed). null/빈값=전체(maxPages 상한)
+     * @param dpi      렌더 해상도
+     * @param maxPages 한 번에 변환할 최대 페이지 수
+     */
+    public Map<String, Object> pdfToImagesByPath(String filePath, String pages, int dpi, int maxPages) {
+        Map<String, Object> input = Map.of(
+                "file_path", filePath,
+                "pages", pages != null ? pages : "",
+                "dpi", dpi,
+                "max_pages", maxPages
+        );
+        String result = callTool("pdf_to_images", input);
         return parseJson(result);
     }
 
@@ -297,7 +504,7 @@ public class MCPRagClient {
                 "max_iterations", maxIterations
         );
 
-        String result = mcpClient.callTool("self_rag_search", input);
+        String result = callTool("self_rag_search", input);
         return parseJson(result);
     }
 
@@ -315,7 +522,7 @@ public class MCPRagClient {
                 "similarity_threshold", similarityThreshold
         );
 
-        String result = mcpClient.callTool("compress_context", input);
+        String result = callTool("compress_context", input);
         return parseJson(result);
     }
 
@@ -331,7 +538,7 @@ public class MCPRagClient {
                 "model", model != null ? model : ""
         );
 
-        String result = mcpClient.callTool("embed_multimodal", input);
+        String result = callTool("embed_multimodal", input);
         return parseJson(result);
     }
 
@@ -349,7 +556,7 @@ public class MCPRagClient {
                 "timeout_ms", timeoutMs
         );
 
-        String result = mcpClient.callTool("scrape_url", input);
+        String result = callTool("scrape_url", input);
         return parseJson(result);
     }
 
@@ -367,7 +574,7 @@ public class MCPRagClient {
                 "chunking_config", toJsonString(chunkingConfig != null ? chunkingConfig : Map.of())
         );
 
-        String result = mcpClient.callTool("contextual_chunk", input);
+        String result = callTool("contextual_chunk", input);
         return parseJson(result);
     }
 
@@ -384,7 +591,7 @@ public class MCPRagClient {
                 "top_k", topK
         );
 
-        String result = mcpClient.callTool("parent_child_search", input);
+        String result = callTool("parent_child_search", input);
         return parseJson(result);
     }
 
@@ -407,7 +614,7 @@ public class MCPRagClient {
         input.put("config", toJsonString(config != null ? config : Map.of()));
         input.put("mode", mode != null ? mode : "fast");
 
-        String result = mcpClient.callTool("evaluate_rag", input);
+        String result = callTool("evaluate_rag", input);
         return parseJson(result);
     }
 
@@ -415,7 +622,7 @@ public class MCPRagClient {
      * 범용 MCP 도구 호출. 새 도구 추가 시 개별 메서드 없이도 호출 가능.
      */
     public Map<String, Object> callToolRaw(String toolName, Map<String, Object> input) {
-        String result = mcpClient.callTool(toolName, input);
+        String result = callTool(toolName, input);
         return parseJson(result);
     }
 

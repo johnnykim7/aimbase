@@ -80,12 +80,19 @@ public class VectorSearcher {
             List<Map<String, Object>> results = result.get("results") instanceof List
                     ? (List<Map<String, Object>>) result.get("results") : List.of();
 
+            // 계층 검색의 점수는 자식 청크의 코사인 유사도라 벡터 유사도로도 쓴다
             return results.stream()
-                    .map(r -> new RetrievedChunk(
-                            (String) r.getOrDefault("content", ""),
-                            r.containsKey("score") ? ((Number) r.get("score")).doubleValue() : 0.0,
-                            r.get("metadata") instanceof Map ? (Map<String, Object>) r.get("metadata") : Map.of(),
-                            sourceId))
+                    .map(r -> {
+                        Double cosine = r.get("score") instanceof Number n ? n.doubleValue() : null;
+                        return new RetrievedChunk(
+                                extractChunkId(r),
+                                (String) r.getOrDefault("content", ""),
+                                cosine != null ? cosine : 0.0,
+                                r.get("metadata") instanceof Map ? (Map<String, Object>) r.get("metadata") : Map.of(),
+                                sourceId,
+                                null,
+                                cosine);
+                    })
                     .toList();
         }
 
@@ -103,9 +110,32 @@ public class VectorSearcher {
                     Map<String, Object> meta = entity.getMetadata();
                     double score = meta != null && meta.containsKey("_score")
                             ? ((Number) meta.get("_score")).doubleValue() : 0.0;
-                    return new RetrievedChunk(entity.getContent(), score, meta, entity.getSourceId());
+                    return new RetrievedChunk(
+                            entity.getId() != null ? entity.getId().toString() : null,
+                            entity.getContent(), score, meta, entity.getSourceId(),
+                            entity.getDocumentId(), score);
                 })
                 .toList();
+    }
+
+    /**
+     * CR-058: MCP 결과 맵에서 chunkId(=embedding row id) 후보를 뽑는다.
+     * 사이드카 응답에 chunk_id / id / _id 중 하나가 있을 것으로 기대.
+     */
+    @SuppressWarnings("unchecked")
+    private static String extractChunkId(Map<String, Object> r) {
+        for (String key : new String[]{"chunk_id", "id", "_id"}) {
+            Object v = r.get(key);
+            if (v != null) return v.toString();
+        }
+        Object meta = r.get("metadata");
+        if (meta instanceof Map<?, ?> m) {
+            for (String key : new String[]{"chunk_id", "id"}) {
+                Object v = ((Map<String, Object>) m).get(key);
+                if (v != null) return v.toString();
+            }
+        }
+        return null;
     }
 
     /**
@@ -146,7 +176,10 @@ public class VectorSearcher {
                                     : 0.0;
                     Map<String, Object> meta = r.get("metadata") instanceof Map
                             ? (Map<String, Object>) r.get("metadata") : Map.of();
-                    return new RetrievedChunk(content, score, meta, sourceId);
+                    String documentId = r.get("document_id") instanceof String d ? d : null;
+                    Double vectorScore = r.get("vector_score") instanceof Number n ? n.doubleValue() : null;
+                    return new RetrievedChunk(extractChunkId(r), content, score, meta, sourceId,
+                            documentId, vectorScore);
                 })
                 .toList();
     }
@@ -170,11 +203,15 @@ public class VectorSearcher {
                     double score = meta != null && meta.containsKey("_score")
                             ? ((Number) meta.get("_score")).doubleValue()
                             : 0.0;
+                    // 이 경로의 점수는 코사인 유사도(1 - 거리)라 벡터 유사도로 그대로 쓴다
                     return new RetrievedChunk(
+                            entity.getId() != null ? entity.getId().toString() : null,
                             entity.getContent(),
                             score,
                             meta,
-                            entity.getSourceId()
+                            entity.getSourceId(),
+                            entity.getDocumentId(),
+                            score
                     );
                 })
                 .toList();

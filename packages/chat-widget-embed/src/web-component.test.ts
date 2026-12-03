@@ -1,0 +1,89 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import type { WidgetOptions } from "./types";
+
+const created: WidgetOptions[] = [];
+vi.mock("./widget", () => ({
+  createWidget: (options: WidgetOptions) => {
+    created.push(options);
+    return { destroy() {}, open() {}, close() {}, isOpen: () => false, update() {}, subscribeWorkflow: () => () => {} };
+  },
+}));
+
+/**
+ * 요소 등록(upgrade)을 흉내 낸다. 등록 전 요소는 화면이 넣은 값을 제 프로퍼티로 들고 있고, 등록되면 그 객체 위에서
+ * 클래스 필드와 생성자가 돈다. HTMLElement 생성자가 그 객체를 돌려주면 같은 순서가 된다.
+ */
+let upgrading: FakeElement | null = null;
+class FakeElement {
+  attrs = new Map<string, string>();
+  constructor() {
+    const target = upgrading;
+    upgrading = null;
+    if (target) {
+      Object.setPrototypeOf(target, new.target.prototype);
+      return target;
+    }
+  }
+  getAttribute(name: string): string | null {
+    return this.attrs.get(name) ?? null;
+  }
+  dispatchEvent(): boolean {
+    return true;
+  }
+}
+
+const original = (globalThis as { HTMLElement?: unknown }).HTMLElement;
+let Element: new () => FakeElement & Record<string, unknown> & { connectedCallback(): void };
+
+beforeAll(async () => {
+  (globalThis as { HTMLElement?: unknown }).HTMLElement = FakeElement;
+  Element = (await import("./web-component")).AimbaseChatElement as unknown as typeof Element;
+});
+afterAll(() => {
+  (globalThis as { HTMLElement?: unknown }).HTMLElement = original;
+});
+
+function upgrade(before: Record<string, unknown>): FakeElement & Record<string, unknown> & { connectedCallback(): void } {
+  const pending = Object.assign(Object.create(FakeElement.prototype) as FakeElement, { attrs: new Map([["base-url", "https://aimbase.example"]]) }, before);
+  upgrading = pending;
+  const el = new Element();
+  expect(el).toBe(pending);
+  return el;
+}
+
+describe("TC-CHT-183 위젯 요소 JS 속성", () => {
+  it("채팅창 스크립트가 요소를 등록하기 전에 넣은 세 값이 그대로 남는다", () => {
+    const provider = () => ({ data: { summary: "원고 주장 요지" } });
+    const resolver = async () => ({ token: "t", expires_at: 0, refresh_after: 0 });
+    const el = upgrade({ contextProvider: provider, authResolver: resolver, ragSourceId: "rag-1" });
+    expect(el.contextProvider).toBe(provider);
+    expect(el.authResolver).toBe(resolver);
+    expect(el.ragSourceId).toBe("rag-1");
+
+    el.connectedCallback();
+    const options = created[created.length - 1];
+    expect(options.authResolver).toBe(resolver);
+    expect(options.ragSourceId).toBe("rag-1");
+    expect(options.contextProvider?.()).toEqual({ data: { summary: "원고 주장 요지" } });
+  });
+
+  it("넣지 않으면 빈 값이다", () => {
+    const el = upgrade({});
+    expect(el.contextProvider).toBeNull();
+    expect(el.authResolver).toBeNull();
+    expect(el.ragSourceId).toBeNull();
+  });
+
+  it("붙은 뒤 넣거나 바꾼 화면 자료 함수를 다음 질문에 부른다", () => {
+    const el = upgrade({ authResolver: async () => ({ token: "t", expires_at: 0, refresh_after: 0 }) });
+    el.connectedCallback();
+    const options = created[created.length - 1];
+    expect(options.contextProvider?.()).toBeUndefined();
+    el.contextProvider = () => ({ data: { summary: "처음 요지" } });
+    expect(options.contextProvider?.()).toEqual({ data: { summary: "처음 요지" } });
+    el.contextProvider = () => ({ data: { summary: "바꾼 요지" } });
+    expect(options.contextProvider?.()).toEqual({ data: { summary: "바꾼 요지" } });
+    el.contextProvider = null;
+    expect(options.contextProvider?.()).toBeUndefined();
+  });
+});

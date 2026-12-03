@@ -1,0 +1,32 @@
+spring:
+  mvc:
+    async:
+      # CR-111: /v1/chat/stream 은 StreamingResponseBody(MVC async) — 미설정 시 컨테이너 기본(30s)에 끊겨
+      # 긴 AGENT_CALL turn(PDF 다수 적재 등)이 도구 호출 직후 interrupted 되어 부분 응답으로 종료됐다.
+      # turn timeout(기본 300s)+여유를 포괄하도록 600s 로 상향. ENV AIMBASE_AGENT_ASYNC_TIMEOUT_MS 로 override.
+      # CR-192: 요청이 단계 시한을 턴 시한으로 실어 오므로, 이 값이 (줄 서기 + MCP 연결 + 턴 시한 상한) 초보다 짧으면
+      # 실행기가 뜰 때 그 값으로 올린다(RunnerAsyncTimeoutConfigurer). 상한을 0 이하로 두면 시한을 두지 않는다.
+      request-timeout: ${AIMBASE_AGENT_ASYNC_TIMEOUT_MS:600000}
+
+agent:
+  name: my-agent
+  aimbase-url: ""          # REQUIRED — Aimbase server URL (e.g. http://aimbase-server:8181)
+  api-key: ""              # REQUIRED — Aimbase API key
+  mcp-port: 8190           # MCP server port
+  workspace-path: ""       # Empty = ~/aimbase-workspace
+  heartbeat-interval-ms: 60000
+  stun-server: stun.l.google.com
+  stun-port: 19302
+  disabled-tools: []       # Tool names to exclude (e.g. [bash, zip_extract])
+
+aimbase:
+  runner:
+    # CR-213 BIZ-312: 서버를 거치지 않고 실행기를 직접 부르며 모델을 비웠을 때 쓴다. 환경변수 AIMBASE_RUNNER_DEFAULT_MODEL 로 덮는다.
+    default-model: claude-sonnet-5-5
+
+logging:
+  file:
+    name: ${user.home}/.aimbase-agent/logs/agent.log
+  level:
+    com.platform: INFO
+    root: WARN

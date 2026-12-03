@@ -1,7 +1,8 @@
 package com.platform.tool;
 
+import com.platform.orchestrator.approval.ToolApprovalGate;
 import com.platform.llm.model.ToolCall;
-import com.platform.llm.model.UnifiedToolDef;
+import com.platform.tool.model.UnifiedToolDef;
 import com.platform.monitoring.PlatformMetrics;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -28,18 +29,90 @@ public class ToolRegistry {
     private final Map<String, ToolExecutor> executors = new ConcurrentHashMap<>();
     private final PlatformMetrics platformMetrics;
     private final List<ToolExecutor> builtins;
+    private final com.platform.mcp.server.McpExposurePolicy mcpExposurePolicy;
 
-    public ToolRegistry(@Lazy List<ToolExecutor> builtins, PlatformMetrics platformMetrics) {
+    /** CR-110: builtin(서버 내장) 도구 이름 집합. 노출 정책은 builtin 에만 적용, 외부 MCP 도구는 항상 통과. */
+    private final java.util.Set<String> builtinNames = ConcurrentHashMap.newKeySet();
+
+    /**
+     * CR-121: {@link #registerBuiltins()} 완료 여부.
+     *
+     * <p>builtinNames 가 비어 있는 동안에는 {@link #isCliExposed} 가 모든 도구를 "외부 도구" 로 오판해
+     * 화이트리스트 통제를 받아야 할 builtin 까지 통과시킨다. ApplicationReadyEvent 리스너 간 순서는
+     * 동순위(@Order 미지정 = LOWEST_PRECEDENCE)일 때 비결정적이라 {@code ServerMcpConfig} 가 먼저 도는
+     * 경우가 실제로 발생했다(운영 로그 실측: 노출 로그가 ToolRegistry 초기화 로그보다 6ms 앞섬).
+     * 소비자는 이 플래그로 초기화 완료를 확인한 뒤 노출 판정을 수행해야 한다.</p>
+     */
+    private volatile boolean builtinsRegistered = false;
+
+    /**
+     * CR-185 BIZ-241: 도구를 실행하는 모든 길(대화, 워크플로우 단계, 예약, 관리 화면, 다른 도구의 대신 호출)이
+     * 여기를 지나므로 실행 전 승인 문을 이곳 한 군데에 둔다. 관문이 도구 설명을 읽으려 이 객체를 쓰므로 @Lazy.
+     */
+    private final ToolApprovalGate approvalGate;
+
+    public ToolRegistry(@Lazy List<ToolExecutor> builtins, PlatformMetrics platformMetrics,
+                        com.platform.mcp.server.McpExposurePolicy mcpExposurePolicy,
+                        @Lazy ToolApprovalGate approvalGate) {
         this.platformMetrics = platformMetrics;
         this.builtins = builtins;
+        this.mcpExposurePolicy = mcpExposurePolicy;
+        this.approvalGate = approvalGate;
     }
 
     @EventListener(ApplicationReadyEvent.class)
     void registerBuiltins() {
-        builtins.forEach(this::register);
+        builtins.forEach(t -> {
+            builtinNames.add(t.getDefinition().name());
+            register(t);
+        });
+        builtinsRegistered = true;
         log.info("ToolRegistry initialized with {} built-in tool(s): {}",
                 builtins.size(),
                 builtins.stream().map(t -> t.getDefinition().name()).toList());
+    }
+
+    /**
+     * CR-121: builtin 등록이 끝나 노출 판정이 신뢰 가능한 상태인지.
+     * false 인 동안 {@link #isCliExposed}/{@link #getCliExposedTools} 는 builtin 을 외부 도구로
+     * 오판하므로, MCP 노출 동기화는 true 가 될 때까지 기다려야 한다.
+     */
+    public boolean isBuiltinsRegistered() {
+        return builtinsRegistered;
+    }
+
+    /** CR-110: 해당 도구 이름이 builtin(서버 내장) 인지. 외부 MCP 도구는 false → 노출 정책 미적용. */
+    private boolean isBuiltinName(String name) {
+        return builtinNames.contains(name);
+    }
+
+    /**
+     * CR-121: 해당 도구가 CLI 채널(/mcp/sse)에 노출되는지 — CLI/API 경로 공용 단일 판정.
+     *
+     * <p>builtin 도구는 {@code mcp.cli-exposed-tools} 화이트리스트 정책을 따르고, 외부 MCP·원격
+     * 에이전트 도구({@code RemoteToolDiscovery} 가 동적 register)는 항상 통과한다. 후자는 소비앱이
+     * 자기 도구를 등록하는 것이므로 aimbase 화이트리스트로 통제하지 않는다 — {@link #getToolDefs(ToolFilterContext)}
+     * (API 경로) 가 쓰던 규칙과 동일하며, CLI 경로가 이 메서드를 참조함으로써 CR-104/110 의
+     * "CLI 집합 = API 집합" 불변식이 원격 도구까지 실제로 성립한다.</p>
+     *
+     * <p>CR-121 이전엔 CLI 경로({@code ServerMcpConfig}/{@code ServerMcpToolDispatcher})가
+     * {@code isBuiltinName} 가드 없이 화이트리스트만 봐서, 원격 도구가 CLI 에 영영 노출되지 않았다.</p>
+     */
+    public boolean isCliExposed(ToolExecutor executor) {
+        if (executor == null) {
+            return false;
+        }
+        if (!isBuiltinName(executor.getDefinition().name())) {
+            return true;
+        }
+        return mcpExposurePolicy.resolve(executor) == com.platform.tool.McpExposureLevel.CLI;
+    }
+
+    /** CR-121: CLI 채널에 노출되는 도구 목록 (등록된 전체 중 {@link #isCliExposed} 통과분). */
+    public List<ToolExecutor> getCliExposedTools() {
+        return executors.values().stream()
+                .filter(this::isCliExposed)
+                .toList();
     }
 
     /** MCP 도구 등록 (MCPServerManager에서 호출) */
@@ -60,7 +133,12 @@ public class ToolRegistry {
         return java.util.Collections.unmodifiableSet(executors.keySet());
     }
 
-    /** LLMRequest.tools에 전달할 모든 도구 정의 */
+    /** CR-121: 이름으로 등록된 도구 조회 (없으면 null). MCP 실행 게이트가 노출 재검증에 사용. */
+    public ToolExecutor getExecutor(String toolName) {
+        return executors.get(toolName);
+    }
+
+    /** LLMRequest.tools에 전달할 모든 도구 정의 (무필터 — 디버그/요약용. 노출 정책 미적용) */
     public List<UnifiedToolDef> getToolDefs() {
         return executors.values().stream()
                 .map(ToolExecutor::getDefinition)
@@ -75,13 +153,24 @@ public class ToolRegistry {
      * @return 필터링된 도구 정의 목록
      */
     public List<UnifiedToolDef> getToolDefs(ToolFilterContext filter) {
-        if (filter == null) {
-            return getToolDefs();
-        }
         return executors.entrySet().stream()
                 .filter(entry -> {
                     String name = entry.getKey();
                     ToolExecutor executor = entry.getValue();
+
+                    // CR-110: 노출 정책 단일 소스 — builtin 서버 도구 중 정책상 노출 안 되는(NONE) 것은
+                    // API 어댑터가 모델에 싣지 않는다. 이로써 API 경로(getToolDefs)와 CLI 노출 경로
+                    // (ServerMcpConfig/Dispatcher)가 동일 집합이 됨(CR-104 불변식 코드 강제).
+                    // 단 외부 MCP 도구(MCPServerManager/RemoteToolDiscovery 가 동적 register)는 노출 정책 대상이 아니므로
+                    // 항상 통과 — 정책은 aimbase builtin 의 CLI 노출 여부만 통제한다.
+                    // CR-068 회귀 가드: "정책상 노출 안 되는 builtin" 만 제외하며 세션/권한 기반 추가 축소는 하지 않는다.
+                    // CR-121: 판정을 isCliExposed 단일 메서드로 모아 CLI 경로와 문자 그대로 같은 규칙을 쓰게 한다.
+                    if (!isCliExposed(executor)) {
+                        return false;
+                    }
+
+                    // filter 가 null 이면 정책 필터만 적용하고 통과 (하위호환).
+                    if (filter == null) return true;
 
                     // 기존: 이름 기반 allow/exclude
                     if (!filter.isToolAllowed(name)) return false;
@@ -120,10 +209,22 @@ public class ToolRegistry {
      * @throws IllegalArgumentException 등록되지 않은 도구 이름인 경우
      */
     public String execute(ToolCall call) {
+        return executeInSession(call, null);
+    }
+
+    /**
+     * 대화 세션을 아는 문맥 없는 실행. 세션은 실행 전 승인을 물을 대화 턴을 찾는 데만 쓴다.
+     */
+    public String executeInSession(ToolCall call, String sessionId) {
         ToolExecutor executor = executors.get(call.name());
         if (executor == null) {
             log.error("No executor found for tool: {}", call.name());
             return "오류: 알 수 없는 도구 '" + call.name() + "'";
+        }
+        String refusal = approvalRefusal(call, sessionId);
+        if (refusal != null) {
+            platformMetrics.recordToolExecution(call.name(), false);
+            return refusal;
         }
         try {
             String result = executor.execute(call.input());
@@ -176,12 +277,23 @@ public class ToolRegistry {
                     platformMetrics.recordToolExecution(call.name(), false);
                     return ToolResult.error("입력 검증 실패: " + validation.message());
                 }
+                // 권한과 입력이 맞는 호출만 사람에게 묻는다.
+                String refusal = approvalRefusal(call, ctx != null ? ctx.sessionId() : null);
+                if (refusal != null) {
+                    platformMetrics.recordToolExecution(call.name(), false);
+                    return ToolResult.error(refusal);
+                }
                 // 확장 실행
                 ToolResult result = enhanced.execute(call.input(), ctx);
                 platformMetrics.recordToolExecution(call.name(), result.success());
                 return result.withDuration(System.currentTimeMillis() - start);
             } else {
                 // 기존 ToolExecutor bridge
+                String refusal = approvalRefusal(call, ctx != null ? ctx.sessionId() : null);
+                if (refusal != null) {
+                    platformMetrics.recordToolExecution(call.name(), false);
+                    return ToolResult.error(refusal);
+                }
                 String rawResult = executor.execute(call.input());
                 platformMetrics.recordToolExecution(call.name(), true);
                 return ToolResult.ok(rawResult, rawResult)
@@ -193,6 +305,12 @@ public class ToolRegistry {
             return ToolResult.error("도구 실행 오류: " + e.getMessage())
                     .withDuration(System.currentTimeMillis() - start);
         }
+    }
+
+    /** 실행하면 안 되면 도구 결과로 돌려줄 사유, 실행해도 되면 null. 승인을 기다리는 동안 여기서 멈춘다. */
+    private String approvalRefusal(ToolCall call, String sessionId) {
+        ToolApprovalGate.Verdict verdict = approvalGate.check(call.name(), call.input(), call.id(), sessionId);
+        return verdict.proceed() ? null : verdict.refusal();
     }
 
     /**

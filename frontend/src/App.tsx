@@ -10,6 +10,8 @@ import Prompts from "./pages/Prompts";
 import Workflows from "./pages/Workflows";
 import WorkflowStudio from "./pages/WorkflowStudio";
 import WorkflowDetail from "./pages/WorkflowDetail";
+import WorkflowRuns from "./pages/WorkflowRuns";
+import WorkflowRunDetail from "./pages/WorkflowRunDetail";
 import Knowledge from "./pages/Knowledge";
 import RagEvaluation from "./pages/RagEvaluation";
 import Documents from "./pages/Documents";
@@ -18,6 +20,8 @@ import Monitoring from "./pages/Monitoring";
 import Projects from "./pages/Projects";
 import Sessions from "./pages/Sessions";
 import SessionDetail from "./pages/SessionDetail";
+import ChatFeedback from "./pages/ChatFeedback";
+import Chat from "./pages/Chat";
 import ContextRecipes from "./pages/ContextRecipes";
 import DomainConfigs from "./pages/DomainConfigs";
 import ScheduledJobs from "./pages/ScheduledJobs";
@@ -27,7 +31,9 @@ import Tenants from "./pages/platform/Tenants";
 import Subscriptions from "./pages/platform/Subscriptions";
 import PlatformMonitoring from "./pages/platform/PlatformMonitoring";
 import ApiKeys from "./pages/platform/ApiKeys";
+import CliAccountTokens from "./pages/platform/CliAccountTokens";
 import PlatformSettings from "./pages/platform/PlatformSettings";
+import PlatformSkillBundles from "./pages/platform/PlatformSkillBundles";
 
 export default function App() {
   return (
@@ -44,6 +50,8 @@ export default function App() {
         <Route path="workflows/new" element={<WorkflowStudio />} />
         <Route path="workflows/:id" element={<WorkflowDetail />} />
         <Route path="workflows/:id/edit" element={<WorkflowStudio />} />
+        <Route path="workflow-runs" element={<WorkflowRuns />} />
+        <Route path="workflow-runs/:runId" element={<WorkflowRunDetail />} />
         <Route path="knowledge" element={<Knowledge />} />
         <Route path="rag-evaluation" element={<RagEvaluation />} />
         <Route path="documents" element={<Documents />} />
@@ -51,6 +59,9 @@ export default function App() {
         <Route path="auth" element={<Auth />} />
         <Route path="sessions" element={<Sessions />} />
         <Route path="sessions/:id" element={<SessionDetail />} />
+        <Route path="chat-feedback" element={<ChatFeedback />} />
+        <Route path="chat" element={<Chat />} />
+        <Route path="chat/:sessionId" element={<Chat />} />
         <Route path="context-recipes" element={<ContextRecipes />} />
         <Route path="domain-configs" element={<DomainConfigs />} />
         <Route path="scheduled-jobs" element={<ScheduledJobs />} />
@@ -62,7 +73,9 @@ export default function App() {
           <Route path="tenants" element={<Tenants />} />
           <Route path="subscriptions" element={<Subscriptions />} />
           <Route path="api-keys" element={<ApiKeys />} />
+          <Route path="cli-account-tokens" element={<CliAccountTokens />} />
           <Route path="monitoring" element={<PlatformMonitoring />} />
+          <Route path="skill-bundles" element={<PlatformSkillBundles />} />
           <Route path="settings" element={<PlatformSettings />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />

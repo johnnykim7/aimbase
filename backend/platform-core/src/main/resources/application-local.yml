@@ -10,6 +10,25 @@ spring:
       api-key: ${OPENAI_API_KEY:}
       base-url: ${OLLAMA_BASE_URL:http://localhost:11434}/v1
 
+aimbase:
+  workspace:
+    # 맥에는 /data 가 없어 기본값(/data/workspaces)으로는 run 작업장을 만들지 못한다.
+    # 작업장 뿌리는 화이트리스트 안이어야 하므로 기본 화이트리스트에 같은 경로를 더한다.
+    base: ${AIMBASE_WORKSPACE_BASE:${user.home}/aimbase-workspace}
+    whitelist-roots:
+      - ${AIMBASE_WORKSPACE_WHITELIST:${user.home}/Documents/GitHub/bp-fulfillment-infra}
+      - ${AIMBASE_WORKSPACE_BASE:${user.home}/aimbase-workspace}
+  # CR-182: 맥에는 나눔 글꼴 폴더가 없어 사용자 글꼴 폴더의 ttf 를 쓴다.
+  document:
+    pdf-font-dir: ${AIMBASE_DOCUMENT_PDF_FONT_DIR:${user.home}/Library/Fonts}
+  # CR-147: 로컬 실행 컨테이너는 포트 레지스트리의 18147. 열쇠는 docker-compose.yml 의 로컬 기본값과 같다.
+  skill-sandbox:
+    url: ${SKILL_SANDBOX_URL:http://localhost:18147}
+    api-key: ${SKILL_SANDBOX_API_KEY:local-skill-sandbox-key}
+  # CR-166: 로컬 음성 생성기는 포트 레지스트리의 18166(tts-sidecar 를 맥에서 직접 기동한다)
+  tts:
+    sidecar-url: ${AIMBASE_TTS_SIDECAR_URL:http://localhost:18166}
+
 # Python RAG Pipeline MCP Server
 rag:
   mcp:
@@ -27,6 +46,11 @@ evaluation:
   mcp:
     url: ${EVALUATION_MCP_URL:http://localhost:8004}
     enabled: ${EVALUATION_MCP_ENABLED:false}
+
+# 맥에는 쓸 수 있는 /data 가 없어 기본값으로는 첨부, 문서 올리기가 저장에서 실패한다
+storage:
+  local:
+    base-path: ${STORAGE_BASE_PATH:${user.home}/aimbase-storage}
 
 logging:
   level:

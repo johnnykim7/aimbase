@@ -1,5 +1,6 @@
 package com.platform.llm.adapter;
 
+import com.platform.tool.model.UnifiedToolDef;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.platform.llm.model.*;
 import org.slf4j.Logger;
@@ -43,6 +44,13 @@ public class OllamaAdapter implements LLMAdapter {
     @Override
     public String getProvider() {
         return "ollama";
+    }
+
+    @Override
+    public AdapterCapability capabilities() {
+        // CR-061: Ollama 는 Llava 등 일부 모델만 이미지 지원. 관리자가 모델 선택 책임.
+        // 표준적으로 이미지까지만 허용하고 PDF 는 텍스트 폴백.
+        return AdapterCapability.IMAGE_ONLY;
     }
 
     @Override
@@ -105,7 +113,7 @@ public class OllamaAdapter implements LLMAdapter {
                 HttpResponse<String> resp = httpClient.send(req, HttpResponse.BodyHandlers.ofString());
                 long latencyMs = Instant.now().toEpochMilli() - start;
 
-                return parseOpenAIResponse(resp.body(), request.model(), latencyMs);
+                return parseOpenAIResponse(resp.body(), request.model(), latencyMs, request.responseSchema());
             } catch (Exception e) {
                 throw new RuntimeException("Ollama chat error: " + e.getMessage(), e);
             }
@@ -256,7 +264,8 @@ public class OllamaAdapter implements LLMAdapter {
     }
 
     @SuppressWarnings("unchecked")
-    private LLMResponse parseOpenAIResponse(String body, String modelId, long latencyMs) {
+    private LLMResponse parseOpenAIResponse(String body, String modelId, long latencyMs,
+                                            Map<String, Object> responseSchema) {
         try {
             Map<String, Object> resp = objectMapper.readValue(body, Map.class);
             String id = (String) resp.getOrDefault("id", "ollama_" + System.currentTimeMillis());
@@ -275,9 +284,13 @@ public class OllamaAdapter implements LLMAdapter {
             Object completionTokens = usage != null ? usage.get("completion_tokens") : null;
             int outputTokens = completionTokens != null ? ((Number) completionTokens).intValue() : 0;
 
+            // CR-113: response_schema 가 있으면 텍스트 JSON 을 Structured 블록으로 정규화 (단일 인터페이스).
+            List<ContentBlock> content = StructuredOutputNormalizer.normalize(
+                    List.of(new ContentBlock.Text(text)), responseSchema);
+
             return new LLMResponse(
                     id, modelId,
-                    List.of(new ContentBlock.Text(text)),
+                    content,
                     List.of(),
                     new TokenUsage(inputTokens, outputTokens),
                     LLMResponse.FinishReason.END,

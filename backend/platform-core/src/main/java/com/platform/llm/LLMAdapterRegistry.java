@@ -30,7 +30,7 @@ public class LLMAdapterRegistry {
 
     /**
      * 모델 ID로 어댑터 조회
-     * @param modelId "anthropic/claude-sonnet-4-5", "openai/gpt-4o", "ollama/llama3.2" 형식
+     * @param modelId "anthropic/claude-sonnet-5-5", "openai/gpt-4o", "ollama/llama3.2" 형식
      */
     public LLMAdapter getAdapter(String modelId) {
         String provider = extractProvider(modelId);

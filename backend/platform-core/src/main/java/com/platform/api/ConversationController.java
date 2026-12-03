@@ -4,11 +4,20 @@ import com.platform.domain.ConversationMessageEntity;
 import com.platform.domain.ConversationSessionEntity;
 import com.platform.repository.ConversationMessageRepository;
 import com.platform.repository.ConversationSessionRepository;
-import com.platform.session.SessionStore;
+import com.platform.session.ChatHistoryService;
+import com.platform.session.ChatOwner;
+import com.platform.auth.UserPrincipal;
+import com.platform.session.ChatRejectedException;
+import com.platform.session.ConversationPurgeRequest;
+import com.platform.session.ConversationPurgeResult;
+import com.platform.session.ConversationPurgeService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
@@ -23,14 +32,28 @@ public class ConversationController {
 
     private final ConversationSessionRepository sessionRepository;
     private final ConversationMessageRepository messageRepository;
-    private final SessionStore sessionStore;
+    private final ChatHistoryService historyService;
+    private final ConversationPurgeService purgeService;
 
     public ConversationController(ConversationSessionRepository sessionRepository,
                                    ConversationMessageRepository messageRepository,
-                                   SessionStore sessionStore) {
+                                   ChatHistoryService historyService,
+                                   ConversationPurgeService purgeService) {
         this.sessionRepository = sessionRepository;
         this.messageRepository = messageRepository;
-        this.sessionStore = sessionStore;
+        this.historyService = historyService;
+        this.purgeService = purgeService;
+    }
+
+    /**
+     * CR-178 BIZ-170: 관리 화면이 로그인으로 부르는 경로다. 위젯 토큰은 남의 대화까지 보이므로 막고,
+     * 위젯은 /api/v1/chat/sessions 로 자기 대화만 본다.
+     */
+    @ModelAttribute
+    void rejectWidgetToken() {
+        if (ChatOwner.isWidget(ChatOwner.currentPrincipal())) {
+            throw new ChatRejectedException(HttpStatus.FORBIDDEN, "widget_forbidden");
+        }
     }
 
     @GetMapping
@@ -61,14 +84,42 @@ public class ConversationController {
         ));
     }
 
+    /**
+     * CR-046: Soft Delete + 본인 권한 체크 + 활성 스트림 자동 abort.
+     * deleted_at 컬럼만 마킹하므로 DB 데이터는 보존되며 감사·과금 로그도 그대로 남는다.
+     */
     @DeleteMapping("/{sessionId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @Transactional
-    @Operation(summary = "대화 세션 삭제")
+    @Operation(summary = "대화 세션 Soft Delete (본인만 가능)")
     public void delete(@PathVariable String sessionId) {
-        messageRepository.deleteBySessionId(sessionId);
-        sessionRepository.deleteBySessionId(sessionId);
-        sessionStore.clearSession(sessionId);
+        ConversationSessionEntity session = sessionRepository.findBySessionId(sessionId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
+                        "Conversation session not found: " + sessionId));
+
+        // 본인 권한 체크: 세션 user_id가 비어있으면(레거시) 통과, 있으면 일치 필요.
+        // CR-178: 로그인 세션 주인은 사용자 id 로 적힌다. 예전 행은 이메일이라 ChatOwner 가 둘 다 본다.
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (session.getUserId() != null && !session.getUserId().isBlank()
+                && auth != null && auth.isAuthenticated() && !ChatOwner.owns(session.getUserId(), auth)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "본인 세션만 삭제 가능: " + sessionId);
+        }
+
+        // CR-178: 위젯 대화 삭제와 같은 서비스를 쓴다(답 멈춤, 지운 표시, Redis 기록 비우기)
+        historyService.deleteSession(session);
+    }
+
+    /**
+     * CR-204 PRD-650 BIZ-296: 소비앱 서버가 연동키(API 키)나 관리자 로그인으로 부르는 일괄 완전 삭제.
+     * 위젯 토큰은 rejectWidgetToken 이 먼저 막는다. 남은 수가 0 이 될 때까지 같은 본문으로 다시 부른다(BIZ-294).
+     */
+    @PostMapping("/purge")
+    @PreAuthorize("hasAnyRole('ADMIN', 'SUPER_ADMIN')")
+    @Operation(summary = "대화 일괄 완전 삭제 (사용자, 사건 대화, 접두어 묶음)")
+    public ApiResponse<ConversationPurgeResult> purge(@RequestBody ConversationPurgeRequest request) {
+        UserPrincipal principal = ChatOwner.currentPrincipal();
+        return ApiResponse.ok(purgeService.purge(request.validated(), principal == null ? null : principal.getId()));
     }
 
     /** CR-029: 세션 메타 조회 */
@@ -110,8 +161,51 @@ public class ConversationController {
         if (body.containsKey("appId")) session.setAppId((String) body.get("appId"));
         if (body.containsKey("projectId")) session.setProjectId((String) body.get("projectId"));
         if (body.containsKey("parentSessionId")) session.setParentSessionId((String) body.get("parentSessionId"));
+        // CR-045 follow-up: FE 세션 목록에서 제목 편집 지원
+        // CR-175 BIZ-151: 사람이 고친 제목은 자동 제목이 덮지 않는다.
+        if (body.containsKey("title")) {
+            session.setTitle((String) body.get("title"));
+            session.setTitleSource(ConversationSessionEntity.TITLE_SOURCE_USER);
+        }
 
         sessionRepository.save(session);
         return ApiResponse.ok(Map.of("updated", sessionId));
+    }
+
+    /**
+     * CR-045 follow-up: FE의 NewChatModal이 세션 생성 즉시 사이드바에 표시되도록
+     * 빈 세션을 pre-create. 첫 메시지 전송 전에도 conversation_sessions row가 존재.
+     */
+    @PostMapping
+    @Operation(summary = "빈 대화 세션 사전 생성 (FE 새 대화 모달에서 호출)")
+    public ApiResponse<Map<String, Object>> create(@RequestBody Map<String, Object> body) {
+        String sessionId = (String) body.get("sessionId");
+        if (sessionId == null || sessionId.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "sessionId is required");
+        }
+        // CR-077: 위젯이 같은 sessionId로 pre-create와 첫 메시지를 거의 동시에 보내면
+        // 비동기 SessionStore.persistToDb와 race가 발생하여 UNIQUE 위반 가능. 3회 재시도.
+        // 각 attempt 안에서 Repository.save가 자체 트랜잭션을 열고, 충돌 시 다음 attempt의
+        // findBySessionId가 race-winner row를 찾아 update path로 진입한다.
+        int maxAttempts = 3;
+        for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+            try {
+                ConversationSessionEntity session = sessionRepository.findBySessionId(sessionId)
+                        .orElseGet(() -> {
+                            ConversationSessionEntity s = new ConversationSessionEntity();
+                            s.setSessionId(sessionId);
+                            return s;
+                        });
+                if (body.containsKey("title")) session.setTitle((String) body.get("title"));
+                if (body.containsKey("workspaceRef")) session.setWorkspaceRef((String) body.get("workspaceRef"));
+                if (body.containsKey("scopeType")) session.setScopeType((String) body.get("scopeType"));
+                if (session.getScopeType() == null) session.setScopeType("chat");
+                sessionRepository.save(session);
+                return ApiResponse.ok(Map.of("sessionId", sessionId, "created", true));
+            } catch (org.springframework.dao.DataIntegrityViolationException e) {
+                if (attempt == maxAttempts) throw e;
+            }
+        }
+        return ApiResponse.ok(Map.of("sessionId", sessionId, "created", true));
     }
 }

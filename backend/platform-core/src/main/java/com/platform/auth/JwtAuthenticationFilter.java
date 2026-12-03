@@ -4,6 +4,7 @@ import com.platform.domain.RoleEntity;
 import com.platform.domain.UserEntity;
 import com.platform.repository.RoleRepository;
 import com.platform.repository.UserRepository;
+import com.platform.tenant.TenantContext;
 import io.jsonwebtoken.Claims;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -12,11 +13,15 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -46,12 +51,29 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                                     FilterChain filterChain) throws ServletException, IOException {
 
         String header = request.getHeader("Authorization");
-        if (header == null || !header.startsWith(BEARER_PREFIX)) {
+        String token = null;
+        if (header != null && header.startsWith(BEARER_PREFIX)) {
+            token = header.substring(BEARER_PREFIX.length());
+        } else {
+            // CR-058: EventSource 는 커스텀 헤더 불가 → ?access_token= 쿼리 폴백.
+            // 단, access 토큰은 로그 유출 리스크로 헤더 전용 유지 — widget 토큰만 허용.
+            String queryToken = request.getParameter("access_token");
+            if (queryToken != null && jwtProvider.validateToken(queryToken)) {
+                try {
+                    Claims probe = jwtProvider.extractClaims(queryToken);
+                    if ("widget".equals(probe.get("type", String.class))) {
+                        token = queryToken;
+                    }
+                } catch (Exception ignored) {
+                    // fall through
+                }
+            }
+        }
+
+        if (token == null) {
             filterChain.doFilter(request, response);
             return;
         }
-
-        String token = header.substring(BEARER_PREFIX.length());
         if (!jwtProvider.validateToken(token)) {
             filterChain.doFilter(request, response);
             return;
@@ -60,6 +82,14 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         try {
             Claims claims = jwtProvider.extractClaims(token);
             String tokenType = claims.get("type", String.class);
+
+            // CR-058: widget 토큰 분기
+            if ("widget".equals(tokenType)) {
+                authenticateWidget(claims, request, response);
+                filterChain.doFilter(request, response);
+                return;
+            }
+
             if (!"access".equals(tokenType)) {
                 filterChain.doFilter(request, response);
                 return;
@@ -79,6 +109,32 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
                 SecurityContextHolder.getContext().setAuthentication(authentication);
             } else {
+                // CR-086: cross-tenant 사칭 차단. TenantResolver(@Order(-200))가 X-Tenant-Id 헤더/
+                // tenant_id 쿼리에서 먼저 채운 TenantContext 와 access 토큰 tenant_id claim 이 불일치하면 거부.
+                // 헤더 미지정(context==null) 시에는 토큰 claim 을 신뢰(기존 동작 보존).
+                String contextTenant = TenantContext.getTenantId();
+                if (contextTenant != null && tenantId != null && !contextTenant.equals(tenantId)) {
+                    log.warn("Tenant mismatch — token claim='{}', X-Tenant-Id/context='{}', path={}",
+                            tenantId, contextTenant, path);
+                    response.sendError(HttpServletResponse.SC_FORBIDDEN,
+                            "Tenant mismatch between access token and X-Tenant-Id header");
+                    return;
+                }
+
+                // CR-096: 임퍼소네이션 토큰은 super admin 이 발급받은 합법 토큰이다.
+                // subject 가 super admin UUID 라 대상 테넌트 DB users 에 없으므로 user 조회를 건너뛰고
+                // claim 만으로 인증한다(CR-086 헤더 일치 가드는 위에서 이미 통과).
+                Boolean impersonating = claims.get("impersonating", Boolean.class);
+                if (Boolean.TRUE.equals(impersonating)) {
+                    UserPrincipal principal = new UserPrincipal(userId, email, tenantId, role, Map.of(), true);
+                    var auth = new UsernamePasswordAuthenticationToken(
+                            principal, null, principal.getAuthorities());
+                    auth.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
+                    SecurityContextHolder.getContext().setAuthentication(auth);
+                    filterChain.doFilter(request, response);
+                    return;
+                }
+
                 UserEntity user = userRepository.findById(userId).orElse(null);
                 if (user == null || !user.isActive()) {
                     filterChain.doFilter(request, response);
@@ -104,5 +160,80 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         }
 
         filterChain.doFilter(request, response);
+    }
+
+    /**
+     * CR-058: 위젯 토큰 인증.
+     * - origin claim 과 요청 Origin 헤더 대조 (헤더 없으면 통과 — 서버간 테스트 허용)
+     * - scopes claim 을 GrantedAuthority("SCOPE_*") 로 매핑
+     * - TenantContext 설정 (TenantResolver 가 설정 못 했을 경우 대비)
+     */
+    private void authenticateWidget(Claims claims,
+                                    HttpServletRequest request,
+                                    HttpServletResponse response) {
+        String originClaim = claims.get("origin", String.class);
+        String requestOrigin = request.getHeader("Origin");
+        if (requestOrigin != null && originClaim != null && !requestOrigin.equals(originClaim)) {
+            // CR-203 (BIZ-302): 채팅창 전용 페이지(frame.html) 안의 요청은 Aimbase 와 같은 출처라 Origin 이
+            // 소비앱이 아니다. 브라우저만 붙이는 Sec-Fetch-Site 가 same-origin 일 때만 대조를 건너뛴다.
+            if (isSameOriginRequest(request)) {
+                log.debug("Widget token origin check skipped for same-origin request, claim='{}'", originClaim);
+            } else {
+                log.warn("Widget token origin mismatch, claim='{}', request='{}'", originClaim, requestOrigin);
+                return;
+            }
+        }
+
+        String tenantId = claims.get("tenant_id", String.class);
+        if (tenantId != null && !TenantContext.hasTenant()) {
+            TenantContext.setTenantId(tenantId);
+        }
+
+        @SuppressWarnings("unchecked")
+        List<String> scopes = claims.get("scopes", List.class);
+        List<GrantedAuthority> authorities = new ArrayList<>();
+        if (scopes != null) {
+            for (String s : scopes) {
+                authorities.add(new SimpleGrantedAuthority("SCOPE_" + s));
+            }
+        }
+
+        String userRef = claims.get("user_ref", String.class);
+        String subject = claims.getSubject();
+        String principalId = userRef != null ? userRef : (subject != null ? subject : "widget");
+
+        // CR-075: ClaudeCliAdapter 자동 라우팅용 — 토큰의 user_ref 를 ThreadLocal 에 주입.
+        // AgentIdRequestFilter 의 finally 가 요청 종료 시 clear 한다.
+        if (userRef != null && !userRef.isBlank()) {
+            com.platform.llm.adapter.RequestContext.setUserRef(userRef);
+        }
+
+        // CR-178: 대화 목록과 위젯 프로젝트의 주인은 user_ref 다. 없으면 주인이 없는 토큰으로 본다(BIZ-170).
+        // CR-194: 묻는 사람 이름과 함께 보기 키도 같이 둔다. 함께 보기 키는 user_ref 가 있는 토큰에만 실린다(PRD-637).
+        Map<String, Object> widgetInfo = new java.util.HashMap<>();
+        if (userRef != null && !userRef.isBlank()) {
+            widgetInfo.put(com.platform.session.ChatOwner.USER_REF_KEY, userRef);
+            String userName = claims.get("user_name", String.class);
+            if (userName != null) widgetInfo.put(com.platform.session.ChatOwner.USER_NAME_KEY, userName);
+            String shareKey = claims.get("share_key", String.class);
+            if (shareKey != null) widgetInfo.put(com.platform.session.ChatOwner.SHARE_KEY_KEY, shareKey);
+        }
+        // CR-206: 허용 자료 목록은 사람이 아니라 사무소 단위라 user_ref 가 없어도 둔다(BIZ-290)
+        @SuppressWarnings("unchecked")
+        List<String> ragSourceIds = claims.get(com.platform.session.ChatOwner.RAG_SOURCE_IDS_KEY, List.class);
+        if (ragSourceIds != null && !ragSourceIds.isEmpty()) {
+            widgetInfo.put(com.platform.session.ChatOwner.RAG_SOURCE_IDS_KEY, List.copyOf(ragSourceIds));
+        }
+        UserPrincipal principal = new UserPrincipal(
+                principalId, principalId, tenantId, com.platform.session.ChatOwner.WIDGET_ROLE, widgetInfo);
+
+        var authentication = new UsernamePasswordAuthenticationToken(
+                principal, null, authorities);
+        authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
+        SecurityContextHolder.getContext().setAuthentication(authentication);
+    }
+
+    private static boolean isSameOriginRequest(HttpServletRequest request) {
+        return "same-origin".equals(request.getHeader("Sec-Fetch-Site"));
     }
 }

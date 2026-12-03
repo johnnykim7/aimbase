@@ -1,0 +1,592 @@
+# Aimbase 운영 Docker Compose (deploy.sh로 배포)
+# 배포 구조: /home/therecommerce/aimbase/
+#   ├── platform-core.jar           (BE 빌드 산출물)
+#   ├── docker-compose.yml          (이 파일)
+#   ├── .env                        (서버에서 관리, deploy.sh는 건드리지 않음)
+#   ├── frontend/                   (FE 정적 파일, 외부 nginx가 서빙)
+#   └── python-sidecar/             (RAG 소스, 서버에서 빌드)
+#
+# 최초 기동: docker compose up -d --build
+# 이후 기동: docker compose up -d            (rag 의존성 변경 시 --build)
+
+services:
+  # ── Backend (Spring Boot + Claude Code CLI) ──
+  api:
+    build:
+      context: ./backend
+      dockerfile: platform-core/Dockerfile
+    platform: linux/amd64
+    # 좀비 자식 프로세스(claude CLI / git / LSP 등) 자동 회수 — PID 1 tini init.
+    # api 가 fork 한 외부 프로세스가 종료 후 reap 안 돼 좀비 누적 → PID 고갈 → Redis fork 실패 마비.
+    # init 이 고아 자식을 즉시 reap 하므로 발생 코드 경로와 무관하게 PID 고갈을 영구 차단한다.
+    init: true
+    restart: unless-stopped
+    ports:
+      - "8280:8080"
+    volumes:
+      - ./workspace:/data/workspace
+      # CR-187: CS 실행기 작업 폴더. 실행기와 같은 경로로 붙여 대화 폴더를 그 안에 잡는다(AIMBASE_WORKSPACE_RUNNER_BASES).
+      - ./workspace-wes-cs:/data/workspace-wes-cs
+      # CR-194: 일반 화면용 실행기 작업 폴더. 같은 이유로 같은 경로에 붙인다.
+      - ./workspace-wes-assist:/data/workspace-wes-assist
+      - ./claude-accounts:/home/appuser/.claude-accounts
+      # CR-137 Phase 0: 업로드 스토리지 영속화.
+      # LocalStorageService 가 /data/aimbase 아래에 첨부 파일을 쓰는데(application.yml
+      # storage.local.base-path) 마운트가 없어 컨테이너 레이어에 기록됐다 → 재배포 시 소실.
+      # 24h TTL 이라 지금까진 드러나지 않았을 뿐이고, 영상(수백MB)이 들어오면
+      # 컨테이너 디스크가 부풀어 오른다.
+      - ./aimbase-storage:/data/aimbase
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    env_file:
+      - .env
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      SERVER_PORT: "8080"
+      RAG_MCP_URL: http://rag-pipeline:8000
+      RAG_MCP_ENABLED: "true"
+      RAG_MCP_REQUEST_TIMEOUT_SECONDS: "180"
+      CLAUDE_CODE_ENABLED: "true"
+      CLAUDE_CODE_TIMEOUT_SECONDS: "600"
+      CLAUDE_CODE_MAX_TURNS: "50"
+      # CR-111 후속: BE→Runner HTTP timeout 300→660s. 정확도 요구(빠짐없는 fact 추출)로 긴 turn 이
+      # 정상(실측: exhaustive 단일 PDF 268s, 4 PDF 작업은 그 이상). turn-timeout(660) 보다 약간 크게 둬
+      # turn 이 먼저 끊고 BE 가 그 신호를 받게 함(CR-109 동시발동 회피). 넘으면 retry 이어하기(CR-106).
+      ANTHROPIC_CLI_HTTP_TIMEOUT_SECONDS: "660"
+      CLAUDE_CODE_WORKING_DIRECTORY: /data/workspace
+      AIMBASE_WORKSPACE_RUNNER_BASES: "cli-runner-bp-wes-cs=/data/workspace-wes-cs,cli-runner-bp-wes-assist=/data/workspace-wes-assist"
+      SKILL_SANDBOX_URL: http://skill-sandbox:8300
+      AIMBASE_TTS_SIDECAR_URL: http://tts-sidecar:8310
+    # skill-sandbox 는 skill-sandbox-net 에만 있으므로 api 가 그 망에 더 붙는다.
+    # default 를 함께 적지 않으면 러너와 rag-pipeline 이 api 에 닿지 못한다.
+    # 러너는 서비스 이름 api 가 아니라 aimbase-api 로 부른다. 59 에서는 다른 스택(bp-3plgw)이
+    # 이 망에 들어오면서 그쪽 서비스 이름 api 도 따라 들어와, api 가 두 컨테이너로 풀려
+    # 러너의 하트비트와 서버 도구 호출이 절반쯤 엉뚱한 곳으로 갔다(CR-175).
+    networks:
+      default:
+        aliases: [aimbase-api]
+      skill-sandbox-net: {}
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8080/actuator/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+
+  # ── Python Sidecar — RAG Pipeline MCP Server ──
+  rag-pipeline:
+    build:
+      context: ./python-sidecar
+      dockerfile: Dockerfile
+    init: true   # 좀비 자식(외부 파싱/OCR 바이너리 등) 자동 회수 — PID 고갈 방지
+    restart: unless-stopped
+    ports:
+      - "8281:8000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    env_file:
+      - .env
+    volumes:
+      # api 와 동일 경로로 workspace 공유 → BE 가 패스한 file_path 를 사이드카가 직접 읽음
+      - ./workspace:/data/workspace
+      # api 의 업로드 스토리지(LocalStorageService, storage.local.base-path=/data/aimbase)를
+      # 동일 경로로 공유 → 지식소스 업로드 파일도 사이드카가 file_path 로 직접 읽는다.
+      - ./aimbase-storage:/data/aimbase
+    environment:
+      MCP_HOST: "0.0.0.0"
+      MCP_PORT: "8000"
+      PARSE_DOWNLOAD_TIMEOUT_SEC: "150"
+      # parse_document file_path 화이트리스트 (미설정 시 로컬 path 파싱 비활성)
+      # 구분자는 콤마 — parser.py _validate_local_path 가 roots_env.split(",") 로 파싱한다.
+      PARSE_ALLOWED_ROOTS: /data/workspace,/data/aimbase
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/sse')"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
+  # ── Claude CLI Runner Agent (CR-098) ──
+  # adapter='anthropic-cli' chat 시 api 가 http://aimbase-agent:8290/v1/chat 로 호출.
+  # 같은 compose 네트워크라 TURN 불필요(agent.turn.enabled=false).
+  # claude-accounts 볼륨을 api 와 공유 → 동일 OAuth 계정(config_dir) 사용.
+  aimbase-agent:
+    build:
+      context: ./backend
+      dockerfile: aimbase-agent/Dockerfile
+    platform: linux/amd64
+    init: true   # 좀비 claude CLI 워커 자식 자동 회수 — PID 고갈 방지
+    restart: unless-stopped
+    depends_on:
+      - api
+    volumes:
+      - ./claude-accounts:/home/appuser/.claude-accounts
+      # CR-210: Codex CLI 계정 폴더(CODEX_HOME). 로그인은 사람이 컨테이너 안에서 codex login 으로 한다
+      - ./codex-accounts:/home/appuser/.codex-accounts
+      # CR-107 후속: api 와 동일 workspace 마운트. HYBRID 모드의 CLI 내장 Read/Bash 가
+      # 작업장 파일(/data/workspace/...)을 직접 읽고, Worker 가 cwd 를 작업장으로 설정한다.
+      - ./workspace:/data/workspace
+    environment:
+      # 실행기 키는 서버 .env 에만 둔다. 저장소에 기본값을 적지 않고, 값이 없으면 compose 가 멈춘다(CR-155)
+      # 실행기는 자기 테넌트 키 하나로 서버 MCP 에 붙고 스스로 등록한다. 다른 테넌트 키를 쓰면 그 테넌트에 등록되고 도구도 그 테넌트에서 돈다(CR-156)
+      # ── Runner HTTP 서비스 (RunnerProperties: aimbase.runner.*) ──
+      AIMBASE_RUNNER_ENABLED: "true"
+      # 이 서버의 계정 폴더는 Aimbase 가 빌려준 계정을 여러 실행기가 같이 붙인다. 소비앱 관리자가 토큰을 바꾸지 못하게 한다(CR-196).
+      AIMBASE_RUNNER_TOKEN_MANAGED_BY: "platform"
+      AIMBASE_RUNNER_API_KEY: "${RUNNER_API_KEY:?RUNNER_API_KEY 값이 .env 에 없습니다}"
+      AIMBASE_RUNNER_MAX_WORKERS: "5"
+      # CR-111 후속: turn timeout 300→600s. agent async(600s)와 마개-그릇 정렬 — 이전엔 async 만 600s 라
+      # turn 300s 에 먼저 샜다. 정확도 요구로 긴 추론이 정상(실측 268s+). 600s 넘으면 retry 이어하기(CR-106)가 누적 완주.
+      AIMBASE_RUNNER_TURN_TIMEOUT_SECONDS: "600"
+      # CR-104: 서버 MCP endpoint(aimbase-server)만 사용 — 도구 출처를 API 경로와 동일화.
+      # local stdio MCP(AIMBASE_MCP_JAR)는 제거 — server 와 도구 중복 + allowedTools(mcp__aimbase-server__*)
+      # prefix 정합성 깨짐 방지. 정공 A 의 도구는 모두 서버 MCP endpoint 를 거친다.
+      AIMBASE_RUNNER_SERVER_MCP_BASE_URL: "http://aimbase-api:8080"
+      AIMBASE_RUNNER_SERVER_MCP_API_KEY: "${SERVER_MCP_API_KEY:?SERVER_MCP_API_KEY 값이 .env 에 없습니다}"
+      AIMBASE_RUNNER_SERVER_MCP_AGENT_ID: "cli-runner-bidding"
+      SERVER_PORT: "8290"
+      # ── Agent 등록 (AgentProperties: agent.*) ──
+      AGENT_NAME: "cli-runner-bidding"
+      AGENT_AIMBASE_URL: "http://aimbase-api:8080"
+      AGENT_API_KEY: "${SERVER_MCP_API_KEY:?SERVER_MCP_API_KEY 값이 .env 에 없습니다}"
+      AGENT_TENANT_ID: "bidding_system"
+      AGENT_MCP_PORT: "8291"
+      AGENT_TURN_ENABLED: "false"
+      # CR-098: TURN 없이 같은 네트워크 직접 호출 — BE 가 이 주소로 /v1/chat 호출
+      AGENT_RUNNER_ENDPOINT: "http://aimbase-agent:8290"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8290/v1/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+
+  # ── Claude CLI Runner Agent (AXOPM 전용 — 이름/테넌트만 분리, OAuth계정·키는 bidding과 공유) ──
+  # adapter='anthropic-cli' + config.agent_name='cli-runner-axopm' 인 axopm_companyA 워크플로우 LLM_CALL 라우팅 대상.
+  # claude-accounts 볼륨/RUNNER_API_KEY 를 bidding agent 와 공유 → 동일 OAuth 계정·키 사용(요청사항).
+  # 이름(AGENT_NAME)·테넌트(AGENT_TENANT_ID)·포트(8292/8293)만 분리. axopm_companyA DB 에 자기 등록(heartbeat).
+  aimbase-agent-axopm:
+    build:
+      context: ./backend
+      dockerfile: aimbase-agent/Dockerfile
+    platform: linux/amd64
+    init: true   # 좀비 claude CLI 워커 자식 자동 회수 — PID 고갈 방지
+    restart: unless-stopped
+    depends_on:
+      - api
+    volumes:
+      - ./claude-accounts:/home/appuser/.claude-accounts   # bidding 과 동일 OAuth 계정 공유
+      - ./workspace:/data/workspace
+    environment:
+      AIMBASE_RUNNER_ENABLED: "true"
+      # 이 서버의 계정 폴더는 Aimbase 가 빌려준 계정을 여러 실행기가 같이 붙인다. 소비앱 관리자가 토큰을 바꾸지 못하게 한다(CR-196).
+      AIMBASE_RUNNER_TOKEN_MANAGED_BY: "platform"
+      AIMBASE_RUNNER_API_KEY: "${RUNNER_API_KEY:?RUNNER_API_KEY 값이 .env 에 없습니다}"   # 키 공유
+      AIMBASE_RUNNER_MAX_WORKERS: "5"
+      AIMBASE_RUNNER_TURN_TIMEOUT_SECONDS: "600"
+      AIMBASE_RUNNER_SERVER_MCP_BASE_URL: "http://aimbase-api:8080"
+      AIMBASE_RUNNER_SERVER_MCP_API_KEY: "${AXOPM_SERVER_MCP_API_KEY:?AXOPM_SERVER_MCP_API_KEY 값이 .env 에 없습니다}"
+      AIMBASE_RUNNER_SERVER_MCP_AGENT_ID: "cli-runner-axopm"
+      SERVER_PORT: "8292"   # 8290 → 8292 (bidding agent 와 충돌 회피)
+      AGENT_NAME: "cli-runner-axopm"   # 이름 분리
+      AGENT_AIMBASE_URL: "http://aimbase-api:8080"
+      AGENT_API_KEY: "${AXOPM_SERVER_MCP_API_KEY:?AXOPM_SERVER_MCP_API_KEY 값이 .env 에 없습니다}"
+      AGENT_TENANT_ID: "axopm_companyA"   # ★ axopm_companyA DB 에 등록 — 라우팅 핵심
+      AGENT_MCP_PORT: "8293"   # 8291 → 8293 (충돌 회피)
+      AGENT_TURN_ENABLED: "false"
+      AGENT_RUNNER_ENDPOINT: "http://aimbase-agent-axopm:8292"   # 자기 서비스명:포트
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8292/v1/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+
+  # ── Claude CLI Runner Agent (WorkMap 전용 — 이름/테넌트만 분리, OAuth계정·키는 bidding과 공유) ──
+  # adapter='anthropic-cli' + config.agent_name='cli-runner-workmap' 인 workmap 워크플로우 LLM_CALL 라우팅 대상.
+  # claude-accounts 볼륨/RUNNER_API_KEY 를 bidding agent 와 공유 → 동일 OAuth 계정·키 사용(요청사항).
+  # 이름(AGENT_NAME)·테넌트(AGENT_TENANT_ID)·포트(8294/8295)만 분리. workmap DB 에 자기 등록(heartbeat).
+  aimbase-agent-workmap:
+    build:
+      context: ./backend
+      dockerfile: aimbase-agent/Dockerfile
+    platform: linux/amd64
+    init: true   # 좀비 claude CLI 워커 자식 자동 회수 — PID 고갈 방지
+    restart: unless-stopped
+    depends_on:
+      - api
+    volumes:
+      - ./claude-accounts:/home/appuser/.claude-accounts   # bidding 과 동일 OAuth 계정 공유
+      - ./workspace:/data/workspace
+    environment:
+      AIMBASE_RUNNER_ENABLED: "true"
+      # 이 서버의 계정 폴더는 Aimbase 가 빌려준 계정을 여러 실행기가 같이 붙인다. 소비앱 관리자가 토큰을 바꾸지 못하게 한다(CR-196).
+      AIMBASE_RUNNER_TOKEN_MANAGED_BY: "platform"
+      AIMBASE_RUNNER_API_KEY: "${RUNNER_API_KEY:?RUNNER_API_KEY 값이 .env 에 없습니다}"   # 키 공유
+      AIMBASE_RUNNER_MAX_WORKERS: "5"
+      AIMBASE_RUNNER_TURN_TIMEOUT_SECONDS: "600"
+      AIMBASE_RUNNER_SERVER_MCP_BASE_URL: "http://aimbase-api:8080"
+      AIMBASE_RUNNER_SERVER_MCP_API_KEY: "${WORKMAP_SERVER_MCP_API_KEY:?WORKMAP_SERVER_MCP_API_KEY 값이 .env 에 없습니다}"
+      AIMBASE_RUNNER_SERVER_MCP_AGENT_ID: "cli-runner-workmap"
+      SERVER_PORT: "8294"   # 8292 → 8294 (기존 agent 와 충돌 회피)
+      AGENT_NAME: "cli-runner-workmap"   # 이름 분리
+      AGENT_AIMBASE_URL: "http://aimbase-api:8080"
+      AGENT_API_KEY: "${WORKMAP_SERVER_MCP_API_KEY:?WORKMAP_SERVER_MCP_API_KEY 값이 .env 에 없습니다}"
+      AGENT_TENANT_ID: "workmap"   # ★ workmap DB 에 등록 — 라우팅 핵심
+      AGENT_MCP_PORT: "8295"   # 8293 → 8295 (충돌 회피)
+      AGENT_TURN_ENABLED: "false"
+      AGENT_RUNNER_ENDPOINT: "http://aimbase-agent-workmap:8294"   # 자기 서비스명:포트
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8294/v1/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+
+  # ── Claude CLI Runner Agent (bp-wes 전용 — 이름/테넌트만 분리, OAuth계정·키는 bidding과 공유) ──
+  # adapter='anthropic-cli' + config.agent_name='cli-runner-bp-wes' 인 bp_wes 워크플로우 LLM_CALL 라우팅 대상.
+  # claude-accounts 볼륨/RUNNER_API_KEY 를 bidding agent 와 공유 → 동일 OAuth 계정·키 사용(요청사항).
+  # 이름(AGENT_NAME)·테넌트(AGENT_TENANT_ID)·포트(8296/8297)만 분리. bp_wes DB 에 자기 등록(heartbeat).
+  aimbase-agent-wes:
+    build:
+      context: ./backend
+      dockerfile: aimbase-agent/Dockerfile
+    platform: linux/amd64
+    init: true   # 좀비 claude CLI 워커 자식 자동 회수 — PID 고갈 방지
+    restart: unless-stopped
+    depends_on:
+      - api
+    volumes:
+      - ./claude-accounts:/home/appuser/.claude-accounts   # bidding 과 동일 OAuth 계정 공유
+      - ./workspace:/data/workspace
+    environment:
+      AIMBASE_RUNNER_ENABLED: "true"
+      # 이 서버의 계정 폴더는 Aimbase 가 빌려준 계정을 여러 실행기가 같이 붙인다. 소비앱 관리자가 토큰을 바꾸지 못하게 한다(CR-196).
+      AIMBASE_RUNNER_TOKEN_MANAGED_BY: "platform"
+      AIMBASE_RUNNER_API_KEY: "${RUNNER_API_KEY:?RUNNER_API_KEY 값이 .env 에 없습니다}"   # 키 공유
+      AIMBASE_RUNNER_MAX_WORKERS: "5"
+      AIMBASE_RUNNER_TURN_TIMEOUT_SECONDS: "600"
+      AIMBASE_RUNNER_SERVER_MCP_BASE_URL: "http://aimbase-api:8080"
+      # ★ MCP 인증키는 AGENT_TENANT_ID 와 같은 테넌트 것이어야 한다 (CR-123 실측).
+      # bidding 키를 공유하면 /mcp/sse 가 bidding_system 으로 인증돼 bp_wes 원격도구가 안 보이고
+      # MCP 핸드셰이크가 status=pending 에서 멈춘다.
+      AIMBASE_RUNNER_SERVER_MCP_API_KEY: "${WES_SERVER_MCP_API_KEY:?WES_SERVER_MCP_API_KEY 값이 .env 에 없습니다}"
+      AIMBASE_RUNNER_SERVER_MCP_AGENT_ID: "cli-runner-bp-wes"
+      SERVER_PORT: "8296"   # 8294 → 8296 (기존 agent 와 충돌 회피)
+      AGENT_NAME: "cli-runner-bp-wes"   # 이름 분리
+      AGENT_AIMBASE_URL: "http://aimbase-api:8080"
+      AGENT_API_KEY: "${WES_SERVER_MCP_API_KEY:?WES_SERVER_MCP_API_KEY 값이 .env 에 없습니다}"
+      AGENT_TENANT_ID: "bp_wes"   # ★ bp_wes DB 에 등록 — 라우팅 핵심
+      AGENT_MCP_PORT: "8297"   # 8295 → 8297 (충돌 회피)
+      AGENT_TURN_ENABLED: "false"
+      AGENT_RUNNER_ENDPOINT: "http://aimbase-agent-wes:8296"   # 자기 서비스명:포트
+      # 운영질의 위젯 psql 접속값. 커넥션 안내에 비밀번호를 적지 않아 실행 로그에 남지 않게 한다(CR-WES-332 4-2).
+      # PGPASSWORD 는 .env.runner-wes 에 둔다. .env 는 api 가 통째로 읽으므로 거기 두지 않는다.
+      PGHOST: "59.8.160.12"
+      PGPORT: "5432"
+      PGDATABASE: "bp_fulfillment"
+      PGUSER: "claude_ro"
+    env_file:
+      - path: .env.runner-wes
+        required: false
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8296/v1/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+
+  # bp-wes 슬랙 CS 조회 전용 러너(CR-WES-332 4-1). 커넥션 cli-runner-bp-wes-cs-001 이 이리로 보낸다.
+  # 개인정보 칸을 뺀 wes_cs_ai 계정만 쥔다. claude-accounts·workspace 를 -wes 와 나누는 이유는
+  # 그 폴더의 지난 대화 기록과 산출물에 claude_ro 접속값과 위젯 조회 결과가 남아 있어서다.
+  # claude-accounts-wes-cs/local-agent-cs 에는 local-agent-1 의 로그인 파일 두 개만 복사해 둔다(사용률은 같은 계정에 합산).
+  # local-agent-1 토큰을 새로 받으면 이 폴더에도 다시 복사해야 한다.
+  aimbase-agent-wes-cs:
+    build:
+      context: ./backend
+      dockerfile: aimbase-agent/Dockerfile
+    platform: linux/amd64
+    init: true
+    restart: unless-stopped
+    depends_on:
+      - api
+    volumes:
+      - ./claude-accounts-wes-cs:/home/appuser/.claude-accounts
+      # api 가 같은 폴더를 같은 경로로 붙인다(CR-187). /data/workspace 에 붙이면 api 가 잡은 대화 폴더가 이 안에 없다.
+      - ./workspace-wes-cs:/data/workspace-wes-cs
+    environment:
+      AIMBASE_RUNNER_ENABLED: "true"
+      # 이 서버의 계정 폴더는 Aimbase 가 빌려준 계정을 여러 실행기가 같이 붙인다. 소비앱 관리자가 토큰을 바꾸지 못하게 한다(CR-196).
+      AIMBASE_RUNNER_TOKEN_MANAGED_BY: "platform"
+      AIMBASE_RUNNER_API_KEY: "${RUNNER_API_KEY:?RUNNER_API_KEY 값이 .env 에 없습니다}"
+      AIMBASE_RUNNER_MAX_WORKERS: "2"
+      # 실행기 전체 Claude 프로세스 상한(CR-173 14절). 운영 chaws 와 같게 두어 59 에서 같은 줄서기를 본다.
+      AIMBASE_RUNNER_MAX_PROCESSES: "2"
+      AIMBASE_RUNNER_TURN_TIMEOUT_SECONDS: "600"
+      AIMBASE_RUNNER_SERVER_MCP_BASE_URL: "http://aimbase-api:8080"
+      AIMBASE_RUNNER_SERVER_MCP_API_KEY: "${WES_SERVER_MCP_API_KEY:?WES_SERVER_MCP_API_KEY 값이 .env 에 없습니다}"
+      AIMBASE_RUNNER_SERVER_MCP_AGENT_ID: "cli-runner-bp-wes-cs"
+      SERVER_PORT: "8298"
+      AGENT_NAME: "cli-runner-bp-wes-cs"
+      AGENT_AIMBASE_URL: "http://aimbase-api:8080"
+      AGENT_API_KEY: "${WES_SERVER_MCP_API_KEY:?WES_SERVER_MCP_API_KEY 값이 .env 에 없습니다}"
+      AGENT_TENANT_ID: "bp_wes"
+      AGENT_MCP_PORT: "8299"
+      AGENT_TURN_ENABLED: "false"
+      AGENT_RUNNER_ENDPOINT: "http://aimbase-agent-wes-cs:8298"
+      PGHOST: "59.8.160.12"
+      PGPORT: "5432"
+      PGDATABASE: "bp_fulfillment"
+      PGUSER: "wes_cs_ai"
+    env_file:
+      - path: .env.runner-wes-cs   # PGPASSWORD
+        required: false
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8298/v1/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+
+  # bp-wes BO2 일반 화면(메뉴 화면, 건 화면) AI 대화 전용 실행기(CR-194, CR-WES-372 계약 5절).
+  # 연결 cli-runner-bp-wes-assist-001 이 이리로 보낸다. 개인정보 칸과 바깥 사람이 쓴 글 칸을 뺀 wes_assist_ai 계정만 쥔다.
+  # 접속 계정이 CS 실행기와 달라 계정 폴더와 작업 폴더를 나눈다. 지난 대화에 접속값과 조회 결과가 남는다.
+  # 폴더는 ./deploy.sh agent-wes-assist 가 실행 계정 소유로 만든다. 계정 로그인은 사람이 한다(운용 가이드 § 2-10).
+  aimbase-agent-wes-assist:
+    build:
+      context: ./backend
+      dockerfile: aimbase-agent/Dockerfile
+    platform: linux/amd64
+    init: true
+    restart: unless-stopped
+    depends_on:
+      - api
+    volumes:
+      - ./claude-accounts-wes-assist:/home/appuser/.claude-accounts
+      # api 가 같은 폴더를 같은 경로로 붙인다(CR-187).
+      - ./workspace-wes-assist:/data/workspace-wes-assist
+    environment:
+      AIMBASE_RUNNER_ENABLED: "true"
+      # 이 서버의 계정 폴더는 Aimbase 가 빌려준 계정을 여러 실행기가 같이 붙인다. 소비앱 관리자가 토큰을 바꾸지 못하게 한다(CR-196).
+      AIMBASE_RUNNER_TOKEN_MANAGED_BY: "platform"
+      AIMBASE_RUNNER_API_KEY: "${RUNNER_API_KEY:?RUNNER_API_KEY 값이 .env 에 없습니다}"
+      AIMBASE_RUNNER_MAX_WORKERS: "2"
+      AIMBASE_RUNNER_MAX_PROCESSES: "2"
+      AIMBASE_RUNNER_TURN_TIMEOUT_SECONDS: "600"
+      AIMBASE_RUNNER_SERVER_MCP_BASE_URL: "http://aimbase-api:8080"
+      AIMBASE_RUNNER_SERVER_MCP_API_KEY: "${WES_SERVER_MCP_API_KEY:?WES_SERVER_MCP_API_KEY 값이 .env 에 없습니다}"
+      AIMBASE_RUNNER_SERVER_MCP_AGENT_ID: "cli-runner-bp-wes-assist"
+      SERVER_PORT: "8306"
+      AGENT_NAME: "cli-runner-bp-wes-assist"
+      AGENT_AIMBASE_URL: "http://aimbase-api:8080"
+      AGENT_API_KEY: "${WES_SERVER_MCP_API_KEY:?WES_SERVER_MCP_API_KEY 값이 .env 에 없습니다}"
+      AGENT_TENANT_ID: "bp_wes"
+      AGENT_MCP_PORT: "8307"
+      AGENT_TURN_ENABLED: "false"
+      AGENT_RUNNER_ENDPOINT: "http://aimbase-agent-wes-assist:8306"
+      PGHOST: "59.8.160.12"
+      PGPORT: "5432"
+      PGDATABASE: "bp_fulfillment"
+      PGUSER: "wes_assist_ai"
+    env_file:
+      - path: .env.runner-wes-assist   # PGPASSWORD
+        required: false
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8306/v1/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+
+  # LexFlow 서면 초안 워크플로우 전용 러너. 커넥션 cli-runner-lexflow-001 이 이리로 보낸다.
+  # 러너 등록은 테넌트 DB 단위라 다른 테넌트 러너를 빌려 쓸 수 없어 따로 둔다.
+  # OAuth 계정·러너 키는 bidding 과 공유하고 이름·테넌트·포트(8300/8301)만 나눈다.
+  aimbase-agent-lexflow:
+    build:
+      context: ./backend
+      dockerfile: aimbase-agent/Dockerfile
+    platform: linux/amd64
+    init: true
+    restart: unless-stopped
+    depends_on:
+      - api
+    volumes:
+      - ./claude-accounts:/home/appuser/.claude-accounts
+      - ./workspace:/data/workspace
+    environment:
+      AIMBASE_RUNNER_ENABLED: "true"
+      # 이 서버의 계정 폴더는 Aimbase 가 빌려준 계정을 여러 실행기가 같이 붙인다. 소비앱 관리자가 토큰을 바꾸지 못하게 한다(CR-196).
+      AIMBASE_RUNNER_TOKEN_MANAGED_BY: "platform"
+      AIMBASE_RUNNER_API_KEY: "${RUNNER_API_KEY:?RUNNER_API_KEY 값이 .env 에 없습니다}"
+      AIMBASE_RUNNER_MAX_WORKERS: "3"
+      AIMBASE_RUNNER_TURN_TIMEOUT_SECONDS: "600"
+      AIMBASE_RUNNER_SERVER_MCP_BASE_URL: "http://aimbase-api:8080"
+      AIMBASE_RUNNER_SERVER_MCP_API_KEY: "${LEXFLOW_SERVER_MCP_API_KEY:?LEXFLOW_SERVER_MCP_API_KEY 값이 .env 에 없습니다}"
+      AIMBASE_RUNNER_SERVER_MCP_AGENT_ID: "cli-runner-lexflow"
+      SERVER_PORT: "8300"
+      AGENT_NAME: "cli-runner-lexflow"
+      AGENT_AIMBASE_URL: "http://aimbase-api:8080"
+      AGENT_API_KEY: "${LEXFLOW_SERVER_MCP_API_KEY:?LEXFLOW_SERVER_MCP_API_KEY 값이 .env 에 없습니다}"
+      AGENT_TENANT_ID: "lexflow"
+      AGENT_MCP_PORT: "8301"
+      AGENT_TURN_ENABLED: "false"
+      AGENT_RUNNER_ENDPOINT: "http://aimbase-agent-lexflow:8300"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8300/v1/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+
+  # bp-office 결정 추출 워크플로우 전용 러너(CR-158). 커넥션 cli-runner-bp-office-001 이 이리로 보낸다.
+  # 러너 등록은 테넌트 DB 단위라 다른 테넌트 러너를 빌려 쓸 수 없어 따로 둔다.
+  # OAuth 계정, 러너 키는 bidding 과 공유하고 이름, 테넌트, 포트(8302/8303)만 나눈다.
+  aimbase-agent-bp-office:
+    build:
+      context: ./backend
+      dockerfile: aimbase-agent/Dockerfile
+    platform: linux/amd64
+    init: true
+    restart: unless-stopped
+    depends_on:
+      - api
+    volumes:
+      - ./claude-accounts:/home/appuser/.claude-accounts
+      # CR-212: bp-office GPT 작업용 Codex 계정 폴더. 입찰대행 실행기와 같은 폴더를 붙이고 계정은 하위 폴더로 나눈다
+      - ./codex-accounts:/home/appuser/.codex-accounts
+      - ./workspace:/data/workspace
+    environment:
+      AIMBASE_RUNNER_ENABLED: "true"
+      # 이 서버의 계정 폴더는 Aimbase 가 빌려준 계정을 여러 실행기가 같이 붙인다. 소비앱 관리자가 토큰을 바꾸지 못하게 한다(CR-196).
+      AIMBASE_RUNNER_TOKEN_MANAGED_BY: "platform"
+      AIMBASE_RUNNER_API_KEY: "${RUNNER_API_KEY:?RUNNER_API_KEY 값이 .env 에 없습니다}"
+      AIMBASE_RUNNER_MAX_WORKERS: "3"
+      AIMBASE_RUNNER_TURN_TIMEOUT_SECONDS: "600"
+      AIMBASE_RUNNER_SERVER_MCP_BASE_URL: "http://aimbase-api:8080"
+      AIMBASE_RUNNER_SERVER_MCP_API_KEY: "${BP_OFFICE_SERVER_MCP_API_KEY:?BP_OFFICE_SERVER_MCP_API_KEY 값이 .env 에 없습니다}"
+      AIMBASE_RUNNER_SERVER_MCP_AGENT_ID: "cli-runner-bp-office"
+      SERVER_PORT: "8302"
+      AGENT_NAME: "cli-runner-bp-office"
+      AGENT_AIMBASE_URL: "http://aimbase-api:8080"
+      AGENT_API_KEY: "${BP_OFFICE_SERVER_MCP_API_KEY:?BP_OFFICE_SERVER_MCP_API_KEY 값이 .env 에 없습니다}"
+      AGENT_TENANT_ID: "bp_office"
+      AGENT_MCP_PORT: "8303"
+      AGENT_TURN_ENABLED: "false"
+      AGENT_RUNNER_ENDPOINT: "http://aimbase-agent-bp-office:8302"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8302/v1/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+
+  # CR-174 품고 API 변경 수리 실행기. 테넌트 bp_3plgw 전용(BIZ-145).
+  # 코드 레포를 받아 가지를 밀고 PR 을 만들므로 GitHub 토큰(GH_TOKEN)을 이 실행기에만 두고,
+  # 계정 폴더와 작업장을 다른 실행기와 나눈다. 운영 DB 자격(PG*)은 주지 않는다.
+  # 일꾼 1: 같은 변경에 수리는 한 번이고 레포 작업장이 하나다(BIZ-146). 턴 시한은 수리 단계 시한(30분)과 같다.
+  aimbase-agent-3plgw:
+    build:
+      context: ./backend
+      dockerfile: aimbase-agent/Dockerfile
+    platform: linux/amd64
+    init: true
+    restart: unless-stopped
+    depends_on:
+      - api
+    volumes:
+      # 계정 폴더는 다른 실행기와 같이 쓴다. 토큰 갱신이 한 곳이어야 하고, 격리는 env 로 나눈 토큰과 키로 충분하다(CR-174)
+      - ./claude-accounts:/home/appuser/.claude-accounts
+      - ./workspace-3plgw:/data/workspace
+    environment:
+      AIMBASE_RUNNER_ENABLED: "true"
+      # 이 서버의 계정 폴더는 Aimbase 가 빌려준 계정을 여러 실행기가 같이 붙인다. 소비앱 관리자가 토큰을 바꾸지 못하게 한다(CR-196).
+      AIMBASE_RUNNER_TOKEN_MANAGED_BY: "platform"
+      AIMBASE_RUNNER_API_KEY: "${RUNNER_API_KEY:?RUNNER_API_KEY 값이 .env 에 없습니다}"
+      AIMBASE_RUNNER_MAX_WORKERS: "1"
+      AIMBASE_RUNNER_TURN_TIMEOUT_SECONDS: "1800"
+      AIMBASE_RUNNER_SERVER_MCP_BASE_URL: "http://aimbase-api:8080"
+      AIMBASE_RUNNER_SERVER_MCP_API_KEY: "${BP_3PLGW_SERVER_MCP_API_KEY:?BP_3PLGW_SERVER_MCP_API_KEY 값이 .env 에 없습니다}"
+      AIMBASE_RUNNER_SERVER_MCP_AGENT_ID: "cli-runner-bp-3plgw"
+      SERVER_PORT: "8304"
+      AGENT_NAME: "cli-runner-bp-3plgw"
+      AGENT_AIMBASE_URL: "http://aimbase-api:8080"
+      AGENT_API_KEY: "${BP_3PLGW_SERVER_MCP_API_KEY:?BP_3PLGW_SERVER_MCP_API_KEY 값이 .env 에 없습니다}"
+      AGENT_TENANT_ID: "bp_3plgw"
+      AGENT_MCP_PORT: "8305"
+      AGENT_TURN_ENABLED: "false"
+      AGENT_RUNNER_ENDPOINT: "http://aimbase-agent-3plgw:8304"
+      GIT_AUTHOR_NAME: "${REPAIR_GIT_NAME:-aimbase-repair}"
+      GIT_AUTHOR_EMAIL: "${REPAIR_GIT_EMAIL:-aimbase-repair@therecommerce.co.kr}"
+      GIT_COMMITTER_NAME: "${REPAIR_GIT_NAME:-aimbase-repair}"
+      GIT_COMMITTER_EMAIL: "${REPAIR_GIT_EMAIL:-aimbase-repair@therecommerce.co.kr}"
+    env_file:
+      - path: .env.runner-3plgw   # GH_TOKEN (GitHub fine-grained 토큰, 3plgw 레포 contents, pull_requests 쓰기), TPLGW_INTERNAL_KEY (3PLGW 내부 API 키)
+        required: false
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8304/v1/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+
+  # ── CR-147 스킬 스크립트 실행 컨테이너 ──
+  # 스킬 묶음 스크립트와 모델이 작업장에 쓴 스크립트를 api 대신 여기서 돌린다(T3-17 2.4, 3.7).
+  # 인터넷이 없는 내부 망에만 붙고 작업장 볼륨 하나만 받는다.
+  # .env 는 붙이지 않는다. DB, LLM, 암호화 키가 들어 있어 스크립트가 읽을 수 있게 되기 때문이다.
+  # 열쇠는 .env 의 SKILL_SANDBOX_API_KEY 를 api 와 같이 쓴다. 비어 있으면 이 컨테이너만 기동을 거부한다.
+  skill-sandbox:
+    build:
+      context: ./skill-sandbox
+      dockerfile: Dockerfile
+    platform: linux/amd64
+    init: true
+    restart: unless-stopped
+    volumes:
+      - ./workspace:/data/workspace
+    environment:
+      SKILL_SANDBOX_API_KEY: ${SKILL_SANDBOX_API_KEY:-}
+      SANDBOX_WORKSPACE_ROOT: /data/workspace
+      SANDBOX_MAX_CONCURRENCY: "2"
+    mem_limit: 2g
+    cpus: 2
+    networks:
+      - skill-sandbox-net
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8300/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # CR-166 같은 목소리 음성 생성기. api 만 부르므로 호스트 포트를 열지 않는다.
+  # 모델은 처음 기동 때 tts-models 볼륨에 받는다(4.3GB, 받는 동안 /health 503).
+  tts-sidecar:
+    build:
+      context: ./tts-sidecar
+      dockerfile: Dockerfile
+    platform: linux/amd64
+    init: true
+    restart: unless-stopped
+    volumes:
+      - tts-models:/models
+    environment:
+      TTS_THREADS: "8"
+      TTS_IDLE_UNLOAD_SECONDS: "300"
+      TTS_LOAD_RETRY_SECONDS: "600"
+    # 59 코어 16개 중 8개까지만 쓰고, CPU 가 모자랄 때는 기본 몫(1024)인 api 와 러너보다 늦게 받는다.
+    cpus: 8
+    cpu_shares: 256
+    mem_limit: 16g
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8310/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 900s
+
+networks:
+  skill-sandbox-net:
+    internal: true
+
+volumes:
+  tts-models:
