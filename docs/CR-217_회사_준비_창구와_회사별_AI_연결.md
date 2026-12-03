@@ -71,7 +71,7 @@ bp-office 는 여러 회사가 서버 하나와 Aimbase 하나를 같이 쓰도�
 
 키:
 
-- 플랫폼 관리자가 기존 `POST /api/v1/platform/api-keys` 로 `tenantId` 없이 `domainApp=bp-office`, `scope={"tenant_prepare": true}` 키를 만든다.
+- 플랫폼 관리자가 기존 `POST /api/v1/platform/api-keys` 로 `tenantId` 없이 `domainApp=bp_office`(59 bp_office 테넌트의 소비앱 값과 같게), `scope={"tenant_prepare": true}` 키를 만든다.
 - 인증 필터가 이 키를 알아보면 역할 `app_prepare`, 소비앱 `domain_app` 을 가진 주체로 만들고 테넌트를 정하지 않는다.
 - 이 키는 `/api/v1/app-tenants/**` 만 부른다. 다른 경로면 403 `tenant_prepare_key_scope`. 지금의 「테넌트 없는 키는 머리글 테넌트를 따른다」 는 이 키에 적용하지 않는다.
 - `tenantId` 가 있는 키에 `tenant_prepare` 를 넣으면 발급을 400 `tenant_prepare_key_has_tenant` 로 거절한다.
@@ -97,7 +97,7 @@ bp-office 는 여러 회사가 서버 하나와 Aimbase 하나를 같이 쓰도�
 ### 5.2 테넌트 ID 형식 (BIZ-320)
 
 - 회사 준비 창구: `^[a-z][a-z0-9_]{2,49}$`. DB 이름 `aimbase_<tenant_id>` 가 PostgreSQL 이름 한계(63바이트) 안에 들고, SQL 에 붙는 값이 따옴표를 깨지 못한다.
-- 플랫폼 창구: 이미 있는 대문자 ID(예 `axopm_companyA`)를 위해 `^[A-Za-z][A-Za-z0-9_]{2,49}$`. 지금 있는 테넌트 ID 가 이 형식을 지키는지 구현 전에 개발기 master 로 확인하고, 벗어난 것이 있으면 이 형식을 다시 정한다.
+- 플랫폼 창구: 이미 있는 대문자, 하이픈 ID(59 `axopm_companyA`, `shopai-store-a`)를 위해 `^[A-Za-z][A-Za-z0-9_-]{2,49}$`. 59 와 로컬 master 의 테넌트 ID 가 모두 이 형식 안이다(2026-12-04 조회). 하이픈은 DB 이름을 큰따옴표로 감싸 쓰므로 따옴표를 깨지 못한다.
 - bp-office 는 회사 ID(UUID)의 하이픈을 빼고 소문자로 앞에 `c_` 를 붙인다(34자). `companies.aimbase_company_ref`(100자)에 들어간다.
 
 ### 5.3 관리자 사용자
