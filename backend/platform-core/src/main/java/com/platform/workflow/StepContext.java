@@ -1,5 +1,6 @@
 package com.platform.workflow;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.platform.skill.StepSkillPins;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -28,6 +29,8 @@ public record StepContext(
 ) {
 
     private static final Logger log = LoggerFactory.getLogger(StepContext.class);
+    /** CR-214: 글에 넣는 객체와 목록 값의 JSON 변환(BIZ-315). 기본 설정은 한글을 이스케이프하지 않는다. */
+    private static final ObjectMapper TEXT_JSON = new ObjectMapper().findAndRegisterModules();
     private static final Pattern TEMPLATE_PATTERN = Pattern.compile("\\{\\{([^}]+)}}");
 
     /** 기존 호출부 호환용 5-arg 생성자 — loopData=null, previousAttemptFailure=null, workspacePath=null. */
@@ -220,7 +223,7 @@ public record StepContext(
 
         if ("run".equals(namespace)) {
             Object val = runValue(pathTokens);
-            return val != null ? val.toString() : "";
+            return toText(val);
         }
 
         if ("input".equals(namespace)) {
@@ -237,7 +240,7 @@ public record StepContext(
                 log.warn("Template variable '{{input.{}}}' resolved to null. inputData keys: {}",
                         key, inputData != null ? inputData.keySet() : "null");
             }
-            return val != null ? val.toString() : "";
+            return toText(val);
         }
 
         // CR-055: {{loop.*}} — EVALUATOR_LOOP iteration 내부 변수
@@ -245,17 +248,34 @@ public record StepContext(
         if ("loop".equals(namespace)) {
             if (loopData == null) return "";
             Object val = traverse(loopData, pathTokens);  // CR-085 P1: 중첩 경로 지원
-            return val != null ? val.toString() : "";
+            return toText(val);
         }
 
         // stepId.field 참조 — CR-085 P1: field 부분을 중첩 경로로 해석
         Object stepResult = stepResults != null ? stepResults.get(namespace) : null;
         if (stepResult != null) {
             Object val = traverse(stepResult, pathTokens);
-            return val != null ? val.toString() : "";
+            return toText(val);
         }
 
         return ""; // 참조 불가 → 빈 문자열
+    }
+
+    /**
+     * CR-214: 글에 넣는 값. 객체와 목록은 JSON 한 줄로 넣는다(BIZ-315). Java 의 toString 모양({a=b})은
+     * 읽는 쪽(LLM, 바깥 시스템)이 해석할 수 없는 형식이다. 문자열, 숫자, 참거짓은 그 글자 그대로다.
+     */
+    static String toText(Object val) {
+        if (val == null) return "";
+        if (val instanceof Map || val instanceof java.util.Collection || val.getClass().isArray()) {
+            try {
+                return TEXT_JSON.writeValueAsString(val);
+            } catch (Exception e) {
+                log.warn("Template value could not be written as JSON ({}), using toString: {}",
+                        val.getClass().getSimpleName(), e.getMessage());
+            }
+        }
+        return val.toString();
     }
 
     /**

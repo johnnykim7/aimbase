@@ -65,6 +65,8 @@ public class LlmCallStepExecutor implements StepExecutor {
     private final StepAttachmentResolver attachmentResolver;
     /** CR-161: config.connection_group_id 실행. null 이면 그룹을 준 단계는 실패한다(테스트 편의 3-arg 생성자). */
     private final com.platform.llm.ConnectionGroupSelector groupSelector;
+    /** CR-214: 요청마다 연 CLI 대화를 강제 취소가 닫도록 올린다(BIZ-314). null 이면 올리지 않는다(테스트 편의 생성자). */
+    private final com.platform.agent.ActiveCliWorkerRegistry workerRegistry;
 
     @org.springframework.beans.factory.annotation.Autowired
     public LlmCallStepExecutor(ModelRouter modelRouter, ConnectionAdapterFactory connectionAdapterFactory,
@@ -74,7 +76,8 @@ public class LlmCallStepExecutor implements StepExecutor {
                                 SchemaValidator schemaValidator,
                                 org.springframework.beans.factory.ObjectProvider<StepSkillService> stepSkillsProvider,
                                 org.springframework.beans.factory.ObjectProvider<StepAttachmentResolver> attachmentResolverProvider,
-                                org.springframework.beans.factory.ObjectProvider<com.platform.llm.ConnectionGroupSelector> groupSelectorProvider) {
+                                org.springframework.beans.factory.ObjectProvider<com.platform.llm.ConnectionGroupSelector> groupSelectorProvider,
+                                org.springframework.beans.factory.ObjectProvider<com.platform.agent.ActiveCliWorkerRegistry> workerRegistryProvider) {
         this.modelRouter = modelRouter;
         this.promptTemplateService = promptTemplateService;
         this.connectionAdapterFactory = connectionAdapterFactory;
@@ -85,6 +88,20 @@ public class LlmCallStepExecutor implements StepExecutor {
         this.stepSkills = stepSkillsProvider != null ? stepSkillsProvider.getIfAvailable() : null;
         this.attachmentResolver = attachmentResolverProvider != null ? attachmentResolverProvider.getIfAvailable() : null;
         this.groupSelector = groupSelectorProvider != null ? groupSelectorProvider.getIfAvailable() : null;
+        this.workerRegistry = workerRegistryProvider != null ? workerRegistryProvider.getIfAvailable() : null;
+    }
+
+    /** 실행 중 작업자 목록 없이 만드는 생성자(테스트 편의). */
+    public LlmCallStepExecutor(ModelRouter modelRouter, ConnectionAdapterFactory connectionAdapterFactory,
+                                com.platform.service.PromptTemplateService promptTemplateService,
+                                org.springframework.beans.factory.ObjectProvider<WorkflowEventPublisher> eventPublisherProvider,
+                                org.springframework.beans.factory.ObjectProvider<WorkflowRunEventRecorder> eventRecorderProvider,
+                                SchemaValidator schemaValidator,
+                                org.springframework.beans.factory.ObjectProvider<StepSkillService> stepSkillsProvider,
+                                org.springframework.beans.factory.ObjectProvider<StepAttachmentResolver> attachmentResolverProvider,
+                                org.springframework.beans.factory.ObjectProvider<com.platform.llm.ConnectionGroupSelector> groupSelectorProvider) {
+        this(modelRouter, connectionAdapterFactory, promptTemplateService, eventPublisherProvider, eventRecorderProvider,
+                schemaValidator, stepSkillsProvider, attachmentResolverProvider, groupSelectorProvider, null);
     }
 
     /** 하위 호환: eventPublisher/eventRecorder 없는 3-arg 생성자 (기존 테스트/비스트리밍 사용처). */
@@ -99,6 +116,7 @@ public class LlmCallStepExecutor implements StepExecutor {
         this.stepSkills = null;
         this.attachmentResolver = null;
         this.groupSelector = null;
+        this.workerRegistry = null;
     }
 
     @Override
@@ -189,18 +207,24 @@ public class LlmCallStepExecutor implements StepExecutor {
         // 입력은 호출 전에 확정된 값 → 응답을 기다리지 않고 즉시 적재 (응답 생성 중에도 화면에 입력 표시).
         recordLlmRequest(context, step.id(), resolvedModel, system, recordedPrompt, connectionId);
         long phase1Start = System.currentTimeMillis();
-        LLMResponse response = streamTokens
-                ? callLlmStreaming(adapter, resolvedModel, system, prompt, attachments, phase1Tokens, context,
-                        extThinking, thinkingBudget, step.id())
-                : callLlm(adapter, resolvedModel, system, prompt, attachments, responseSchema,
-                        phase1Tokens, context, extThinking, thinkingBudget);
-        // CR-090: LLM_RESPONSE (Phase 1) / CR-102: prompt·response 본문 + connection 메타
-        recordLlmResponse(context, step.id(), response, resolvedModel, System.currentTimeMillis() - phase1Start, system, recordedPrompt, connectionId);
+        LLMResponse response;
+        Conversation phase1 = openConversation(context, step.id(), connectionId);
+        try {
+            response = streamTokens
+                    ? callLlmStreaming(adapter, resolvedModel, system, prompt, attachments, phase1Tokens, context,
+                            extThinking, thinkingBudget, step.id(), phase1.id())
+                    : callLlm(adapter, resolvedModel, system, prompt, attachments, responseSchema,
+                            phase1Tokens, context, extThinking, thinkingBudget, phase1.id());
+            // CR-090: LLM_RESPONSE (Phase 1) / CR-102: prompt·response 본문 + connection 메타
+            recordLlmResponse(context, step.id(), response, resolvedModel, System.currentTimeMillis() - phase1Start, system, recordedPrompt, connectionId);
 
-        if (response.finishReason() != LLMResponse.FinishReason.MAX_TOKENS) {
-            response = ensureStructuredOutput(step.id(), adapter, resolvedModel, system, prompt, attachments, responseSchema,
-                    phase1Tokens, context, extThinking, thinkingBudget, connectionId, response);
-            return buildResult(response, resolvedModel);
+            if (response.finishReason() != LLMResponse.FinishReason.MAX_TOKENS) {
+                response = ensureStructuredOutput(step.id(), adapter, resolvedModel, system, prompt, attachments, responseSchema,
+                        phase1Tokens, context, extThinking, thinkingBudget, connectionId, response, phase1.id());
+                return buildResult(response, resolvedModel);
+            }
+        } finally {
+            closeConversation(adapter, phase1);
         }
 
         log.warn("LLM_CALL step '{}': Phase 1 응답 잘림 (max_tokens={}, output_tokens={}). 에스컬레이션 시도...",
@@ -210,16 +234,21 @@ public class LlmCallStepExecutor implements StepExecutor {
         int phase2Tokens = configCeiling != null ? Math.min(ESCALATION_MAX_TOKENS, configCeiling) : ESCALATION_MAX_TOKENS;
         if (phase2Tokens > phase1Tokens) {
             long phase2Start = System.currentTimeMillis();
-            response = callLlm(adapter, resolvedModel, system, prompt, attachments, responseSchema, phase2Tokens, context,
-                    null, null);
-            // CR-090: LLM_RESPONSE (Phase 2) / CR-102: prompt·response 본문 + connection 메타
-            recordLlmResponse(context, step.id(), response, resolvedModel, System.currentTimeMillis() - phase2Start, system, recordedPrompt, connectionId);
+            Conversation phase2 = openConversation(context, step.id(), connectionId);
+            try {
+                response = callLlm(adapter, resolvedModel, system, prompt, attachments, responseSchema, phase2Tokens, context,
+                        null, null, phase2.id());
+                // CR-090: LLM_RESPONSE (Phase 2) / CR-102: prompt·response 본문 + connection 메타
+                recordLlmResponse(context, step.id(), response, resolvedModel, System.currentTimeMillis() - phase2Start, system, recordedPrompt, connectionId);
 
-            if (response.finishReason() != LLMResponse.FinishReason.MAX_TOKENS) {
-                log.info("LLM_CALL step '{}': 에스컬레이션 성공 (max_tokens={})", step.id(), phase2Tokens);
-                response = ensureStructuredOutput(step.id(), adapter, resolvedModel, system, prompt, attachments, responseSchema,
-                        phase2Tokens, context, null, null, connectionId, response);
-                return buildResult(response, resolvedModel);
+                if (response.finishReason() != LLMResponse.FinishReason.MAX_TOKENS) {
+                    log.info("LLM_CALL step '{}': 에스컬레이션 성공 (max_tokens={})", step.id(), phase2Tokens);
+                    response = ensureStructuredOutput(step.id(), adapter, resolvedModel, system, prompt, attachments, responseSchema,
+                            phase2Tokens, context, null, null, connectionId, response, phase2.id());
+                    return buildResult(response, resolvedModel);
+                }
+            } finally {
+                closeConversation(adapter, phase2);
             }
 
             log.warn("LLM_CALL step '{}': Phase 2 에스컬레이션도 잘림 (max_tokens={}, output_tokens={})",
@@ -235,7 +264,8 @@ public class LlmCallStepExecutor implements StepExecutor {
         }
 
         log.info("LLM_CALL step '{}': 자동분할 모드 진입", step.id());
-        return executeAutoSplit(step.id(), adapter, resolvedModel, system, prompt, attachments, responseSchema, context);
+        return executeAutoSplit(step.id(), adapter, resolvedModel, system, prompt, attachments, responseSchema, context,
+                connectionId);
     }
 
     // ═══════════════════════════════════════════════
@@ -245,12 +275,12 @@ public class LlmCallStepExecutor implements StepExecutor {
     private Map<String, Object> executeAutoSplit(
             String stepId, LLMAdapter adapter, String resolvedModel,
             String system, String prompt, List<ContentBlock> attachments,
-            Map<String, Object> responseSchema, StepContext context) {
+            Map<String, Object> responseSchema, StepContext context, String connectionId) {
 
         // 3-a. 분할 계획 호출
         int[] planTokenUsage = new int[2]; // [inputTokens, outputTokens]
         List<Map<String, Object>> parts = planSplit(stepId, adapter, resolvedModel, system, prompt,
-                responseSchema, context, planTokenUsage);
+                responseSchema, context, planTokenUsage, connectionId);
         log.info("LLM_CALL step '{}': {}개 파트로 분할 계획 수립", stepId, parts.size());
 
         // 3-b. 파트별 실행 (실패 시 1회 재시도)
@@ -263,7 +293,7 @@ public class LlmCallStepExecutor implements StepExecutor {
             String scope = (String) part.getOrDefault("scope", part.getOrDefault("description", "파트 " + (i + 1)));
 
             LLMResponse partResponse = executePart(stepId, adapter, resolvedModel, system, prompt, attachments,
-                    scope, i, parts.size(), context);
+                    scope, i, parts.size(), context, connectionId);
 
             String partOutput = partResponse.textContent();
             partResults.add(partOutput);
@@ -275,7 +305,7 @@ public class LlmCallStepExecutor implements StepExecutor {
 
         // 3-c. 취합 호출
         Map<String, Object> mergedResult = mergeResults(stepId, adapter, resolvedModel,
-                partResults, responseSchema, context);
+                partResults, responseSchema, context, connectionId);
 
         totalInputTokens += (int) mergedResult.getOrDefault("_merge_input_tokens", 0);
         totalOutputTokens += (int) mergedResult.getOrDefault("_merge_output_tokens", 0);
@@ -305,7 +335,7 @@ public class LlmCallStepExecutor implements StepExecutor {
     private LLMResponse executePart(
             String stepId, LLMAdapter adapter, String resolvedModel,
             String system, String prompt, List<ContentBlock> attachments, String scope,
-            int partIndex, int totalParts, StepContext context) {
+            int partIndex, int totalParts, StepContext context, String connectionId) {
 
         // CR-036: DB 외부화
         String partTemplate = promptTemplateService.getTemplateOrFallback("workflow.split.part_prompt",
@@ -313,8 +343,9 @@ public class LlmCallStepExecutor implements StepExecutor {
         String partPrompt = promptTemplateService.renderTemplate(partTemplate, Map.of("scope", scope, "prompt", prompt));
 
         for (int attempt = 1; attempt <= 2; attempt++) {
-            LLMResponse partResponse = callLlm(adapter, resolvedModel, system, partPrompt, attachments,
-                    null, SPLIT_PART_MAX_TOKENS, context, null, null);
+            LLMResponse partResponse = inConversation(adapter, context, stepId, connectionId,
+                    conv -> callLlm(adapter, resolvedModel, system, partPrompt, attachments,
+                            null, SPLIT_PART_MAX_TOKENS, context, null, null, conv));
 
             if (partResponse.finishReason() != LLMResponse.FinishReason.MAX_TOKENS) {
                 return partResponse;
@@ -339,7 +370,7 @@ public class LlmCallStepExecutor implements StepExecutor {
     private List<Map<String, Object>> planSplit(
             String stepId, LLMAdapter adapter, String resolvedModel,
             String system, String prompt, Map<String, Object> responseSchema,
-            StepContext context, int[] tokenUsageOut) {
+            StepContext context, int[] tokenUsageOut, String connectionId) {
 
         String schemaStr;
         try {
@@ -379,8 +410,9 @@ public class LlmCallStepExecutor implements StepExecutor {
                 )
         );
 
-        LLMResponse planResponse = callLlm(adapter, resolvedModel, planSystem, planPrompt,
-                planSchema, SPLIT_PART_MAX_TOKENS, context);
+        LLMResponse planResponse = inConversation(adapter, context, stepId, connectionId,
+                conv -> callLlm(adapter, resolvedModel, planSystem, planPrompt,
+                        planSchema, SPLIT_PART_MAX_TOKENS, context, conv));
 
         // 분할 계획 호출 토큰 집계
         tokenUsageOut[0] = planResponse.usage().inputTokens();
@@ -413,7 +445,7 @@ public class LlmCallStepExecutor implements StepExecutor {
      */
     private Map<String, Object> mergeResults(
             String stepId, LLMAdapter adapter, String resolvedModel,
-            List<String> partResults, Map<String, Object> responseSchema, StepContext context) {
+            List<String> partResults, Map<String, Object> responseSchema, StepContext context, String connectionId) {
 
         String schemaStr;
         try {
@@ -438,14 +470,16 @@ public class LlmCallStepExecutor implements StepExecutor {
                 "fragments", fragments.toString()));
 
         // 취합: 4096 시도 → 잘리면 8192 에스컬레이션
-        LLMResponse mergeResponse = callLlm(adapter, resolvedModel, mergeSystem, mergePrompt,
-                responseSchema, SPLIT_PART_MAX_TOKENS, context);
+        LLMResponse mergeResponse = inConversation(adapter, context, stepId, connectionId,
+                conv -> callLlm(adapter, resolvedModel, mergeSystem, mergePrompt,
+                        responseSchema, SPLIT_PART_MAX_TOKENS, context, conv));
 
         if (mergeResponse.finishReason() == LLMResponse.FinishReason.MAX_TOKENS) {
             log.warn("LLM_CALL step '{}': 취합 잘림 (max_tokens={}), 에스컬레이션...",
                     stepId, SPLIT_PART_MAX_TOKENS);
-            mergeResponse = callLlm(adapter, resolvedModel, mergeSystem, mergePrompt,
-                    responseSchema, ESCALATION_MAX_TOKENS, context);
+            mergeResponse = inConversation(adapter, context, stepId, connectionId,
+                    conv -> callLlm(adapter, resolvedModel, mergeSystem, mergePrompt,
+                            responseSchema, ESCALATION_MAX_TOKENS, context, conv));
         }
 
         if (mergeResponse.finishReason() == LLMResponse.FinishReason.MAX_TOKENS) {
@@ -483,9 +517,9 @@ public class LlmCallStepExecutor implements StepExecutor {
     private LLMResponse callLlm(LLMAdapter adapter, String resolvedModel,
                                  String system, String prompt,
                                  Map<String, Object> responseSchema,
-                                 int maxTokens, StepContext context) {
+                                 int maxTokens, StepContext context, String conversationId) {
         return callLlm(adapter, resolvedModel, system, prompt, List.of(), responseSchema,
-                maxTokens, context, null, null);
+                maxTokens, context, null, null, conversationId);
     }
 
     /**
@@ -503,13 +537,13 @@ public class LlmCallStepExecutor implements StepExecutor {
                                          String system, String prompt, List<ContentBlock> attachments,
                                          int maxTokens, StepContext context,
                                          Boolean extendedThinking, Integer thinkingBudgetTokens,
-                                         String stepId) {
+                                         String stepId, String conversationId) {
         List<UnifiedMessage> messages = baseMessages(system, prompt, attachments);
 
         ModelConfig modelConfig = new ModelConfig(null, maxTokens, null, null,
                 extendedThinking, thinkingBudgetTokens);
         LLMRequest request = new LLMRequest(resolvedModel, messages, null,
-                modelConfig, true, context.workflowRunId(), LLMRequest.TOOL_CHOICE_NONE, null);
+                modelConfig, true, conversationId, LLMRequest.TOOL_CHOICE_NONE, null);
 
         StringBuilder textBuf = new StringBuilder();
         java.util.concurrent.atomic.AtomicReference<TokenUsage> usageRef = new java.util.concurrent.atomic.AtomicReference<>();
@@ -636,9 +670,51 @@ public class LlmCallStepExecutor implements StepExecutor {
                                  String system, String prompt, List<ContentBlock> attachments,
                                  Map<String, Object> responseSchema,
                                  int maxTokens, StepContext context,
-                                 Boolean extendedThinking, Integer thinkingBudgetTokens) {
+                                 Boolean extendedThinking, Integer thinkingBudgetTokens,
+                                 String conversationId) {
         return callLlm(adapter, resolvedModel, baseMessages(system, prompt, attachments), responseSchema,
-                maxTokens, context, extendedThinking, thinkingBudgetTokens);
+                maxTokens, extendedThinking, thinkingBudgetTokens, conversationId);
+    }
+
+    /**
+     * CR-214: LLM 에 보내는 요청 하나의 대화(BIZ-314). 대화 번호를 실행 번호로 시작해 실행 종료 정리(CR-121)가
+     * 접두사로 남은 것을 닫게 하고, 임의 8자로 FOREACH 병렬 항목과 재시도가 같은 단계 id 로 겹치지 않게 한다.
+     */
+    private record Conversation(String id, String runId) {}
+
+    private Conversation openConversation(StepContext context, String stepId, String connectionId) {
+        String runId = context.workflowRunId();
+        String id = (runId != null && !runId.isBlank() ? runId : "no-run") + "-llm-" + safeKey(stepId) + "-"
+                + UUID.randomUUID().toString().substring(0, 8);
+        if (workerRegistry != null && connectionId != null && !connectionId.isBlank()) {
+            workerRegistry.register(runId, id, connectionId);
+        }
+        return new Conversation(id, runId);
+    }
+
+    /** 요청과 교정 재요청이 끝난 대화를 닫는다. 실행 대화를 잇지 않으므로 남겨 둘 까닭이 없다. */
+    private void closeConversation(LLMAdapter adapter, Conversation conversation) {
+        try {
+            adapter.cleanupSession(conversation.id());
+        } catch (RuntimeException e) {
+            log.warn("LLM_CALL 대화 닫기 실패(conversation={}): {}", conversation.id(), e.getMessage());
+        } finally {
+            if (workerRegistry != null) workerRegistry.unregister(conversation.runId(), conversation.id());
+        }
+    }
+
+    private <T> T inConversation(LLMAdapter adapter, StepContext context, String stepId, String connectionId,
+                                 java.util.function.Function<String, T> call) {
+        Conversation conversation = openConversation(context, stepId, connectionId);
+        try {
+            return call.apply(conversation.id());
+        } finally {
+            closeConversation(adapter, conversation);
+        }
+    }
+
+    private static String safeKey(String stepId) {
+        return stepId == null ? "step" : stepId.replaceAll("[^A-Za-z0-9._-]", "_");
     }
 
     private static List<UnifiedMessage> baseMessages(String system, String prompt, List<ContentBlock> attachments) {
@@ -669,13 +745,14 @@ public class LlmCallStepExecutor implements StepExecutor {
     private LLMResponse callLlm(LLMAdapter adapter, String resolvedModel,
                                  List<UnifiedMessage> messages,
                                  Map<String, Object> responseSchema,
-                                 int maxTokens, StepContext context,
-                                 Boolean extendedThinking, Integer thinkingBudgetTokens) {
+                                 int maxTokens,
+                                 Boolean extendedThinking, Integer thinkingBudgetTokens,
+                                 String conversationId) {
         ModelConfig modelConfig = new ModelConfig(null, maxTokens, null, null,
                 extendedThinking, thinkingBudgetTokens);
         // LLM_CALL 은 도구 없이 한 번 답하는 단계다. CLI 어댑터는 tools 가 비면 연결의 도구 목록을 실으므로 명시한다(CR-212).
         LLMRequest request = new LLMRequest(resolvedModel, messages, null,
-                modelConfig, false, context.workflowRunId(), LLMRequest.TOOL_CHOICE_NONE, responseSchema);
+                modelConfig, false, conversationId, LLMRequest.TOOL_CHOICE_NONE, responseSchema);
 
         try {
             return adapter.chat(request).get();
@@ -689,15 +766,15 @@ public class LlmCallStepExecutor implements StepExecutor {
      * 결과만 넘기고, 못 하면 같은 대화에 직전 응답과 교정 지시를 붙여 최대 2회 다시 요청한 뒤 스텝을 실패시킨다.
      *
      * <p>어댑터 출구 정규화(CR-113)는 JSON 이 깨져도 원문을 그대로 돌려준다. 여기서 거르지 않으면 run 이
-     * 결과 없이 completed 로 끝나 소비앱이 빈 결과를 성공으로 받는다. CLI 경로는 워커가 마지막 USER 만 보내지만
-     * 같은 run 의 CLI 세션이 앞 대화를 가지고 있어 교정 지시만으로 맥락이 이어진다.
+     * 결과 없이 completed 로 끝나 소비앱이 빈 결과를 성공으로 받는다. 재요청은 고치는 요청의 대화(CR-214, BIZ-314)에
+     * 잇는다. CLI 경로는 워커가 마지막 USER 만 보내지만 그 대화가 앞 요청과 답을 가지고 있어 교정 지시만으로 맥락이 이어진다.
      */
     private LLMResponse ensureStructuredOutput(String stepId, LLMAdapter adapter, String resolvedModel,
                                                String system, String prompt, List<ContentBlock> attachments,
                                                Map<String, Object> responseSchema,
                                                int maxTokens, StepContext context,
                                                Boolean extendedThinking, Integer thinkingBudgetTokens,
-                                               String connectionId, LLMResponse response) {
+                                               String connectionId, LLMResponse response, String conversationId) {
         if (responseSchema == null || responseSchema.isEmpty()) {
             return response;
         }
@@ -713,8 +790,8 @@ public class LlmCallStepExecutor implements StepExecutor {
             messages.add(UnifiedMessage.ofText(UnifiedMessage.Role.ASSISTANT, echoOf(current)));
             messages.add(UnifiedMessage.ofText(UnifiedMessage.Role.USER, correction));
             long start = System.currentTimeMillis();
-            current = callLlm(adapter, resolvedModel, List.copyOf(messages), responseSchema, maxTokens, context,
-                    extendedThinking, thinkingBudgetTokens);
+            current = callLlm(adapter, resolvedModel, List.copyOf(messages), responseSchema, maxTokens,
+                    extendedThinking, thinkingBudgetTokens, conversationId);
             recordLlmResponse(context, stepId, current, resolvedModel, System.currentTimeMillis() - start,
                     system, correction, connectionId);
             problem = structuredOutputProblem(current, responseSchema);
