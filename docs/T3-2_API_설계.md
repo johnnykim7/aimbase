@@ -1,6 +1,6 @@
 # T3-2. API 설계서
 
-> 설계 버전: 7.38 | 최종 수정: 2026-12-04 | 관련 CR: CR-009, CR-010, CR-011, CR-012, CR-014, CR-015, CR-016, CR-017, CR-018, CR-019, CR-021, CR-025, CR-029, CR-031, CR-032, CR-033, CR-035, CR-036, CR-038, CR-147, CR-149, CR-150, CR-154, CR-156, CR-161, CR-164, CR-165, CR-166, CR-167, CR-168, CR-169, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-194, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192, CR-210, CR-212, CR-213, CR-217
+> 설계 버전: 7.39 | 최종 수정: 2026-12-04 | 관련 CR: CR-009, CR-010, CR-011, CR-012, CR-014, CR-015, CR-016, CR-017, CR-018, CR-019, CR-021, CR-025, CR-029, CR-031, CR-032, CR-033, CR-035, CR-036, CR-038, CR-147, CR-149, CR-150, CR-154, CR-156, CR-161, CR-164, CR-165, CR-166, CR-167, CR-168, CR-169, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-194, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192, CR-210, CR-212, CR-213, CR-215, CR-217
 > DEF-001 반영: 모든 POST/PUT 엔드포인트에 요청 스키마(필수/선택 필드, 타입, 예시) 명시
 
 > **프로젝트**: Aimbase
@@ -148,7 +148,7 @@
 | id | String | ✅ | 연결 ID (고유 식별자) |
 | name | String | ✅ | 연결 이름 |
 | adapter | String | ✅ | 어댑터 유형 (openai, anthropic, ollama, openai_compatible, bedrock, vertex_ai, postgresql, slack 등) |
-| type | String | ✅ | 연결 분류 (llm, write, notify, realtime) |
+| type | String | ✅ | 연결 분류 (llm, write, notify, realtime, DATABASE) |
 | config | Map | 선택 | 어댑터별 설정 (JSONB) — 아래 예시 참조 |
 
 **adapter별 config 스키마 [v5.0, CR-031/CR-032]:**
@@ -210,6 +210,59 @@
   }
 }
 ```
+
+### 회사 시스템 DB 연결 [v7.38, CR-215]
+
+bp-office 와의 계약 v1(CR-215 문서 5절)이다. 기능은 PRD-672, 673, 674, 규칙은 BIZ-316, 317, 318.
+
+**생성** `POST /connections`
+
+```json
+{
+  "name": "ERP 읽기",
+  "adapter": "postgresql",
+  "type": "DATABASE",
+  "config": { "host": "10.0.0.5", "port": 5432, "database": "erp", "username": "erp_ro", "password": "<비밀번호>" }
+}
+```
+
+- 다섯 값이 모두 있어야 하고 `port` 는 1 ~ 65535 정수, `adapter` 는 `postgresql` 만. 아니면 400
+- 응답(목록, 상세, 생성, 수정)의 `config.password` 는 `"***"`
+
+**수정** `PUT /connections/{id}`: `password` 가 없거나 `"***"` 면 저장값 유지. `host`, `port`, `database`, `username` 중 하나가 바뀌었는데 새 `password` 가 없으면 400 이고 저장하지 않는다.
+
+**시험** `POST /connections/{id}/test`: 없는 연결 404. 그 밖에는 200 이고 `data` 는 아래다. DATABASE 밖 종류의 응답은 바뀌지 않는다.
+
+| 필드 | 타입 | 설명 |
+|------|------|------|
+| ok | boolean | 접속에 성공하고 쓰기 권한이 없으면 true |
+| latencyMs | long | 접속과 `SELECT 1` 에 걸린 밀리초. 접속 실패면 -1 |
+| connected | boolean | 접속과 `SELECT 1` 성공 |
+| writable | boolean, null | 쓰기 권한이 있으면 true. 접속 실패면 null |
+| write_privileges | string[] | 찾은 쓰기 권한. `SUPERUSER`, `CREATEROLE`, `CREATEDB`, `CREATE ON SCHEMA <스키마>`, `<권한> ON <스키마>.<표>`. 최대 `company-db.max-listed-write-privileges` 개 |
+| write_privilege_count | int | 찾은 쓰기 권한 전체 수 |
+| reason | string, null | 접속 실패 이유(DB 오류 글, 비밀번호는 `***`) |
+| tested_at | string | 시험한 때(ISO-8601, 시간대 포함) |
+
+**워크플로우 LLM_CALL 단계 config `db_connections`**
+
+| 칸 | 타입 | 설명 |
+|----|------|------|
+| db_connections | string[] 또는 string | 이 단계가 `company_db_query` 로 읽을 DATABASE 연결 ID. 목록, 쉼표로 이은 글, 실행 입력 참조(`"{{input.companySystems}}"`) 모두 받는다. 비면 통로를 붙이지 않는다 |
+
+CLI 연결(Claude CLI, Codex CLI)이면 실행기 요청에 `data_session_id`(run 번호)와 `channel_tools: ["company_db_query"]` 를 싣는다. 실행기 요청 모양은 CR-182, 183 그대로다. CLI 가 아닌 연결이면 무시하고 기록을 남긴다.
+
+**서버 도구 `company_db_query`** (통로 aimbase-data, 권한 읽기 전용)
+
+| 입력 | 타입 | 필수 | 설명 |
+|------|------|------|------|
+| connection_id | string | ✅ | 그 단계 조회 범위의 DATABASE 연결 ID |
+| sql | string | ✅ | `SELECT` 나 `WITH` 로 시작하는 한 문장. 끝의 `;` 하나는 뗀다 |
+
+결과: `{"connection_id": "...", "columns": ["..."], "rows": [[...]], "row_count": 2, "truncated": false}`. 날짜와 시각은 ISO-8601 글, 숫자는 숫자, 그 밖은 글이다.
+
+오류(도구 오류 글, 단계는 이어진다): 범위에 없는 연결, 없는 연결, DATABASE 가 아닌 연결, 둘 이상의 문장, `SELECT`, `WITH` 로 시작하지 않음, 시한 초과, 접속 실패, DB 오류(읽기 전용 트랜잭션의 쓰기 거절 포함).
+
 
 ---
 
@@ -4299,7 +4352,7 @@ data: {"approval_id": "5d0c2a7e-...", "status": "approved", "decided_at": "2026-
 
 ---
 
-## 회사 준비 창구와 회사별 AI 연결 [v7.38, CR-217]
+## 회사 준비 창구와 회사별 AI 연결 [v7.39, CR-217]
 
 설계 상세: [CR-217_회사_준비_창구와_회사별_AI_연결.md](CR-217_회사_준비_창구와_회사별_AI_연결.md) 5절. 응답은 모두 `ApiResponse<T>` 이다.
 

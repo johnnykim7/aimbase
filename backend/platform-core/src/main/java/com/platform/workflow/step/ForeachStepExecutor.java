@@ -351,6 +351,8 @@ public class ForeachStepExecutor implements StepExecutor {
                 }
                 return enriched;
             } catch (Exception e) {
+                // CR-216(BIZ-319): 강제 취소는 항목 실패로 세지 않고 다시 시도하지도 않는다
+                if (e instanceof com.platform.workflow.WorkflowRunCancelledException c) throw c;
                 last = e;
                 if (attempt < maxAttempts) {
                     log.warn("FOREACH step '{}' item[{}] attempt {}/{} failed: {} — retrying child",

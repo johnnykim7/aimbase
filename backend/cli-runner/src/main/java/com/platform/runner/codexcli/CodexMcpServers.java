@@ -31,6 +31,18 @@ public final class CodexMcpServers {
     private CodexMcpServers() {}
 
     /**
+     * CR-215: 워크플로우 LLM_CALL({@code tool_choice: none})은 서버 MCP 항목을 붙이지 않는다(BIZ-308). 다만 단계가
+     * 회사 시스템 조회 범위를 열어 통로 세션 번호를 실었으면 통로 항목 aimbase-data 하나만 붙인다(BIZ-318).
+     */
+    public static List<CodexCliCommand.McpServer> dataOnly(String mcpConfigJson, String runId,
+                                                           String dataSessionId, List<String> channelTools) {
+        if (dataSessionId == null || dataSessionId.isBlank()) return List.of();
+        return from(mcpConfigJson, null, null, runId, dataSessionId, channelTools, null).stream()
+                .filter(server -> ClaudeCliWorker.DATA_SERVER_KEY.equals(server.key()))
+                .toList();
+    }
+
+    /**
      * @param allowedTools 이 호출의 도구 목록(원본 이름). 비면 서버가 노출하는 전체
      * @throws IllegalStateException 스킬 지정이 있는데 aimbase-server 항목이 없을 때(BIZ-123)
      */

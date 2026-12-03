@@ -213,19 +213,90 @@ public class WorkflowEngine {
         requestCancel(runId);
 
         if (force) {
-            // CR-116: 강제 취소 — 이 run 이 띄운 CLI worker 를 즉시 kill 하고 run 을 즉시 cancelled 로 종료.
-            killWorkersForRun(runId);
-            run.setStatus("cancelled");
-            run.setCompletedAt(OffsetDateTime.now());
-            workflowRunRepository.saveAndFlush(run);
-            platformMetrics.recordWorkflowExecution("cancelled");
-            if (eventPublisher != null) {
-                eventPublisher.runCompleted(run.getId(), run.getParentRunId(), "cancelled", runDurationMs(run));
-            }
-            clearCancel(runId.toString());
-            log.info("Run '{}' force-cancelled (CLI workers killed)", runId);
+            return forceCancel(runId, run);
         }
         return run;
+    }
+
+    /**
+     * CR-116, CR-216(BIZ-319): 강제 취소. 맨 위 run 잠금 안에서 다시 읽어 아직 끝나지 않았을 때만 취소됨을 쓰고
+     * 강제 표식을 세운다. 처음 읽은 값으로 판단하면 그 사이 실행 스레드가 쓴 완료를 취소됨으로 덮는다.
+     * 표식은 실행 스레드가 끝날 때 지운다. 그 전에 지우면 스레드가 돌던 단계를 이어 가고 끝에 완료로 덮는다.
+     * CLI 일꾼은 표식을 세운 뒤에 닫아, 닫힌 요청의 실패가 돌아올 때 스레드가 이미 표식을 보게 한다.
+     */
+    private WorkflowRunEntity forceCancel(UUID runId, WorkflowRunEntity loaded) {
+        String key = runId.toString();
+        WorkflowRunEntity[] current = {loaded};
+        boolean changed = cancelRegistry.locked(key, () -> {
+            WorkflowRunEntity fresh = workflowRunRepository.findById(runId).orElse(loaded);
+            current[0] = fresh;
+            if (isTerminal(fresh.getStatus()) || "pending_approval".equals(fresh.getStatus())) return false;
+            fresh.setStatus("cancelled");
+            fresh.setCompletedAt(OffsetDateTime.now());
+            current[0] = workflowRunRepository.saveAndFlush(fresh);
+            cancelRegistry.markForceCancelled(key);
+            return true;
+        });
+        WorkflowRunEntity run = current[0];
+        if (!changed) {
+            if (!cancelRegistry.isActive(key)) {
+                clearCancel(key);
+            }
+            if ("pending_approval".equals(run.getStatus())) {
+                // 첫 확인 뒤 승인 대기로 들어간 run 이다. 대기 중인 승인을 함께 닫는 그 길로 보낸다
+                return cancelRun(runId, false);
+            }
+            log.info("Force cancel left run '{}' as is: already terminal (status={})", runId, run.getStatus());
+            return run;
+        }
+        platformMetrics.recordWorkflowExecution("cancelled");
+        if (eventPublisher != null) {
+            eventPublisher.runCompleted(run.getId(), run.getParentRunId(), "cancelled", runDurationMs(run));
+        }
+        killWorkersForRun(runId);
+        for (String child : cancelRegistry.descendantsOf(key)) {
+            killWorkersForRun(UUID.fromString(child));
+        }
+        // 이 서버에 실행 스레드가 없으면(재기동 뒤 남은 run) 표식을 지울 곳이 없다
+        if (!cancelRegistry.isActive(key)) {
+            clearCancel(key);
+        }
+        log.info("Run '{}' force-cancelled (CLI workers killed)", runId);
+        return run;
+    }
+
+    private static boolean isTerminal(String status) {
+        return "completed".equals(status) || "failed".equals(status) || "cancelled".equals(status);
+    }
+
+    /**
+     * CR-216(BIZ-319): 실행 스레드가 run 기록을 저장하는 유일한 길. 강제 취소로 끝난 run 이면 쓰지 않고
+     * {@link WorkflowRunCancelledException} 으로 물러난다. 강제 취소와 같은 잠금 안에서 보므로 그 쓰기를 덮지 않는다.
+     */
+    private void persistRun(WorkflowRunEntity run, boolean flush) {
+        String key = run.getId().toString();
+        cancelRegistry.locked(key, () -> {
+            if (cancelRegistry.isForceCancelled(key)) {
+                throw new WorkflowRunCancelledException(key);
+            }
+            return flush ? workflowRunRepository.saveAndFlush(run) : workflowRunRepository.save(run);
+        });
+    }
+
+    /** CR-216: 강제 취소로 끝난 run 의 실패는 쓰지 않고 물러난다. 끝 상태와 끝 이벤트는 강제 취소가 이미 냈다. */
+    private boolean stoppedByForceCancel(WorkflowRunEntity run, Exception e) {
+        if (!(e instanceof WorkflowRunCancelledException) && !cancelRegistry.isForceCancelled(run.getId().toString())) {
+            return false;
+        }
+        log.info("Run '{}': force-cancelled, run thread stops without writing ({})", run.getId(), e.getMessage());
+        return true;
+    }
+
+    /** CR-216: 강제 취소로 끝난 run 이면 LLM 을 부르거나 다시 시도하기 전에 물러난다. */
+    private void ensureNotForceCancelled(String runId) {
+        if (runId != null && cancelRegistry.isForceCancelled(runId)) {
+            throw new WorkflowRunCancelledException(runId);
+        }
     }
 
     /**
@@ -296,6 +367,11 @@ public class WorkflowEngine {
      * 현재까지의 stepResults 를 보존하고 종료 이벤트를 발행한다.
      */
     private void finishCancelled(WorkflowRunEntity run, StepContext context) {
+        if (cancelRegistry.isForceCancelled(run.getId().toString())) {
+            // CR-216: 강제 취소가 이미 취소됨과 끝 이벤트를 냈다
+            log.info("Run '{}': force-cancelled, stops at step boundary without writing", run.getId());
+            return;
+        }
         log.info("Run '{}': cancellation honored at step boundary", run.getId());
         // CR-121: 협조적 취소가 스텝 경계에서 honored 될 때, 그 사이 떠 있던 CLI 워커 잔여를 prefix 로 회수.
         cleanupWorkersByPrefix(run.getId(), null);
@@ -304,7 +380,7 @@ public class WorkflowEngine {
         if (context != null) {
             run.setStepResults(new LinkedHashMap<>(context.stepResults()));
         }
-        workflowRunRepository.saveAndFlush(run);
+        persistRun(run, true);
         platformMetrics.recordWorkflowExecution("cancelled");
         if (eventPublisher != null) {
             eventPublisher.runCompleted(run.getId(), run.getParentRunId(), "cancelled", runDurationMs(run));
@@ -347,6 +423,7 @@ public class WorkflowEngine {
         // Virtual Thread에 TenantContext 전파
         String tenantId = TenantContext.getTenantId();
         String runIdForShutdown = saved.getId().toString();
+        cancelRegistry.begin(runIdForShutdown);
         Thread.ofVirtual()
                 .name("workflow-run-" + saved.getId())
                 .start(() -> {
@@ -390,6 +467,7 @@ public class WorkflowEngine {
 
         String tenantId = TenantContext.hasTenant() ? TenantContext.getTenantId() : null;
         String runIdForShutdown = saved.getId().toString();
+        cancelRegistry.begin(runIdForShutdown);
         Thread.ofVirtual()
                 .name("platform-workflow-run-" + saved.getId())
                 .start(() -> {
@@ -475,6 +553,7 @@ public class WorkflowEngine {
         // Virtual Thread에 TenantContext 전파
         String tenantId = TenantContext.getTenantId();
         String runIdForShutdown = run.getId().toString();
+        cancelRegistry.begin(runIdForShutdown);
         Thread.ofVirtual()
                 .name("workflow-resume-" + runId)
                 .start(() -> {
@@ -566,10 +645,23 @@ public class WorkflowEngine {
         log.info("SUB_WORKFLOW child run '{}' created (parent={}, step={}, workflow={}, {} steps)",
                 savedChild.getId(), parentRunId, parentStepId, workflowId, steps.size());
 
+        // CR-216: 자식 단계도 부모의 강제 취소 표식과 잠금을 보게 잇는다
+        String childKey = savedChild.getId().toString();
+        cancelRegistry.linkChild(childKey, parentRunId.toString());
+        try {
+            return runLinkedChild(platform, proxy, steps, savedChild, parentRunId);
+        } finally {
+            cancelRegistry.unlinkChild(childKey);
+        }
+    }
+
+    private Map<String, Object> runLinkedChild(PlatformWorkflowEntity platform, WorkflowEntity proxy,
+                                               List<WorkflowStep> steps, WorkflowRunEntity savedChild,
+                                               UUID parentRunId) {
         if (steps.isEmpty()) {
             savedChild.setStatus("completed");
             savedChild.setCompletedAt(OffsetDateTime.now());
-            workflowRunRepository.save(savedChild);
+            persistRun(savedChild, false);
             Map<String, Object> empty = new LinkedHashMap<>();
             empty.put("output", "");
             empty.put("sub_workflow_id", platform.getId());
@@ -585,7 +677,7 @@ public class WorkflowEngine {
             savedChild.setError(WorkflowRunError.ofReason(Map.of("reason", "sub_workflow_human_input_unsupported"),
                     "Sub workflow contains a HUMAN_INPUT step, which synchronous child execution does not support"));
             savedChild.setCompletedAt(OffsetDateTime.now());
-            workflowRunRepository.saveAndFlush(savedChild);
+            persistRun(savedChild, true);
             throw new IllegalStateException(
                     "SUB_WORKFLOW '" + platform.getId()
                             + "' contains HUMAN_INPUT step which is not supported in synchronous child execution");
@@ -603,7 +695,7 @@ public class WorkflowEngine {
 
             savedChild.setStatus("completed");
             savedChild.setCompletedAt(OffsetDateTime.now());
-            workflowRunRepository.saveAndFlush(savedChild);
+            persistRun(savedChild, true);
             if (eventPublisher != null) {
                 long durationMs = savedChild.getCompletedAt() != null && savedChild.getStartedAt() != null
                         ? savedChild.getCompletedAt().toInstant().toEpochMilli()
@@ -619,10 +711,17 @@ public class WorkflowEngine {
             return result;
 
         } catch (Exception e) {
+            if (e instanceof WorkflowRunCancelledException
+                    || cancelRegistry.isForceCancelled(savedChild.getId().toString())) {
+                // CR-216: 부모가 강제 취소됐다. 자식 기록은 실패가 아니라 취소됨으로 닫고 부모 스레드도 물러나게 한다
+                closeChildCancelled(savedChild);
+                throw e instanceof WorkflowRunCancelledException c ? c
+                        : new WorkflowRunCancelledException(savedChild.getId().toString());
+            }
             savedChild.setStatus("failed");
             savedChild.setError(WorkflowRunError.of(null, e));
             savedChild.setCompletedAt(OffsetDateTime.now());
-            workflowRunRepository.saveAndFlush(savedChild);
+            persistRun(savedChild, true);
             if (eventPublisher != null) {
                 long durationMs = savedChild.getStartedAt() != null
                         ? System.currentTimeMillis() - savedChild.getStartedAt().toInstant().toEpochMilli() : 0L;
@@ -631,6 +730,22 @@ public class WorkflowEngine {
             // 부모 스텝 실패로 전파
             throw new RuntimeException(
                     "SUB_WORKFLOW child run '" + savedChild.getId() + "' failed: " + e.getMessage(), e);
+        }
+    }
+
+    /** CR-216: 부모가 강제 취소된 자식 run 기록을 취소됨으로 닫는다. 이미 끝났으면 두지 않고 그대로 둔다. */
+    private void closeChildCancelled(WorkflowRunEntity child) {
+        WorkflowRunEntity closed = cancelRegistry.locked(child.getId().toString(), () -> {
+            WorkflowRunEntity fresh = workflowRunRepository.findById(child.getId()).orElse(child);
+            if (isTerminal(fresh.getStatus())) return null;
+            fresh.setStatus("cancelled");
+            fresh.setCompletedAt(OffsetDateTime.now());
+            return workflowRunRepository.saveAndFlush(fresh);
+        });
+        if (closed == null) return;
+        platformMetrics.recordWorkflowExecution("cancelled");
+        if (eventPublisher != null) {
+            eventPublisher.runCompleted(closed.getId(), closed.getParentRunId(), "cancelled", runDurationMs(closed));
         }
     }
 
@@ -667,7 +782,7 @@ public class WorkflowEngine {
             }
 
             child.setCurrentStep(step.id());
-            workflowRunRepository.save(child);
+            persistRun(child, false);
 
             long stepStart = System.currentTimeMillis();
             Instant startedAt = Instant.ofEpochMilli(stepStart);
@@ -689,7 +804,7 @@ public class WorkflowEngine {
             lastResult = result;
 
             child.setStepResults(new LinkedHashMap<>(context.stepResults()));
-            workflowRunRepository.save(child);
+            persistRun(child, false);
 
             if (eventPublisher != null) {
                 Object subRef = step.type() == WorkflowStep.StepType.SUB_WORKFLOW
@@ -722,7 +837,7 @@ public class WorkflowEngine {
                 log.warn("Workflow '{}' has no steps defined", workflowEntity.getId());
                 run.setStatus("completed");
                 run.setCompletedAt(OffsetDateTime.now());
-                workflowRunRepository.save(run);
+                persistRun(run, false);
                 // CR-164: 단계가 없어도 run 의 끝이다
                 if (eventPublisher != null) {
                     eventPublisher.runCompleted(run.getId(), run.getParentRunId(), "completed", runDurationMs(run));
@@ -791,7 +906,7 @@ public class WorkflowEngine {
 
                 // 현재 스텝 DB 업데이트
                 run.setCurrentStep(step.id());
-                workflowRunRepository.save(run);
+                persistRun(run, false);
                 log.debug("Run '{}': executing step '{}' (type={})", run.getId(), step.id(), step.type());
 
                 try {
@@ -818,7 +933,7 @@ public class WorkflowEngine {
 
                     // 진행 상태 DB에 저장
                     run.setStepResults(new LinkedHashMap<>(context.stepResults()));
-                    workflowRunRepository.save(run);
+                    persistRun(run, false);
 
                     log.debug("Run '{}': step '{}' succeeded ({}ms)", run.getId(), step.id(), stepEnd - stepStart);
 
@@ -843,12 +958,13 @@ public class WorkflowEngine {
                     }
 
                 } catch (Exception e) {
+                    if (stoppedByForceCancel(run, e)) return;
                     log.error("Run '{}': step '{}' failed permanently: {}", run.getId(), step.id(), e.getMessage());
                     long failedAtMs = System.currentTimeMillis();
                     run.setStatus("failed");
                     run.setError(WorkflowRunError.of(step.id(), e));
                     run.setCompletedAt(OffsetDateTime.now());
-                    workflowRunRepository.saveAndFlush(run);
+                    persistRun(run, true);
                     platformMetrics.recordWorkflowExecution("failed");
                     // CR-058: 스텝 실패 + 런 종료 이벤트.
                     if (eventPublisher != null) {
@@ -874,7 +990,7 @@ public class WorkflowEngine {
             run.setStatus("completed");
             run.setCompletedAt(OffsetDateTime.now());
             run.setStepResults(new LinkedHashMap<>(context.stepResults()));
-            workflowRunRepository.saveAndFlush(run);
+            persistRun(run, true);
             platformMetrics.recordWorkflowExecution("completed");
             // CR-058: 런 종료 이벤트.
             if (eventPublisher != null) {
@@ -887,11 +1003,12 @@ public class WorkflowEngine {
                     run.getId(), workflowEntity.getId(), context.stepResults().size());
 
         } catch (Exception e) {
+            if (stoppedByForceCancel(run, e)) return;
             log.error("Run '{}' encountered unexpected error: {}", run.getId(), e.getMessage(), e);
             run.setStatus("failed");
             run.setError(WorkflowRunError.of(null, e));
             run.setCompletedAt(OffsetDateTime.now());
-            workflowRunRepository.saveAndFlush(run);
+            persistRun(run, true);
             if (eventPublisher != null) {
                 long durationMs = run.getCompletedAt() != null && run.getStartedAt() != null
                         ? run.getCompletedAt().toInstant().toEpochMilli() - run.getStartedAt().toInstant().toEpochMilli()
@@ -902,6 +1019,8 @@ public class WorkflowEngine {
     }
 
     private void handleHumanInput(WorkflowStep step, WorkflowRunEntity run, StepContext context) {
+        // CR-216: 강제 취소된 run 에 대기 승인을 만들지 않는다
+        ensureNotForceCancelled(run.getId().toString());
         log.info("Run '{}': paused at HUMAN_INPUT step '{}'", run.getId(), step.id());
 
         String reason = humanInputReason(step);
@@ -927,7 +1046,7 @@ public class WorkflowEngine {
         run.setCurrentStep(step.id());
         run.setStatus("pending_approval");
         run.setStepResults(new LinkedHashMap<>(context.stepResults()));
-        workflowRunRepository.save(run);
+        persistRun(run, false);
 
         // CR-058: 위젯이 소비앱 결재 플로우를 트리거할 수 있도록 approval 이벤트 발행.
         if (eventPublisher != null) {
@@ -1116,9 +1235,13 @@ public class WorkflowEngine {
         StepContext attemptContext = context;
 
         for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+            // CR-216(BIZ-319): 강제 취소된 run 은 단계를 띄우지도, 실패 뒤 다시 시도하지도 않는다
+            ensureNotForceCancelled(context.workflowRunId());
             try {
                 return executor.execute(step, attemptContext);
             } catch (Exception e) {
+                if (e instanceof WorkflowRunCancelledException c) throw c;
+                ensureNotForceCancelled(context.workflowRunId());
                 lastException = e;
                 // CR-106: 다음 attempt 컨텍스트에 직전 실패 메시지 주입 (timeout 류 이어하기 판정용).
                 attemptContext = context.withRetryFailure(e.getMessage());
@@ -1244,7 +1367,7 @@ public class WorkflowEngine {
                             "budget", budget,
                             "lastStep", stepId), "Step budget " + budget + " exceeded at step '" + stepId + "'"));
                     run.setCompletedAt(OffsetDateTime.now());
-                    workflowRunRepository.saveAndFlush(run);
+                    persistRun(run, true);
                     platformMetrics.recordWorkflowExecution("failed");
                     if (eventPublisher != null) {
                         long d = runDurationMs(run);
@@ -1284,7 +1407,7 @@ public class WorkflowEngine {
                 }
 
                 run.setCurrentStep(step.id());
-                workflowRunRepository.save(run);
+                persistRun(run, false);
 
                 // CR-084 P4: 같은 stepId 의 cyclic 회차 (0-based). DAG 경로는 이 코드 미경유.
                 int iterationIndex = iterationCounts.merge(step.id(), 1, Integer::sum) - 1;
@@ -1301,12 +1424,13 @@ public class WorkflowEngine {
                     StepContext stepContext = startStep(run.getId(), step, context);
                     result = executeWithRetry(step, stepContext, errorHandling);
                 } catch (Exception e) {
+                    if (stoppedByForceCancel(run, e)) return;
                     log.error("Cyclic run '{}': step '{}' failed: {}", run.getId(), step.id(), e.getMessage());
                     long failedAtMs = System.currentTimeMillis();
                     run.setStatus("failed");
                     run.setError(WorkflowRunError.of(step.id(), e));
                     run.setCompletedAt(OffsetDateTime.now());
-                    workflowRunRepository.saveAndFlush(run);
+                    persistRun(run, true);
                     platformMetrics.recordWorkflowExecution("failed");
                     if (eventPublisher != null) {
                         eventPublisher.stepFailed(run.getId(), run.getParentRunId(), step.id(),
@@ -1330,7 +1454,7 @@ public class WorkflowEngine {
                 enriched.put("_durationMs", stepEnd - stepStart);
                 context = applyStepResult(step, context, enriched);  // CR-085 P2: 채널 reducer
                 run.setStepResults(new LinkedHashMap<>(context.stepResults()));
-                workflowRunRepository.save(run);
+                persistRun(run, false);
 
                 if (eventPublisher != null) {
                     Object subRef = step.type() == WorkflowStep.StepType.SUB_WORKFLOW
@@ -1356,11 +1480,12 @@ public class WorkflowEngine {
             completeRun(run, context, "completed");
 
         } catch (Exception e) {
+            if (stoppedByForceCancel(run, e)) return;
             log.error("Cyclic run '{}' unexpected error: {}", run.getId(), e.getMessage(), e);
             run.setStatus("failed");
             run.setError(WorkflowRunError.of(null, e));
             run.setCompletedAt(OffsetDateTime.now());
-            workflowRunRepository.saveAndFlush(run);
+            persistRun(run, true);
             if (eventPublisher != null) {
                 eventPublisher.runCompleted(run.getId(), run.getParentRunId(), "failed", runDurationMs(run), run.getError());
             }
@@ -1413,7 +1538,7 @@ public class WorkflowEngine {
         run.setStatus(status);
         run.setCompletedAt(OffsetDateTime.now());
         run.setStepResults(new LinkedHashMap<>(context.stepResults()));
-        workflowRunRepository.saveAndFlush(run);
+        persistRun(run, true);
         platformMetrics.recordWorkflowExecution(status);
         if (eventPublisher != null) {
             eventPublisher.runCompleted(run.getId(), run.getParentRunId(), status, runDurationMs(run), run.getError());

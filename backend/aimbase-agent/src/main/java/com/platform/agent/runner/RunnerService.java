@@ -131,8 +131,10 @@ public class RunnerService {
         CodexCliWorker.TurnSettings settings;
         try {
             // CR-212: 워크플로우 LLM_CALL 은 도구 없이 한 번 답한다. 서버 MCP 항목을 붙이지 않는다(BIZ-308).
+            // CR-215: 회사 시스템 조회 범위를 연 단계만 통로 항목 하나를 붙인다.
             List<CodexCliCommand.McpServer> servers = LLMRequest.TOOL_CHOICE_NONE.equals(request.toolChoice())
-                    ? List.of()
+                    ? CodexMcpServers.dataOnly(codexPool.config().mcpConfigJson(), runId,
+                            request.dataSessionId(), request.channelTools())
                     : CodexMcpServers.from(codexPool.config().mcpConfigJson(), request.workingDirectory(),
                             request.skillSet(), runId, request.dataSessionId(), request.channelTools(), allowedTools,
                             mcpTenantToken);
