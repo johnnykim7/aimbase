@@ -3326,7 +3326,7 @@ CR-074(NAT 우회) 통합 후 위젯에서 채팅 호출 시 헤더 매번 명�
 - **영향 모듈**: platform-core(`ConnectionController`, `ConnectionSecretMasker`, 연결 시험, `CompanyDbQueryTool`, `DataChannelTools`, `LlmCallStepExecutor`, master V99), aimbase-agent(`RunnerService` Codex LLM_CALL 통로), cli-runner(`CodexMcpServers`). 실행기는 통로 도구 이름을 빌드 때 담아 api 와 같은 판으로 배포한다
 - **영향도**: Medium (새 종류와 새 칸만 쓰는 쪽이 바뀐다. 기존 연결과 대화 통로, 실행기 요청 모양은 그대로다. 실행기는 다시 배포한다)
 - **영향 범위**: CR-054(HTTP 연결), CR-182, CR-183(통로 aimbase-data), CR-185(run 번호 머리글), CR-197(연결 응답 가림), bp-office CR-066(저장소 간 계약 v1)
-- **영향 설계서**: T1-1 v7.34(PRD-672, 673, 674), T1-3 v5.36(BIZ-316, 317, 318), T1-7 v3.43(CR-215 묶음), T1-10 v1.15(용어 셋), T3-1 v4.34(DATABASE 칸, `global_config` 넷), T3-2 v7.38(회사 시스템 DB 연결 절), T3-5 v4.39(TC-CDB-001 ~ 013), API 가이드 v3.50.0, 운용 가이드 v3.51.0, 연동 방식 가이드 v1.4.0
+- **영향 설계서**: T1-1 v7.35(PRD-672, 673, 674), T1-3 v5.37(BIZ-316, 317, 318), T1-7 v3.44(CR-215 묶음), T1-10 v1.15(용어 셋), T3-1 v4.34(DATABASE 칸, `global_config` 넷), T3-2 v7.38(회사 시스템 DB 연결 절), T3-5 v4.40(TC-CDB-001 ~ 013), API 가이드 v3.50.0, 운용 가이드 v3.51.0, 연동 방식 가이드 v1.4.0
 - **영향 없음 확인**: T1-4(설정 키는 T3-1 에), T1-5(연결 상태 값 그대로), T1-6(이벤트 없음), T2-1(PostgreSQL JDBC 이미 있음), T2-2(구현 규약 그대로), T3-3, T3-4(화면 없음), T3-6(지난 Sprint 지시서)
 - **상태**: 진행중 (2026-12-04, 구현과 로컬 확인 끝, 59 반영 대기)
 
