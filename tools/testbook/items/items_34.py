@@ -260,4 +260,14 @@ dict(id='IT-34-023', flow='새 대화의 모델', kind='정상', title='관리 �
      pair={1: [1], 2: [2]},
      req=['BIZ-150', 'BIZ-312'], src=['CR-213'], pri='Medium'),
 
+dict(id='IT-34-024', flow='계정 사용 막힘', kind='예외', title='묶음의 한 계정이 조직 설정으로 막혀 있으면 그 계정 차례에도 다음 계정이 답한다',
+     pre='59 bp_office 테넌트에 연결 묶음 cli-runner-bp-office-rr 이 있고, 구성원 work02 계정은 조직 설정으로 Claude Code 사용이 막혀 있다',
+     steps='1. 묶음으로 확인 번호를 바꾼 질문을 세 번 이상 보낸다\n'
+           '2. api 기록에서 묶음 구성원별 결과 줄을 본다',
+     expect='1. 모든 호출이 200 이고 답에 확인 번호가 들어 있다\n'
+            '2. work02 가 ACCOUNT_DISABLED 로 빠지고 다음 구성원이 성공한 줄이 있다. 뒤 호출은 work02 를 5분 동안 건너뛴다',
+     judge=['서버', '서버'],
+     pair={1: [1], 2: [2]},
+     req=['BIZ-313', 'BIZ-128'], src=['CR-213'], pri='High'),
+
 ]
