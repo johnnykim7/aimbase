@@ -1032,7 +1032,7 @@ flowchart LR
 | PRD-673, BIZ-317 | api: DATABASE 연결 시험(접속, 쓰기 권한 조사), master V99 설정 넷 | - | 단위시험 TC-CDB-004 ~ 006, 시험항목 IT-37-004, IT-37-005, IT-37-008, IT-37-009 | BE | ✅ 구현완료 |
 | PRD-674, BIZ-318 | api: LLM_CALL `db_connections` 범위, 통로 도구 `company_db_query` | - | 단위시험 TC-CDB-007 ~ 012, 시험항목 IT-37-006, IT-37-007, IT-37-010 ~ 013 | BE | ✅ 구현완료 |
 | BIZ-308, BIZ-318 | 실행기: Codex 일꾼 LLM_CALL 에 통로 항목 하나만 붙이기, 통로 도구 이름이 는 판으로 실행기 다시 배포 | api 와 같은 판 | 단위시험 TC-CDB-013 | BE | ✅ 구현완료 |
-| (레포 간) | bp-office CR-066: OFC-SYS-001, 002-BE 와 워크플로우 지시문을 계약 v1 대로 | 59 반영 뒤 | bp-office 창이 확인 | bp-office | 요청 |
+| (레포 간) | bp-office CR-066: OFC-SYS-001, 002-BE 와 워크플로우 지시문을 계약 v1 대로 | 59 반영 뒤 | bp-office 창이 확인 | bp-office | 59 반영 뒤 bp-office 차례 |
 
 ---
 
