@@ -1,6 +1,6 @@
 # T3-2. API 설계서
 
-> 설계 버전: 7.37 | 최종 수정: 2026-12-02 | 관련 CR: CR-009, CR-010, CR-011, CR-012, CR-014, CR-015, CR-016, CR-017, CR-018, CR-019, CR-021, CR-025, CR-029, CR-031, CR-032, CR-033, CR-035, CR-036, CR-038, CR-147, CR-149, CR-150, CR-154, CR-156, CR-161, CR-164, CR-165, CR-166, CR-167, CR-168, CR-169, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-194, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192, CR-210, CR-212, CR-213
+> 설계 버전: 7.38 | 최종 수정: 2026-12-04 | 관련 CR: CR-009, CR-010, CR-011, CR-012, CR-014, CR-015, CR-016, CR-017, CR-018, CR-019, CR-021, CR-025, CR-029, CR-031, CR-032, CR-033, CR-035, CR-036, CR-038, CR-147, CR-149, CR-150, CR-154, CR-156, CR-161, CR-164, CR-165, CR-166, CR-167, CR-168, CR-169, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-194, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192, CR-210, CR-212, CR-213, CR-217
 > DEF-001 반영: 모든 POST/PUT 엔드포인트에 요청 스키마(필수/선택 필드, 타입, 예시) 명시
 
 > **프로젝트**: Aimbase
@@ -4298,6 +4298,82 @@ data: {"approval_id": "5d0c2a7e-...", "status": "approved", "decided_at": "2026-
 인증 없음, CORS 는 `/widget/**` 규칙 그대로다. 소비앱은 첫 파일(로더)에 `integrity="sha384-<값>"` 를 붙이고, 나머지 파일은 로더가 같은 폴더에서 불러온다.
 
 ---
+
+## 회사 준비 창구와 회사별 AI 연결 [v7.38, CR-217]
+
+설계 상세: [CR-217_회사_준비_창구와_회사별_AI_연결.md](CR-217_회사_준비_창구와_회사별_AI_연결.md) 5절. 응답은 모두 `ApiResponse<T>` 이다.
+
+### 회사 준비 창구 [PRD-675, BIZ-319, BIZ-320]
+
+인증: 회사 준비 키(`X-API-Key`, 테넌트 없음, `scope.tenant_prepare=true`). 역할 `APP_PREPARE` 만. Master DB 만 본다(사용량의 실행 수만 그 테넌트 DB).
+
+| 순번 | 메서드 | 경로 | 요청 | 성공 | 오류 |
+|---|---|---|---|---|---|
+| 1 | POST | `/api/v1/app-tenants` | `{tenant_id, name, plan}` | 201 `{tenant_id, name, domain_app, status, plan, created_at, created: true}`. 같은 소비앱에 이미 있으면 200 `created: false` | 400 `tenant_id_invalid`, 409 `tenant_id_taken`, 500 `tenant_provision_failed` |
+| 2 | GET | `/api/v1/app-tenants` | - | 200 목록(1 의 칸, `created` 없음) | - |
+| 3 | GET | `/api/v1/app-tenants/{id}` | - | 200 한 줄 | 404 `tenant_not_found` |
+| 4 | POST | `/api/v1/app-tenants/{id}/suspend` | - | 200 `{tenant_id, status: "suspended"}` | 404 |
+| 5 | POST | `/api/v1/app-tenants/{id}/activate` | - | 200 `{tenant_id, status: "active"}` | 404 |
+| 6 | DELETE | `/api/v1/app-tenants/{id}` | - | 204. 테넌트 DB, 구독, 테넌트 키를 지우고 그 소비앱 공용 실행기의 회사 계정 폴더 지우기를 부른다(실패해도 204, 기록) | 404 |
+| 7 | POST | `/api/v1/app-tenants/{id}/api-keys` | `{name, expires_at}` | 201 `{id, name, key, key_prefix, tenant_id, expires_at, created_at}`. `key` 는 이때 한 번만 | 400 `name` 없음, 404 |
+| 8 | GET | `/api/v1/app-tenants/{id}/api-keys` | - | 200 `[{id, name, key_prefix, expires_at, last_used_at, created_at}]` | 404 |
+| 9 | DELETE | `/api/v1/app-tenants/{id}/api-keys/{key_id}` | - | 204 | 404 |
+| 10 | GET | `/api/v1/app-tenants/{id}/usage?from=YYYY-MM&to=YYYY-MM` | 기간 없으면 이번 달 | 200 `{tenant_id, months: [{year_month, input_tokens, output_tokens, workflow_runs, workflow_failed}]}`. 정지한 테넌트는 두 실행 칸 null | 400 기간 형식, 12달 넘음, 404 |
+
+공통 오류: 401 인증 없음, 403 `tenant_prepare_key_scope`(회사 준비 키가 다른 경로를 부름), 403 회사 준비 키가 아닌 주체.
+
+플랫폼 키 발급 `POST /api/v1/platform/api-keys` 는 `scope.tenant_prepare=true` 와 `tenantId` 가 함께 오면 400 `tenant_prepare_key_has_tenant`. 플랫폼 테넌트 만들기 `POST /api/v1/platform/tenants` 는 BIZ-320 플랫폼 형식이 아니면 400 `tenant_id_invalid`.
+
+### 정지한 테넌트 키 [BIZ-321]
+
+테넌트에 묶인 API 키, 도구 토큰으로 온 모든 요청: 테넌트가 `active` 가 아니면 403 `{"status":"ERROR","message":"tenant_suspended"}`, 테넌트 행이 없으면 401.
+
+### 공용 실행기 지정 [PRD-676, BIZ-322]
+
+인증: SUPER_ADMIN(`/api/v1/platform/**`).
+
+| 순번 | 메서드 | 경로 | 요청 | 성공 | 오류 |
+|---|---|---|---|---|---|
+| 1 | GET | `/api/v1/platform/app-shared-runners` | - | 200 `[{domain_app, agent_name, host_tenant_id, created_at, updated_at}]` | - |
+| 2 | PUT | `/api/v1/platform/app-shared-runners/{domain_app}/{agent_name}` | `{host_tenant_id, runner_api_key}` | 200 1 의 한 줄 | 400 빈 값, 404 host 테넌트 없음 |
+| 3 | DELETE | `/api/v1/platform/app-shared-runners/{domain_app}/{agent_name}` | - | 204 | 404 |
+
+### 실행기 요청 칸 (공용 경로) [BIZ-322]
+
+api 가 실행기 `/v1/chat`, `/v1/chat/stream` 에 더 싣는 칸. 자기 테넌트 실행기 경로는 싣지 않는다.
+
+| 칸 | 뜻 |
+|---|---|
+| `company_account` | 요청한 테넌트 ID. 실행기가 `<회사 기준 폴더>/<값>` 을 계정 폴더로 쓴다. `config_dir` 는 싣지 않는다 |
+| `mcp_tenant_token` | 도구 토큰. 실행기가 CLI 의 Aimbase 서버 MCP 항목 `Authorization` 을 `Bearer <값>` 으로 바꾼다 |
+| `run_id` | `<테넌트 ID>:<대화 번호>` |
+
+실행기 오류: 400 `company_account_invalid`, 400 `company_account_with_config_dir`.
+
+### 도구 토큰 [BIZ-322]
+
+JWT `type=runner_mcp`, `tenant_id`, `agent_name`, `role=admin`, `exp`. `/mcp`, `/mcp/**`, `/mcp-skills/**`, `/mcp-data/**` 에서만 `Authorization: Bearer` 로 받고 그 테넌트로 정한다. 다른 경로는 401.
+
+### 1년 토큰 넣기 (공용 경로) [PRD-640, PRD-676]
+
+`PUT /api/v1/connections/{id}/account-token`(CR-196)이 공용 경로 연결이면 실행기 `PUT /v1/account-token` 에 `{company_account, token, by: "tenant"}` 를 보낸다. 실행기는 회사 폴더면 `token-managed-by` 를 보지 않는다. `GET` 도 같은 폴더를 묻는다.
+
+### Codex 기기 코드 로그인 [PRD-677]
+
+api(ADMIN, SUPER_ADMIN, 테넌트 키):
+
+| 순번 | 메서드 | 경로 | 성공 | 오류 |
+|---|---|---|---|---|
+| 1 | POST | `/api/v1/connections/{id}/codex-login` | 200 `{login_id, verification_url, user_code, expires_at}` | 400 `codex_login_not_server_runner`, 404 연결 없음, 409 `account_token_platform_managed`, 503 `cli_runner_unreachable:AGENT_OFFLINE:`, 502 `codex_login_start_failed` |
+| 2 | GET | `/api/v1/connections/{id}/codex-login/{login_id}` | 200 `{login_id, state, expires_at}`, `state` 는 `WAITING`, `DONE`, `FAILED`, `EXPIRED` | 404 |
+
+실행기(`X-Api-Key` 실행기 키):
+
+| 순번 | 메서드 | 경로 | 요청 | 성공 |
+|---|---|---|---|---|
+| 1 | POST | `/v1/codex-login` | `{config_dir, company_account, by}` | 200 api 1 과 같은 칸 |
+| 2 | GET | `/v1/codex-login/{login_id}` | - | 200 api 2 와 같은 칸 |
+| 3 | DELETE | `/v1/company-accounts/{company_account}` | - | 204. 그 회사 Claude, Codex 계정 폴더를 지운다(없어도 204) |
 
 ## 작성 가이드
 
