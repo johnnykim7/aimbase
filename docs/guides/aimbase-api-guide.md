@@ -1,6 +1,6 @@
 # Aimbase REST API 통합 가이드
 
-> **v3.49.4** | 2026-12-04 | Aimbase v8.18.0 기준
+> **v3.49.5** | 2026-12-04 | Aimbase v8.18.0 기준
 
 Swagger만으로는 알 수 없는 시나리오별 흐름, 파라미터 조합, 주의사항을 다룹니다.
 
@@ -713,6 +713,7 @@ curl -X POST "/api/v1/workflows/runs/{runId}/cancel?force=true"
 - **같은 엔드포인트**입니다. `force` 파라미터를 생략하면(또는 `false`) 기존 협조적 동작 그대로 — **하위호환**.
 - `force=true` 동작: 이 run 이 띄운 CLI worker(AGENT_CALL)를 **즉시 kill** 하고 run 을 **즉시 `cancelled`** 로 종료(스텝 경계까지 기다리지 않음). 응답 status 가 바로 `cancelled` 이므로 § 4-7 의 후속 폴링이 필요 없습니다.
 - 협조적 표식도 함께 남겨, worker 매핑을 못 찾는 경우(이미 종료/멀티노드)에도 다음 스텝 경계 폴백이 작동합니다.
+- 강제 취소로 `cancelled` 가 된 run 은 그 뒤 상태와 결과가 바뀌지 않습니다. 돌던 단계는 LLM 호출(검사 반복의 다음 회차, 재시도 포함)을 새로 띄우지 않고 기록 없이 멈추며, 끝 이벤트와 실행 회신(`_callback`)은 `cancelled` 한 번뿐입니다. 하위 워크플로우(SUB_WORKFLOW)로 돌던 자식 run 도 같이 멈춥니다. 취소 직전에 이미 `completed` 로 끝난 run 은 그대로 `completed` 를 돌려줍니다 [CR-216]
 - `pending_approval`/terminal 은 기본 cancel 과 동일하게 처리(force 무관).
 
 > 권장: 평상시엔 협조적 cancel(`force` 없음)을 쓰고, "취소를 눌렀는데 한참 안 멈춘다" 싶을 때 사용자에게 **강제 취소** 버튼을 노출하세요.
@@ -3714,6 +3715,7 @@ curl -X POST .../api/v1/conversations/purge -H "X-API-Key: $API_KEY" -H "Content
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.49.5 | 2026-12-04 | **CR-216 강제 취소의 끝 상태** (§ 4-7 강제 취소). `force=true` 로 취소된 run 은 그 뒤 LLM 호출을 새로 띄우지 않고 상태가 `completed` 로 바뀌지 않는다. 끝 이벤트와 회신은 한 번, 하위 워크플로우 자식 run 포함. 경로, 칸, 응답 모양은 그대로 |
 | v3.49.4 | 2026-12-04 | **CR-214 LLM_CALL 의 대화와 객체 값** (§ 4-1). LLM_CALL 은 요청마다 새 대화이고(CLI 연결 포함), 글 안에 넣는 객체와 목록 값은 JSON 으로 들어갑니다 |
 | v3.49.3 | 2026-12-03 | **CR-213 CLI 계정 사용 막힘 오류** (§ 25-3). 오류 머리 `cli_account_disabled`. 연결 묶음은 그 커넥션을 5분 빼고 다음으로 넘기고, 단일 커넥션 비실시간은 503 |
 | v3.49.2 | 2026-12-02 | **CR-213 예시 모델** (§ 28). 종료된 claude-sonnet-4-5 예시를 claude-sonnet-5-5 로 바꿈 |
