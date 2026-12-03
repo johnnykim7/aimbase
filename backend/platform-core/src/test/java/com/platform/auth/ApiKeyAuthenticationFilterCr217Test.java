@@ -27,7 +27,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /** CR-217 TC-AUTH-217-001: 회사 준비 키의 경로 제한과 정지, 삭제한 테넌트 키의 거절. */
-@DisplayName("API 키 인증 (CR-217, BIZ-319, BIZ-321)")
+@DisplayName("API 키 인증 (CR-217, BIZ-321, BIZ-323)")
 class ApiKeyAuthenticationFilterCr217Test {
 
     private static final String PREPARE_KEY = "plat-prepare";

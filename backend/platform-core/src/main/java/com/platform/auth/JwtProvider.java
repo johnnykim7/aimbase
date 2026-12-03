@@ -129,7 +129,7 @@ public class JwtProvider {
     public static final String TYPE_RUNNER_MCP = "runner_mcp";
 
     /**
-     * CR-217 BIZ-322: 공용 실행기의 CLI 가 서버 도구 통로(/mcp 등)에 실을 토큰. 요청한 회사 테넌트에 묶인다.
+     * CR-217 BIZ-324: 공용 실행기의 CLI 가 서버 도구 통로(/mcp 등)에 실을 토큰. 요청한 회사 테넌트에 묶인다.
      * 실행기 자기 키는 host 테넌트에 묶여 있어 CLI 에 넘기면 회사 자료 대신 host 자료를 본다.
      */
     public String generateRunnerMcpToken(String tenantId, String agentName, long ttlSeconds) {

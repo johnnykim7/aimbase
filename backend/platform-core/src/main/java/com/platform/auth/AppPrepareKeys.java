@@ -5,7 +5,7 @@ import com.platform.domain.master.ApiKeyEntity;
 import java.util.Map;
 
 /**
- * CR-217 BIZ-319: 소비앱 회사 준비 키.
+ * CR-217 BIZ-321: 소비앱 회사 준비 키.
  *
  * <p>테넌트가 없고 {@code scope.tenant_prepare=true} 인 API 키다. 이 키의 주체는 역할 {@link #ROLE} 이고
  * 권한 맵의 {@link #PERMISSION_DOMAIN_APP} 에 키의 소비앱을 싣는다. 회사 준비 창구({@link #PATH_PREFIX}) 밖은 부르지 못한다.</p>

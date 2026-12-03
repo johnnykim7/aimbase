@@ -16,7 +16,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * CR-217 PRD-675: 소비앱 회사 준비 창구. 회사 준비 키(BIZ-319)만 부른다. Master DB 만 본다(BIZ-024).
+ * CR-217 PRD-675: 소비앱 회사 준비 창구. 회사 준비 키(BIZ-321)만 부른다. Master DB 만 본다(BIZ-024).
  */
 @RestController
 @RequestMapping(AppPrepareKeys.PATH_PREFIX)

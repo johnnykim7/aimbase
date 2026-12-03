@@ -26,7 +26,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /** CR-217 TC-AUTH-217-002: 공용 실행기 CLI 의 도구 토큰. */
-@DisplayName("도구 토큰 인증 (CR-217, BIZ-322)")
+@DisplayName("도구 토큰 인증 (CR-217, BIZ-324)")
 class JwtAuthenticationFilterRunnerMcpTest {
 
     private final JwtProvider jwt = new JwtProvider("cr217-test-secret-cr217-test-secret-0123456789", 1_800_000, 604_800_000);

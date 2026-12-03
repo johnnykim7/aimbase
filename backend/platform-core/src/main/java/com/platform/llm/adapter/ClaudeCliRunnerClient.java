@@ -405,7 +405,7 @@ public class ClaudeCliRunnerClient {
         return sendAccountToken(endpoint, b, runnerApiKey);
     }
 
-    /** CR-217 BIZ-322: 그 회사의 Claude, Codex 계정 폴더를 지우라고 넘긴다. */
+    /** CR-217 BIZ-324: 그 회사의 Claude, Codex 계정 폴더를 지우라고 넘긴다. */
     public AccountTokenReply deleteCompanyAccount(AgentEndpoint endpoint, String companyAccount, String runnerApiKey)
             throws IOException, InterruptedException {
         HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(endpoint.runnerEndpoint() + "/v1/company-accounts/"

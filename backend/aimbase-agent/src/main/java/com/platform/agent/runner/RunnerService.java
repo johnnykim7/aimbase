@@ -112,7 +112,7 @@ public class RunnerService {
                 observeConsumer, turnTimeout, null);
     }
 
-    /** CR-217: 회사 요청의 도구 토큰(BIZ-322)을 넘기는 오버로드. Codex 는 턴마다 MCP 항목을 실어 일꾼을 갈지 않는다. */
+    /** CR-217: 회사 요청의 도구 토큰(BIZ-324)을 넘기는 오버로드. Codex 는 턴마다 MCP 항목을 실어 일꾼을 갈지 않는다. */
     public LLMResponse chatCodex(LLMRequest request, ClaudeCliCommandBuilder.ToolMode toolMode,
                                  String configDir, String systemPromptOverride, List<String> allowedTools,
                                  Consumer<String> deltaConsumer,
@@ -183,7 +183,7 @@ public class RunnerService {
                 turnTimeout, null);
     }
 
-    /** CR-217: 회사 요청의 도구 토큰(BIZ-322)을 넘기는 오버로드. null 이면 실행기 설정의 인증 그대로다. */
+    /** CR-217: 회사 요청의 도구 토큰(BIZ-324)을 넘기는 오버로드. null 이면 실행기 설정의 인증 그대로다. */
     public LLMResponse chat(LLMRequest request, ClaudeCliCommandBuilder.ToolMode toolMode,
                             String configDir, String systemPromptOverride, List<String> allowedTools,
                             boolean disallowSubagent, Boolean thinking, TurnTimeout turnTimeout,
@@ -246,7 +246,7 @@ public class RunnerService {
                 observeConsumer, disallowSubagent, thinking, thinkingConsumer, turnTimeout, null);
     }
 
-    /** CR-217: 회사 요청의 도구 토큰(BIZ-322)을 넘기는 오버로드. */
+    /** CR-217: 회사 요청의 도구 토큰(BIZ-324)을 넘기는 오버로드. */
     public LLMResponse chatStream(LLMRequest request, ClaudeCliCommandBuilder.ToolMode toolMode,
                                   String configDir, String systemPromptOverride,
                                   Consumer<String> deltaConsumer, List<String> allowedTools,

@@ -31,7 +31,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /** CR-217 TC-RUNROUTE-001: CLI 연결의 실행기 찾기. 자기 등록이 먼저이고 없으면 소비앱 공용 실행기다. */
-@DisplayName("CLI 연결의 실행기 찾기 (CR-217, BIZ-322)")
+@DisplayName("CLI 연결의 실행기 찾기 (CR-217, BIZ-324)")
 class ClaudeCliAdapterSharedRouteTest {
 
     private static final String AGENT = "cli-runner-bp-office";

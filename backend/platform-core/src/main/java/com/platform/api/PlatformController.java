@@ -110,7 +110,7 @@ public class PlatformController {
     @ResponseStatus(HttpStatus.CREATED)
     @Operation(summary = "테넌트 생성 (자동 프로비저닝)")
     public ApiResponse<TenantOnboardingResult> createTenant(@Valid @RequestBody TenantCreateRequest request) {
-        // CR-217 BIZ-320: DB 이름에 그대로 붙으므로 형식을 먼저 막는다.
+        // CR-217 BIZ-322: DB 이름에 그대로 붙으므로 형식을 먼저 막는다.
         if (!com.platform.tenant.TenantIdFormat.isPlatformId(request.tenantId())) {
             throw new ErrorCodeException(HttpStatus.BAD_REQUEST, "tenant_id_invalid");
         }

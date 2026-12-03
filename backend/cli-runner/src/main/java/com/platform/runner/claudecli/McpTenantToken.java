@@ -12,7 +12,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * CR-217 BIZ-322: 소비앱 공용 실행기로 온 회사 요청의 도구 토큰.
+ * CR-217 BIZ-324: 소비앱 공용 실행기로 온 회사 요청의 도구 토큰.
  *
  * <p>api 가 회사 테넌트에 묶어 서명한 토큰이다. CLI 에 넣는 MCP 설정에서 Aimbase 서버 항목의 인증을 이 토큰으로 바꿔
  * CLI 의 서버 도구가 host 테넌트가 아니라 회사 테넌트를 보게 한다. 실행기는 서명을 확인하지 않는다(서버가 한다).
@@ -68,7 +68,7 @@ public final class McpTenantToken {
         try {
             root = MAPPER.readValue(mcpConfig, MAP_TYPE);
         } catch (Exception e) {
-            throw new IllegalStateException("BIZ-322: MCP 설정을 읽지 못해 회사 도구 토큰을 넣지 못했습니다", e);
+            throw new IllegalStateException("BIZ-324: MCP 설정을 읽지 못해 회사 도구 토큰을 넣지 못했습니다", e);
         }
         if (!(root.get("mcpServers") instanceof Map<?, ?> rawServers)) return mcpConfig;
         Map<String, Object> servers = (Map<String, Object>) rawServers;
@@ -89,7 +89,7 @@ public final class McpTenantToken {
         try {
             return MAPPER.writeValueAsString(root);
         } catch (Exception e) {
-            throw new IllegalStateException("BIZ-322: 회사 도구 토큰을 넣은 MCP 설정을 만들지 못했습니다", e);
+            throw new IllegalStateException("BIZ-324: 회사 도구 토큰을 넣은 MCP 설정을 만들지 못했습니다", e);
         }
     }
 

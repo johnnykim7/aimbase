@@ -39,7 +39,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** CR-217 TC-RUN-217-001: 소비앱 공용 실행기의 회사 계정 폴더. */
-@DisplayName("실행기 회사 계정 폴더 (CR-217, BIZ-322)")
+@DisplayName("실행기 회사 계정 폴더 (CR-217, BIZ-324)")
 class RunnerCompanyAccountTest {
 
     private static final String KEY = "secret-test-key";

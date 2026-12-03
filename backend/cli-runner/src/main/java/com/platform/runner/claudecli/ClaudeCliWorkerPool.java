@@ -394,7 +394,7 @@ public class ClaudeCliWorkerPool {
     }
 
     /**
-     * CR-217: 소비앱 공용 실행기로 온 회사 요청의 도구 토큰을 일꾼에 싣는다(BIZ-322). 살아 있는 일꾼의 토큰 기한이
+     * CR-217: 소비앱 공용 실행기로 온 회사 요청의 도구 토큰을 일꾼에 싣는다(BIZ-324). 살아 있는 일꾼의 토큰 기한이
      * 한 시간 안이면 닫고 새 토큰으로 다시 띄운다. 새 일꾼은 첫 턴이라 api 가 보낸 대화 전체를 다시 넣는다(CR-173).
      */
     public ClaudeCliWorker getOrCreateMain(String runId, String model, String configDir,
@@ -600,7 +600,7 @@ public class ClaudeCliWorkerPool {
                 ClaudeCliWorker worker = workerFactory.create(model, parentSessionId, true, configDir);
                 worker.setRunId(runId); // CR-185: main 과 같은 대화 세션 머리글
                 synchronized (rw) {
-                    // CR-217: 회사 요청 run 의 갈래도 main 과 같은 회사 도구 토큰을 쓴다(BIZ-322)
+                    // CR-217: 회사 요청 run 의 갈래도 main 과 같은 회사 도구 토큰을 쓴다(BIZ-324)
                     if (rw.main != null) worker.setMcpTenantToken(rw.main.getMcpTenantToken());
                 }
                 worker.setSealedNativeTools(sealedNativeTools); // CR-126: main 과 동일 봉인 정책 적용

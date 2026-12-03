@@ -49,7 +49,7 @@ public class ChatWorkspaceAssigner {
         if (base == null || base.isBlank()) return null;
         try {
             Path chatRoot = Path.of(base, "chat").toAbsolutePath().normalize();
-            // CR-217 BIZ-322: 세션 id 는 테넌트 안에서만 겹치지 않는다. 여러 테넌트가 한 작업 폴더를 쓰면(소비앱 공용 실행기)
+            // CR-217 BIZ-324: 세션 id 는 테넌트 안에서만 겹치지 않는다. 여러 테넌트가 한 작업 폴더를 쓰면(소비앱 공용 실행기)
             // 같은 세션 id 의 두 회사가 한 폴더에서 서로의 파일을 보게 되므로 테넌트 폴더 아래에 잡는다.
             String tenantId = TenantContext.getTenantId();
             Path parent = tenantId != null && !tenantId.isBlank() ? chatRoot.resolve(tenantId).normalize() : chatRoot;

@@ -95,7 +95,7 @@ public class RunnerController {
             @org.springframework.web.bind.annotation.RequestParam(value = "company_account", required = false)
             String companyAccount) {
         verifyApiKey(apiKey);
-        // CR-217: 회사 계정 폴더면 그 폴더다(BIZ-322)
+        // CR-217: 회사 계정 폴더면 그 폴더다(BIZ-324)
         if (str(companyAccount) != null) {
             if (str(configDir) != null) {
                 throw new RunnerAccountTokenService.TokenRejected(400, CompanyAccounts.ERR_WITH_CONFIG_DIR);
@@ -151,7 +151,7 @@ public class RunnerController {
     }
 
     /**
-     * CR-217 BIZ-322: 그 회사의 Claude, Codex 계정 폴더를 지운다. 그 회사 일꾼과 기다리는 로그인을 먼저 닫는다.
+     * CR-217 BIZ-324: 그 회사의 Claude, Codex 계정 폴더를 지운다. 그 회사 일꾼과 기다리는 로그인을 먼저 닫는다.
      * 없으면 그대로 204 다.
      */
     @org.springframework.web.bind.annotation.DeleteMapping("/company-accounts/{companyAccount}")
@@ -339,7 +339,7 @@ public class RunnerController {
     }
 
     /**
-     * CR-217 BIZ-322: 이 요청의 계정 폴더. 회사 요청(company_account)이면 회사 계정 폴더이고, 연결의 config_dir 와 함께 오거나
+     * CR-217 BIZ-324: 이 요청의 계정 폴더. 회사 요청(company_account)이면 회사 계정 폴더이고, 연결의 config_dir 와 함께 오거나
      * 도구 토큰 없이 오면 거절한다. 토큰 없이 띄우면 CLI 가 실행기 키로 host 테넌트 자료를 보게 된다.
      */
     String accountDir(RunnerChatRequest req, String engine) {

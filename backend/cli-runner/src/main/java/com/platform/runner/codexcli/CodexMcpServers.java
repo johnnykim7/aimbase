@@ -41,7 +41,7 @@ public final class CodexMcpServers {
         return from(mcpConfigJson, workingDirectory, skillSet, runId, dataSessionId, channelTools, allowedTools, null);
     }
 
-    /** CR-217: 회사 요청이면 Aimbase 서버 항목의 인증을 회사 도구 토큰으로 바꾼다(BIZ-322). Claude 일꾼과 같다. */
+    /** CR-217: 회사 요청이면 Aimbase 서버 항목의 인증을 회사 도구 토큰으로 바꾼다(BIZ-324). Claude 일꾼과 같다. */
     public static List<CodexCliCommand.McpServer> from(String mcpConfigJson, String workingDirectory,
                                                        List<SkillRef> skillSet, String runId,
                                                        String dataSessionId, List<String> channelTools,

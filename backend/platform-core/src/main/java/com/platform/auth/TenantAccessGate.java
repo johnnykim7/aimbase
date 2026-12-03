@@ -7,7 +7,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 
 /**
- * CR-217 BIZ-321: 테넌트에 묶인 자격(API 키, 공용 실행기 도구 토큰)으로 온 요청을 인증 단계에서 끊는다.
+ * CR-217 BIZ-323: 테넌트에 묶인 자격(API 키, 공용 실행기 도구 토큰)으로 온 요청을 인증 단계에서 끊는다.
  *
  * <p>정지하면 테넌트 DB 연결을 캐시에서 빼므로, 걸러내지 않으면 요청이 테넌트 DB 를 찾다 {@code Unknown tenant} 로 실패한다.
  * 그 실패는 정지와 구분되지 않아 소비앱이 다시 시도할지 판단하지 못한다.</p>

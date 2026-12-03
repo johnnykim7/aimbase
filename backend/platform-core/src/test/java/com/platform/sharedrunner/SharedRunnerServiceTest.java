@@ -34,7 +34,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /** CR-217 TC-RUNROUTE-001: 소비앱 공용 실행기 지정과 찾기. */
-@DisplayName("소비앱 공용 실행기 (CR-217, BIZ-322)")
+@DisplayName("소비앱 공용 실행기 (CR-217, BIZ-324)")
 class SharedRunnerServiceTest {
 
     private static final String AGENT = "cli-runner-bp-office";

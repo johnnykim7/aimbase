@@ -40,7 +40,7 @@ public class ApiKeyController {
             @Valid @RequestBody CreateApiKeyRequest request,
             @AuthenticationPrincipal UserPrincipal principal) {
 
-        // CR-217 BIZ-319: 회사 준비 키는 테넌트가 없어야 한다. 테넌트가 있으면 그 테넌트 키가 소비앱 전체를 다루게 된다.
+        // CR-217 BIZ-321: 회사 준비 키는 테넌트가 없어야 한다. 테넌트가 있으면 그 테넌트 키가 소비앱 전체를 다루게 된다.
         if (AppPrepareKeys.isPrepareScope(request.scope())
                 && request.tenantId() != null && !request.tenantId().isBlank()) {
             throw new ErrorCodeException(HttpStatus.BAD_REQUEST, "tenant_prepare_key_has_tenant");

@@ -379,7 +379,7 @@ public class ClaudeCliAdapter implements LLMAdapter {
      * 찾다 끊긴다. 그래서 연결에 지정된 실행기가 먼저이고, 지정이 없는 연결만 user_ref 로 사용자 PC 실행기를 찾는다.
      */
     private Target resolveTarget() {
-        // CR-217: 연결에 지정된 실행기가 자기 테넌트에 없으면 소비앱 공용 실행기를 본다(BIZ-322).
+        // CR-217: 연결에 지정된 실행기가 자기 테넌트에 없으면 소비앱 공용 실행기를 본다(BIZ-324).
         // 헤더와 user_ref 경로는 자기 테넌트 실행기만 쓴다.
         String agentId = RequestContext.getAgentId();
         if ((agentId == null || agentId.isBlank()) && sharedRunners != null

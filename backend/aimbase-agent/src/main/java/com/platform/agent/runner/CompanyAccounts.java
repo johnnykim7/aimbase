@@ -13,10 +13,10 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
- * CR-217 BIZ-322: 소비앱 공용 실행기의 회사 계정 폴더.
+ * CR-217 BIZ-324: 소비앱 공용 실행기의 회사 계정 폴더.
  *
  * <p>회사 폴더는 기준 폴더 아래 회사 테넌트 ID 이름의 폴더이고, 처음 쓸 때 700 으로 만든다. 회사 테넌트 ID 는 회사 준비 형식
- * (BIZ-320)이어야 한다. 그 밖의 값은 폴더 밖을 가리킬 수 있어 받지 않는다.</p>
+ * (BIZ-322)이어야 한다. 그 밖의 값은 폴더 밖을 가리킬 수 있어 받지 않는다.</p>
  */
 public class CompanyAccounts {
 

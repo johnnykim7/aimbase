@@ -114,10 +114,10 @@ public class RunnerProperties {
     /** CR-196: 화면에서 넣은 토큰의 기한(일). setup-token 이 주는 기한과 같게 둔다. */
     private int tokenDays = 365;
 
-    /** CR-217 BIZ-322: 소비앱 공용 실행기의 회사 Claude 계정 폴더 기준. 회사 폴더는 그 아래 회사 테넌트 ID 다. */
+    /** CR-217 BIZ-324: 소비앱 공용 실행기의 회사 Claude 계정 폴더 기준. 회사 폴더는 그 아래 회사 테넌트 ID 다. */
     private String companyClaudeBase = "/home/appuser/.company-accounts/claude";
 
-    /** CR-217 BIZ-322: 회사 Codex 계정 폴더(CODEX_HOME) 기준. */
+    /** CR-217 BIZ-324: 회사 Codex 계정 폴더(CODEX_HOME) 기준. */
     private String companyCodexBase = "/home/appuser/.company-accounts/codex";
 
     /** CR-217 PRD-677: Codex 기기 코드 로그인을 기다리는 상한(초). Codex 기기 코드의 유효 시간과 같게 둔다. */

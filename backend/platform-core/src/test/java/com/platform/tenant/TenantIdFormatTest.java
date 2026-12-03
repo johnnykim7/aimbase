@@ -6,8 +6,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** CR-217 TC-APPT-004: 테넌트 ID 형식(BIZ-320). */
-@DisplayName("테넌트 ID 형식 (CR-217, BIZ-320)")
+/** CR-217 TC-APPT-004: 테넌트 ID 형식(BIZ-322). */
+@DisplayName("테넌트 ID 형식 (CR-217, BIZ-322)")
 class TenantIdFormatTest {
 
     @ParameterizedTest

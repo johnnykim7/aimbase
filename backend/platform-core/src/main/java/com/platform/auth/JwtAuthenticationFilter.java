@@ -101,7 +101,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 return;
             }
 
-            // CR-217 BIZ-322: 공용 실행기 CLI 의 도구 토큰. 서버 도구 통로에서만 받는다.
+            // CR-217 BIZ-324: 공용 실행기 CLI 의 도구 토큰. 서버 도구 통로에서만 받는다.
             if (JwtProvider.TYPE_RUNNER_MCP.equals(tokenType)) {
                 if (authenticateRunnerMcp(claims, request, response)) {
                     filterChain.doFilter(request, response);
@@ -261,8 +261,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     }
 
     /**
-     * CR-217 BIZ-322: 도구 토큰 인증. 토큰의 테넌트로 요청을 정한다. 통로 밖이면 401, 머리글 테넌트가 토큰과 다르면 403,
-     * 테넌트가 없거나 정지면 BIZ-321 과 같이 끊는다. 이어 가도 되면 true.
+     * CR-217 BIZ-324: 도구 토큰 인증. 토큰의 테넌트로 요청을 정한다. 통로 밖이면 401, 머리글 테넌트가 토큰과 다르면 403,
+     * 테넌트가 없거나 정지면 BIZ-323 과 같이 끊는다. 이어 가도 되면 true.
      */
     private boolean authenticateRunnerMcp(Claims claims, HttpServletRequest request,
                                           HttpServletResponse response) throws IOException {

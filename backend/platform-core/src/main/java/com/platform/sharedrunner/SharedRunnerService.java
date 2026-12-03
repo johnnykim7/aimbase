@@ -25,7 +25,7 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * CR-217 PRD-676, BIZ-322: 소비앱 공용 실행기.
+ * CR-217 PRD-676, BIZ-324: 소비앱 공용 실행기.
  *
  * <p>회사 테넌트의 CLI 연결이 {@code agent_name} 실행기를 자기 테넌트에 갖고 있지 않으면, 그 테넌트의 소비앱에 지정된
  * 공용 실행기(host 테넌트에 등록된 같은 이름의 실행기)를 쓴다. 이때 실행기에 회사 ID 와 그 회사에 묶인 도구 토큰을 실어

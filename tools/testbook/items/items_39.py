@@ -1,6 +1,6 @@
-# 영역 38 회사 준비 창구와 회사별 AI 연결 시험항목. 근거는 CR-217 문서 5절과 예외·경계 상황 표, T1-3 BIZ-319 ~ 322, T1-1 PRD-675 ~ 677 이다.
+# 영역 39 회사 준비 창구와 회사별 AI 연결 시험항목. 근거는 CR-217 문서 5절과 예외·경계 상황 표, T1-3 BIZ-321 ~ 322, T1-1 PRD-675 ~ 677 이다.
 # 고치기 전에는 회사 테넌트를 SUPER_ADMIN 로그인으로만 만들 수 있었고, 새 회사 테넌트에는 실행기가 없어 Claude CLI, Codex CLI 연결이 돌지 않았다.
-# 컨타 승인 문구 「회사 사이 자료가 섞이지 않는지 시험에 넣어 주세요」 는 IT-38-009 ~ 012, 014 가 본다.
+# 컨타 승인 문구 「회사 사이 자료가 섞이지 않는지 시험에 넣어 주세요」 는 IT-39-009 ~ 012, 014 가 본다.
 # 단위시험은 TC-APPT-001 ~ 005, TC-AUTH-217-001, 002, TC-RUNROUTE-001, 002, TC-RUN-217-001 ~ 003, TC-CODEXLOGIN-001 이다. 서버 판정 방식(probe)은 시험준비 단계에서 채운다.
 
 LOCAL = ('로컬 Aimbase api(bootRun, 개발기 DB)와 로컬 CLI 실행기가 돌고 있다. 플랫폼 관리자 로그인 토큰이 있고, '
@@ -12,7 +12,7 @@ SHARED = (LOCAL + '. host 테넌트에 로컬 실행기 cli-runner-bp-office 가
 
 ITEMS = [
 
-dict(id='IT-38-001', flow='회사 준비', kind='정상', title='회사 준비 키로 회사 테넌트를 만들고 키를 받아 그 키로 워크플로우를 등록한다',
+dict(id='IT-39-001', flow='회사 준비', kind='정상', title='회사 준비 키로 회사 테넌트를 만들고 키를 받아 그 키로 워크플로우를 등록한다',
      pre=LOCAL,
      steps='1. bp-office 회사 준비 키로 POST /api/v1/app-tenants {tenant_id: c_test_a, name: 시험회사A} 를 부른다\n'
            '2. POST /api/v1/app-tenants/c_test_a/api-keys {name: 회사키} 로 키를 받는다\n'
@@ -24,9 +24,9 @@ dict(id='IT-38-001', flow='회사 준비', kind='정상', title='회사 준비 �
             '4. domain_app=bp-office, admin_email 이 비어 있고 그 테넌트 DB users 가 0행이다',
      judge=['서버', '서버', '서버', '서버'],
      pair={1: [1], 2: [2], 3: [3], 4: [1, 4]},
-     req=['PRD-675', 'BIZ-319'], src=['CR-217'], pri='High'),
+     req=['PRD-675', 'BIZ-321'], src=['CR-217'], pri='High'),
 
-dict(id='IT-38-002', flow='회사 준비', kind='예외', title='형식 밖 테넌트 ID 는 만들지 않는다',
+dict(id='IT-39-002', flow='회사 준비', kind='예외', title='형식 밖 테넌트 ID 는 만들지 않는다',
      pre=LOCAL,
      steps='1. tenant_id 를 C_Test, c-test, ab, 51자, c_test\'x 로 각각 만들기를 부른다\n'
            '2. 개발기 master tenants 와 PostgreSQL DB 목록을 본다',
@@ -34,19 +34,19 @@ dict(id='IT-38-002', flow='회사 준비', kind='예외', title='형식 밖 테�
             '2. 그 이름의 테넌트 행과 aimbase_ DB 가 없다',
      judge=['서버', '서버'],
      pair={1: [1], 2: [2]},
-     req=['BIZ-320'], src=['CR-217'], pri='High'),
+     req=['BIZ-322'], src=['CR-217'], pri='High'),
 
-dict(id='IT-38-003', flow='회사 준비', kind='예외', title='같은 회사를 다시 만들면 이미 있음으로 받고 아무것도 바뀌지 않는다',
-     pre=LOCAL + '. IT-38-001 로 만든 c_test_a 가 있다',
+dict(id='IT-39-003', flow='회사 준비', kind='예외', title='같은 회사를 다시 만들면 이미 있음으로 받고 아무것도 바뀌지 않는다',
+     pre=LOCAL + '. IT-39-001 로 만든 c_test_a 가 있다',
      steps='1. 같은 키로 POST /api/v1/app-tenants {tenant_id: c_test_a, name: 다른이름} 을 두 번 부른다\n'
            '2. GET /api/v1/app-tenants/c_test_a 를 본다',
      expect='1. 두 번 다 200, created=false\n'
             '2. name 이 처음 이름 그대로이고 created_at 이 바뀌지 않았다',
      judge=['서버', '서버'],
      pair={1: [1], 2: [2]},
-     req=['BIZ-319'], src=['CR-217'], pri='High'),
+     req=['BIZ-321'], src=['CR-217'], pri='High'),
 
-dict(id='IT-38-004', flow='소비앱 경계', kind='예외', title='bp-office 회사 준비 키로 다른 소비앱 테넌트를 다루지 못한다',
+dict(id='IT-39-004', flow='소비앱 경계', kind='예외', title='bp-office 회사 준비 키로 다른 소비앱 테넌트를 다루지 못한다',
      pre=LOCAL + '. lexflow 회사 준비 키로 만든 테넌트 l_test_x 가 있다',
      steps='1. bp-office 회사 준비 키로 GET /api/v1/app-tenants 목록을 본다\n'
            '2. 같은 키로 l_test_x 조회, 정지, 삭제, 키 발급, 사용량을 부른다\n'
@@ -58,9 +58,9 @@ dict(id='IT-38-004', flow='소비앱 경계', kind='예외', title='bp-office �
             '4. active 이고 키 수가 그대로다',
      judge=['서버', '서버', '서버', '서버'],
      pair={1: [1], 2: [2], 3: [3], 4: [4]},
-     req=['BIZ-319', 'BIZ-024'], src=['CR-217'], pri='High'),
+     req=['BIZ-321', 'BIZ-024'], src=['CR-217'], pri='High'),
 
-dict(id='IT-38-005', flow='정지와 다시 사용', kind='정상', title='정지한 회사의 키는 403 tenant_suspended 이고 다시 사용하면 된다',
+dict(id='IT-39-005', flow='정지와 다시 사용', kind='정상', title='정지한 회사의 키는 403 tenant_suspended 이고 다시 사용하면 된다',
      pre=LOCAL + '. c_test_a 와 그 회사 키가 있다',
      steps='1. 회사 준비 키로 POST /api/v1/app-tenants/c_test_a/suspend 를 부른다\n'
            '2. 회사 키로 GET /api/v1/workflows, POST /api/v1/chat/completions, POST /api/v1/connections 를 부른다\n'
@@ -72,9 +72,9 @@ dict(id='IT-38-005', flow='정지와 다시 사용', kind='정상', title='정�
             '4. 200 status=active, 2 의 조회가 200',
      judge=['서버', '서버', '서버', '서버'],
      pair={1: [1], 2: [2], 3: [3], 4: [4]},
-     req=['BIZ-321', 'PRD-675'], src=['CR-217'], pri='High'),
+     req=['BIZ-323', 'PRD-675'], src=['CR-217'], pri='High'),
 
-dict(id='IT-38-006', flow='삭제', kind='정상', title='회사를 지우면 DB 와 키가 없어지고 그 키는 403 이다',
+dict(id='IT-39-006', flow='삭제', kind='정상', title='회사를 지우면 DB 와 키가 없어지고 그 키는 403 이다',
      pre=LOCAL + '. 시험용 회사 c_test_del 과 그 회사 키가 있다',
      steps='1. 회사 준비 키로 DELETE /api/v1/app-tenants/c_test_del 을 부른다\n'
            '2. 그 회사 키로 GET /api/v1/workflows 를 부른다\n'
@@ -86,9 +86,9 @@ dict(id='IT-38-006', flow='삭제', kind='정상', title='회사를 지우면 DB
             '4. 테넌트 행, 그 테넌트 키, aimbase_c_test_del DB 가 없다',
      judge=['서버', '서버', '서버', '서버'],
      pair={1: [1], 2: [2], 3: [3], 4: [4]},
-     req=['PRD-675', 'BIZ-321'], src=['CR-217'], pri='High'),
+     req=['PRD-675', 'BIZ-323'], src=['CR-217'], pri='High'),
 
-dict(id='IT-38-007', flow='회사 키', kind='정상', title='회사 키를 더 발급하고 폐기하면 폐기한 키만 끊긴다',
+dict(id='IT-39-007', flow='회사 키', kind='정상', title='회사 키를 더 발급하고 폐기하면 폐기한 키만 끊긴다',
      pre=LOCAL + '. c_test_a 와 그 회사 키 하나가 있다',
      steps='1. POST /api/v1/app-tenants/c_test_a/api-keys 로 키를 하나 더 받는다\n'
            '2. GET /api/v1/app-tenants/c_test_a/api-keys 를 본다\n'
@@ -100,7 +100,7 @@ dict(id='IT-38-007', flow='회사 키', kind='정상', title='회사 키를 더 
      pair={1: [1], 2: [2], 3: [3]},
      req=['PRD-675'], src=['CR-217'], pri='Medium'),
 
-dict(id='IT-38-008', flow='사용량', kind='정상', title='회사 사용량에 그 달 토큰과 실행, 실패 수가 나온다',
+dict(id='IT-39-008', flow='사용량', kind='정상', title='회사 사용량에 그 달 토큰과 실행, 실패 수가 나온다',
      pre=LOCAL + '. c_test_a 에 이번 달 성공 실행 하나와 실패 실행 하나가 있다',
      steps='1. GET /api/v1/app-tenants/c_test_a/usage 를 부른다\n'
            '2. from=2026-01&to=2027-01 로 부른다\n'
@@ -112,7 +112,7 @@ dict(id='IT-38-008', flow='사용량', kind='정상', title='회사 사용량에
      pair={1: [1], 2: [2], 3: [3]},
      req=['PRD-675'], src=['CR-217'], pri='Medium'),
 
-dict(id='IT-38-009', flow='회사 AI 연결', kind='정상', title='회사 Claude 연결은 공용 실행기의 그 회사 계정 폴더로 돈다',
+dict(id='IT-39-009', flow='회사 AI 연결', kind='정상', title='회사 Claude 연결은 공용 실행기의 그 회사 계정 폴더로 돈다',
      pre=SHARED,
      steps='1. A 키로 A 의 Claude CLI 연결에 대화 하나를 보낸다\n'
            '2. 실행기 기록과 회사 계정 폴더를 본다\n'
@@ -122,9 +122,9 @@ dict(id='IT-38-009', flow='회사 AI 연결', kind='정상', title='회사 Claud
             '3. cli_account_token_missing:<회사 기준 폴더>/c_test_c 로 실패한다',
      judge=['서버', '서버', '서버'],
      pair={1: [1], 2: [2], 3: [3]},
-     req=['PRD-676', 'BIZ-322', 'BIZ-283'], src=['CR-217'], pri='High'),
+     req=['PRD-676', 'BIZ-324', 'BIZ-283'], src=['CR-217'], pri='High'),
 
-dict(id='IT-38-010', flow='회사 사이 경계', kind='예외', title='회사 A 키로 회사 B 의 자료를 볼 수 없다',
+dict(id='IT-39-010', flow='회사 사이 경계', kind='예외', title='회사 A 키로 회사 B 의 자료를 볼 수 없다',
      pre=SHARED + '. B 에 워크플로우와 실행 기록이 있다',
      steps='1. A 키로 GET /api/v1/workflows, /api/v1/connections, /api/v1/workflows/runs 를 부른다\n'
            '2. 같은 요청에 X-Tenant-Id: c_test_b 머리글을 붙인다\n'
@@ -134,9 +134,9 @@ dict(id='IT-38-010', flow='회사 사이 경계', kind='예외', title='회사 A
             '3. 403',
      judge=['서버', '서버', '서버'],
      pair={1: [1], 2: [2], 3: [3]},
-     req=['BIZ-003', 'BIZ-319'], src=['CR-217'], pri='High'),
+     req=['BIZ-003', 'BIZ-321'], src=['CR-217'], pri='High'),
 
-dict(id='IT-38-011', flow='회사 사이 경계', kind='예외', title='공용 실행기에서 회사 A 의 CLI 가 부른 Aimbase 도구는 A 의 자료만 본다',
+dict(id='IT-39-011', flow='회사 사이 경계', kind='예외', title='공용 실행기에서 회사 A 의 CLI 가 부른 Aimbase 도구는 A 의 자료만 본다',
      pre=SHARED + '. A, B, host 테넌트에 이름이 다른 워크플로우가 하나씩 있다. A 의 연결은 워크플로우 목록 도구를 쓸 수 있다',
      steps='1. A 키로 A 연결에 「워크플로우 목록 도구로 목록을 보여 줘」 를 보낸다\n'
            '2. 실행기가 띄운 CLI 의 MCP 설정(실행기 기록의 설정 요약)을 본다\n'
@@ -146,9 +146,9 @@ dict(id='IT-38-011', flow='회사 사이 경계', kind='예외', title='공용 �
             '3. 도구 호출 테넌트가 c_test_a 다',
      judge=['서버', '서버', '서버'],
      pair={1: [1], 2: [2], 3: [3]},
-     req=['BIZ-322'], src=['CR-217'], pri='High'),
+     req=['BIZ-324'], src=['CR-217'], pri='High'),
 
-dict(id='IT-38-012', flow='회사 사이 경계', kind='예외', title='두 회사가 같은 대화 번호를 써도 일꾼과 계정 폴더가 섞이지 않는다',
+dict(id='IT-39-012', flow='회사 사이 경계', kind='예외', title='두 회사가 같은 대화 번호를 써도 일꾼과 계정 폴더가 섞이지 않는다',
      pre=SHARED,
      steps='1. A 키와 B 키로 같은 session_id(같은값-1)를 실어 각자 연결에 대화를 동시에 보낸다\n'
            '2. 실행기 기록의 실행 번호와 계정 폴더를 본다\n'
@@ -158,9 +158,9 @@ dict(id='IT-38-012', flow='회사 사이 경계', kind='예외', title='두 회�
             '3. 토큰은 A 폴더에 들어가고 대화도 A 폴더로 돈다. B 폴더 토큰 파일 시각이 바뀌지 않았다',
      judge=['서버', '서버', '서버'],
      pair={1: [1], 2: [2], 3: [3]},
-     req=['BIZ-322'], src=['CR-217'], pri='High'),
+     req=['BIZ-324'], src=['CR-217'], pri='High'),
 
-dict(id='IT-38-013', flow='회사 AI 연결', kind='정상', title='회사 Codex 연결은 기기 코드 로그인으로 그 회사 계정을 붙인다',
+dict(id='IT-39-013', flow='회사 AI 연결', kind='정상', title='회사 Codex 연결은 기기 코드 로그인으로 그 회사 계정을 붙인다',
      pre=SHARED + '. A 에 agent_name=cli-runner-bp-office 인 Codex CLI 연결이 있다. 로컬 실행기에 codex 가 깔려 있다',
      steps='1. A 키로 POST /api/v1/connections/{A Codex 연결}/codex-login 을 부른다\n'
            '2. 받은 주소에서 시험 ChatGPT 계정으로 코드를 넣고 GET .../codex-login/{login_id} 를 본다\n'
@@ -172,9 +172,9 @@ dict(id='IT-38-013', flow='회사 AI 연결', kind='정상', title='회사 Codex
             '4. state=EXPIRED 이고 codex login 프로세스가 남지 않는다',
      judge=['사람', '사람', '서버', '서버'],
      pair={1: [1], 2: [2], 3: [3], 4: [4]},
-     req=['PRD-677', 'BIZ-322'], src=['CR-217'], pri='High'),
+     req=['PRD-677', 'BIZ-324'], src=['CR-217'], pri='High'),
 
-dict(id='IT-38-014', flow='기존 동작', kind='회귀', title='host 테넌트 자신의 CLI 연결은 지금처럼 돈다',
+dict(id='IT-39-014', flow='기존 동작', kind='회귀', title='host 테넌트 자신의 CLI 연결은 지금처럼 돈다',
      pre=SHARED + '. host 테넌트에 config_dir 가 있는 Claude CLI 연결이 있다',
      steps='1. host 테넌트 키로 그 연결에 대화를 보낸다\n'
            '2. 실행기 기록의 계정 폴더와 MCP 인증을 본다\n'
@@ -186,7 +186,7 @@ dict(id='IT-38-014', flow='기존 동작', kind='회귀', title='host 테넌트 
      pair={1: [1], 2: [2], 3: [3]},
      req=['PRD-676', 'PRD-640'], src=['CR-217', 'CR-196'], pri='High'),
 
-dict(id='IT-38-015', flow='개발기 반영', kind='정상', title='59 에서 bp-office 회사 준비부터 회사 Claude 대화까지 이어진다',
+dict(id='IT-39-015', flow='개발기 반영', kind='정상', title='59 에서 bp-office 회사 준비부터 회사 Claude 대화까지 이어진다',
      pre='59 에 CR-217 api 와 bp-office 실행기가 반영됐고 공용 실행기 지정과 bp-office 회사 준비 키가 있다',
      steps='1. 회사 준비 키로 시험 회사를 만들고 키를 받는다\n'
            '2. 회사 키로 Claude CLI 연결과 연결 묶음을 만들고 1년 토큰을 넣는다\n'

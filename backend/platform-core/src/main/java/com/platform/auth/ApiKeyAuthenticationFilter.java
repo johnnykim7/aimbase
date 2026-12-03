@@ -116,7 +116,7 @@ public class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
                 return null;
             }
 
-            // CR-217 BIZ-319: 회사 준비 키는 회사 준비 창구만 부르고 테넌트를 정하지 않는다.
+            // CR-217 BIZ-321: 회사 준비 키는 회사 준비 창구만 부르고 테넌트를 정하지 않는다.
             if (AppPrepareKeys.isPrepareKey(apiKeyEntity)) {
                 if (!AppPrepareKeys.isPreparePath(request.getRequestURI())) {
                     throw new KeyRejected(HttpServletResponse.SC_FORBIDDEN, "tenant_prepare_key_scope");
@@ -128,7 +128,7 @@ public class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
                         Map.of(AppPrepareKeys.PERMISSION_DOMAIN_APP, apiKeyEntity.getDomainApp()));
             }
 
-            // CR-217 BIZ-321: 정지하거나 지운 테넌트의 키는 테넌트 DB 에 가기 전에 끊는다.
+            // CR-217 BIZ-323: 정지하거나 지운 테넌트의 키는 테넌트 DB 에 가기 전에 끊는다.
             if (apiKeyEntity.getTenantId() != null) {
                 TenantAccessGate.Rejection rejection = TenantAccessGate.check(tenantRepository, apiKeyEntity.getTenantId());
                 if (rejection != null) {

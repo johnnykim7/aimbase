@@ -82,7 +82,7 @@ public class RunnerAccountTokenService {
         return out;
     }
 
-    /** CR-217: 회사 계정 폴더에 넣는다. 이 실행기의 {@code token-managed-by} 와 상관없다(BIZ-322). */
+    /** CR-217: 회사 계정 폴더에 넣는다. 이 실행기의 {@code token-managed-by} 와 상관없다(BIZ-324). */
     public Map<String, Object> putCompany(Path companyDir, String token, String by) {
         write(companyDir, token, by);
         return describeCompany(companyDir);

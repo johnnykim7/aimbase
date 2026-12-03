@@ -3343,7 +3343,7 @@ CR-074(NAT 우회) 통합 후 위젯에서 채팅 호출 시 헤더 매번 명�
 - **상태**: 진행중 (2026-12-04 `dev` 병합, `main` 병합 PR #5, 운영 3PL 설치 스크립트 반영. 운영 브랜치 정리 대기)
 
 ### CR-217 | 회사 준비 창구와 회사별 AI 연결
-- **대상 기능 ID**: PRD-675(신규), PRD-676(신규), PRD-677(신규), PRD-640, BIZ-319(신규), BIZ-320(신규), BIZ-321(신규), BIZ-322(신규)
+- **대상 기능 ID**: PRD-675(신규), PRD-676(신규), PRD-677(신규), PRD-640, BIZ-321(신규), BIZ-322(신규), BIZ-323(신규), BIZ-324(신규)
 - **변경 타입**: 신규
 - **원본 요구사항**: [origins/원본_요구사항_CR217_회사_준비_창구_20261204.md](origins/원본_요구사항_CR217_회사_준비_창구_20261204.md) (컨타 bp-office-90389 브리핑, bp-office CR-067 요청서 703b746e)
 - **변경 내용**: 소비앱 서버가 회사 준비 키로 자기 소비앱 테넌트를 만들고 다루는 창구, 정지한 테넌트 키의 403, 테넌트 ID 형식, 소비앱 공용 실행기(회사 계정 폴더, 실행 번호 나눔, 도구 토큰), Codex 기기 코드 로그인 창구
@@ -3351,7 +3351,7 @@ CR-074(NAT 우회) 통합 후 위젯에서 채팅 호출 시 헤더 매번 명�
 - **영향 모듈**: platform-core 인증(`ApiKeyAuthenticationFilter`, `JwtAuthenticationFilter`, `SecurityConfig`), 새 회사 준비와 공용 실행기 컨트롤러, `TenantOnboardingService`, `ClaudeCliAdapter`, `ClaudeCliRunnerClient`, `CliAccountTokenService`, aimbase-agent `RunnerController`, `RunnerAccountTokenService`, cli-runner `ClaudeCliWorker`, `ClaudeCliWorkerPool`, Codex 일꾼
 - **영향도**: High (테넌트 인증과 CLI 실행기 경로가 바뀐다)
 - **영향 범위**: CR-023(소비앱 메타), CR-025(API 키), CR-086(테넌트 머리글), CR-096(임퍼소네이션), CR-103(agent_name 라우팅), CR-156(실행기 등록), CR-196(1년 토큰), CR-210, CR-212(Codex), CR-215(회사 DB 조회 도구)
-- **영향 설계서**: T1-1 v7.35(PRD-675 ~ 677), T1-3 v5.37(BIZ-319 ~ 322), T1-5 v1.6(Tenant 정지 설명, CodexLogin), T1-7 v3.44(CR-217 묶음), T1-10 v1.15(용어 5), T3-1 v4.34(app_shared_runners, global_config 키, tenants 회사 준비 행), T3-2 v7.38(회사 준비 창구, 공용 실행기 지정, 실행기 요청 칸, 도구 토큰, Codex 로그인), T3-5 v4.40(TC-APPT-001 ~ 005 외 8), 시험 영역 38(IT-38-001 ~ 015)
+- **영향 설계서**: T1-1 v7.35(PRD-675 ~ 677), T1-3 v5.37(BIZ-321 ~ 322), T1-5 v1.6(Tenant 정지 설명, CodexLogin), T1-7 v3.44(CR-217 묶음), T1-10 v1.15(용어 5), T3-1 v4.34(app_shared_runners, global_config 키, tenants 회사 준비 행), T3-2 v7.38(회사 준비 창구, 공용 실행기 지정, 실행기 요청 칸, 도구 토큰, Codex 로그인), T3-5 v4.40(TC-APPT-001 ~ 005 외 8), 시험 영역 39(IT-39-001 ~ 015)
 - **영향 없음 확인**: T1-4(정책 없음), T1-6(이벤트 없음, 동기 호출만), T2-1(새 라이브러리 없음, JWT 는 있음), T2-2(구현 규약 그대로), T3-3, T3-4(화면 없음)
 - **상태**: 설계완료 (2026-12-04)
 

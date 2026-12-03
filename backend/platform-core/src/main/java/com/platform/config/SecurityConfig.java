@@ -103,7 +103,7 @@ public class SecurityConfig {
                 // CLI 요청을 가로챈다. 아래 /api/v1/** 인증을 받고, 테넌트 키의 테넌트에 등록된다(BIZ-126).
                 // RBAC
                 .requestMatchers("/api/v1/platform/**").hasRole("SUPER_ADMIN")
-                // CR-217 BIZ-319: 소비앱 회사 준비 창구는 회사 준비 키만
+                // CR-217 BIZ-321: 소비앱 회사 준비 창구는 회사 준비 키만
                 .requestMatchers("/api/v1/app-tenants", "/api/v1/app-tenants/**").hasRole("APP_PREPARE")
                 .requestMatchers("/api/v1/apps/*/auth/**").permitAll()
                 .requestMatchers("/api/v1/apps/**").authenticated()

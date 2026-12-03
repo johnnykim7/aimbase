@@ -16,7 +16,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** CR-217 TC-RUN-217-002, TC-RUN-217-003: 회사 요청의 도구 토큰을 MCP 설정에 넣는 규칙과 일꾼을 다시 띄우는 기준. */
-@DisplayName("회사 도구 토큰 (CR-217, BIZ-322)")
+@DisplayName("회사 도구 토큰 (CR-217, BIZ-324)")
 class McpTenantTokenTest {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();

@@ -5,7 +5,7 @@ import jakarta.persistence.*;
 import java.time.OffsetDateTime;
 
 /**
- * CR-217 BIZ-322: 소비앱 공용 실행기 지정. 그 소비앱의 회사 테넌트가 {@code agent_name} 실행기를 자기 테넌트에 갖고 있지 않으면
+ * CR-217 BIZ-324: 소비앱 공용 실행기 지정. 그 소비앱의 회사 테넌트가 {@code agent_name} 실행기를 자기 테넌트에 갖고 있지 않으면
  * host 테넌트에 등록된 같은 이름의 실행기를 쓴다.
  */
 @Entity

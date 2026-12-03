@@ -4303,7 +4303,7 @@ data: {"approval_id": "5d0c2a7e-...", "status": "approved", "decided_at": "2026-
 
 설계 상세: [CR-217_회사_준비_창구와_회사별_AI_연결.md](CR-217_회사_준비_창구와_회사별_AI_연결.md) 5절. 응답은 모두 `ApiResponse<T>` 이다.
 
-### 회사 준비 창구 [PRD-675, BIZ-319, BIZ-320]
+### 회사 준비 창구 [PRD-675, BIZ-321, BIZ-322]
 
 인증: 회사 준비 키(`X-API-Key`, 테넌트 없음, `scope.tenant_prepare=true`). 역할 `APP_PREPARE` 만. Master DB 만 본다(사용량의 실행 수만 그 테넌트 DB).
 
@@ -4322,13 +4322,13 @@ data: {"approval_id": "5d0c2a7e-...", "status": "approved", "decided_at": "2026-
 
 공통 오류: 403 인증 없음(키 없음, 모르는 키, 폐기한 키, 삭제한 회사의 키. 본문은 플랫폼 공통 `{timestamp, status, error, path}`), 403 `tenant_prepare_key_scope`(회사 준비 키가 다른 경로를 부름), 403 회사 준비 키가 아닌 주체.
 
-플랫폼 키 발급 `POST /api/v1/platform/api-keys` 는 `scope.tenant_prepare=true` 와 `tenantId` 가 함께 오면 400 `tenant_prepare_key_has_tenant`. 플랫폼 테넌트 만들기 `POST /api/v1/platform/tenants` 는 BIZ-320 플랫폼 형식이 아니면 400 `tenant_id_invalid`.
+플랫폼 키 발급 `POST /api/v1/platform/api-keys` 는 `scope.tenant_prepare=true` 와 `tenantId` 가 함께 오면 400 `tenant_prepare_key_has_tenant`. 플랫폼 테넌트 만들기 `POST /api/v1/platform/tenants` 는 BIZ-322 플랫폼 형식이 아니면 400 `tenant_id_invalid`.
 
-### 정지한 테넌트 키 [BIZ-321]
+### 정지한 테넌트 키 [BIZ-323]
 
 테넌트에 묶인 API 키, 도구 토큰으로 온 모든 요청: 테넌트가 `active` 가 아니면 403 `{"status":"ERROR","message":"tenant_suspended"}`, 키는 있는데 테넌트 행이 없으면 401(외래키로 생기지 않지만 막아 둔다). 지운 테넌트의 키는 키가 지워져 403 인증 없음.
 
-### 공용 실행기 지정 [PRD-676, BIZ-322]
+### 공용 실행기 지정 [PRD-676, BIZ-324]
 
 인증: SUPER_ADMIN(`/api/v1/platform/**`).
 
@@ -4338,7 +4338,7 @@ data: {"approval_id": "5d0c2a7e-...", "status": "approved", "decided_at": "2026-
 | 2 | PUT | `/api/v1/platform/app-shared-runners/{domain_app}/{agent_name}` | `{host_tenant_id, runner_api_key}` | 200 1 의 한 줄 | 400 빈 값, 404 host 테넌트 없음 |
 | 3 | DELETE | `/api/v1/platform/app-shared-runners/{domain_app}/{agent_name}` | - | 204. 없어도 204 | - |
 
-### 실행기 요청 칸 (공용 경로) [BIZ-322]
+### 실행기 요청 칸 (공용 경로) [BIZ-324]
 
 api 가 실행기 `/v1/chat`, `/v1/chat/stream` 에 더 싣는 칸. 자기 테넌트 실행기 경로는 싣지 않는다.
 
@@ -4350,7 +4350,7 @@ api 가 실행기 `/v1/chat`, `/v1/chat/stream` 에 더 싣는 칸. 자기 테�
 
 실행기 오류: 400 `company_account_invalid`, 400 `company_account_with_config_dir`, 400 `mcp_tenant_token_required`.
 
-### 도구 토큰 [BIZ-322]
+### 도구 토큰 [BIZ-324]
 
 JWT `type=runner_mcp`, `tenant_id`, `agent_name`, `role=admin`, `exp`. `/mcp`, `/mcp/**`, `/mcp-skills/**`, `/mcp-data/**` 에서만 `Authorization: Bearer` 로 받고 그 테넌트로 정한다. 다른 경로는 401.
 
