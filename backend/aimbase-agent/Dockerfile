@@ -30,9 +30,11 @@ RUN mkdir -p -m 755 /etc/apt/keyrings && \
 #   aimbase 는 도구를 새로 만들지 않고 "런타임을 깔아주는" 역할만 한다.
 #   fonts-nanum: pptx/pdf 한글 깨짐 방지(reportlab/python-pptx 렌더 시 한글 폰트 필요).
 #   --break-system-packages: bookworm(PEP 668) 외부 관리 환경에서 전역 pip 설치 허용(러너 전용 이미지라 안전).
+#   pymysql: AXOPM AI 코치 연결의 지시문이 Bash 의 python3 로 AXOPM MariaDB 를 읽기 전용 계정으로 조회한다(CR-221).
+#     이미지에 mysql 클라이언트가 없어서 지시문이 pymysql 을 쓰게 되어 있다.
 RUN apt-get update && apt-get install -y python3 python3-pip fonts-nanum && \
     pip install --no-cache-dir --break-system-packages \
-        python-pptx openpyxl reportlab python-docx && \
+        python-pptx openpyxl reportlab python-docx pymysql && \
     apt-get clean && rm -rf /var/lib/apt/lists/*
 
 # Claude Code CLI 설치 (Runner 가 spawn 하는 바이너리)
