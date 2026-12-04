@@ -699,13 +699,27 @@ class ClaudeCliWorkerTest {
                 "headers":{"Authorization":"ApiKey plat-secret-1","X-Aimbase-Agent-Id":"a1"}},
                 "tool":{"command":"npx","env":{"TOKEN":"secret-2"}}}}""";
 
-        List<String> logged = ClaudeCliWorker.redactMcpConfig(List.of("claude", "--mcp-config", mcp, "--model", "m"));
+        List<String> logged = ClaudeCliWorker.redactForLog(List.of("claude", "--mcp-config", mcp, "--model", "m"));
 
         assertThat(logged.get(2)).doesNotContain("plat-secret-1", "secret-2", "a1")
                 .contains("http://h:8181/mcp", "[REDACTED]");
         assertThat(logged).containsSubsequence("claude", "--mcp-config").endsWith("--model", "m");
-        assertThat(ClaudeCliWorker.redactMcpConfig(List.of("--mcp-config", "not json")))
+        assertThat(ClaudeCliWorker.redactForLog(List.of("--mcp-config", "not json")))
                 .containsExactly("--mcp-config", "[REDACTED]");
+    }
+
+    @Test
+    @DisplayName("CR-222 시작_기록은_지시문_글을_남기지_않고_글자_수만_남긴다")
+    void cr222_start_log_keeps_only_prompt_length() {
+        String prompt = "conn = pymysql.connect(user='ro', password='db-secret-3')";
+        String append = "rule with token-4";
+
+        List<String> logged = ClaudeCliWorker.redactForLog(List.of(
+                "claude", "--system-prompt", prompt, "--append-system-prompt", append, "--model", "m"));
+
+        assertThat(String.join(" ", logged)).doesNotContain("db-secret-3", "token-4", "pymysql");
+        assertThat(logged).containsExactly("claude", "--system-prompt", "(" + prompt.length() + " chars)",
+                "--append-system-prompt", "(" + append.length() + " chars)", "--model", "m");
     }
 
     @Test
