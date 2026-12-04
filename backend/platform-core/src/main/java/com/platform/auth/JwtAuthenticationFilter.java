@@ -4,6 +4,8 @@ import com.platform.domain.RoleEntity;
 import com.platform.domain.UserEntity;
 import com.platform.repository.RoleRepository;
 import com.platform.repository.UserRepository;
+import com.platform.domain.master.TenantAdminEntity;
+import com.platform.repository.master.TenantAdminRepository;
 import com.platform.repository.master.TenantRepository;
 import com.platform.tenant.TenantContext;
 import io.jsonwebtoken.Claims;
@@ -24,6 +26,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 /**
  * JWT Bearer 토큰 인증 필터.
@@ -40,6 +43,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     /** CR-217: 도구 토큰의 테넌트가 정지했거나 없는지 본다. null 이면 도구 토큰을 받지 않는다. */
     private final TenantRepository tenantRepository;
 
+    /** CR-220: 플랫폼, 소비앱 관리 창구의 주체를 찾는다. null 이면 두 창구에서 access 토큰을 받지 않는다. */
+    private final TenantAdminRepository tenantAdminRepository;
+
     public JwtAuthenticationFilter(JwtProvider jwtProvider,
                                    UserRepository userRepository,
                                    RoleRepository roleRepository) {
@@ -50,10 +56,19 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                                    UserRepository userRepository,
                                    RoleRepository roleRepository,
                                    TenantRepository tenantRepository) {
+        this(jwtProvider, userRepository, roleRepository, tenantRepository, null);
+    }
+
+    public JwtAuthenticationFilter(JwtProvider jwtProvider,
+                                   UserRepository userRepository,
+                                   RoleRepository roleRepository,
+                                   TenantRepository tenantRepository,
+                                   TenantAdminRepository tenantAdminRepository) {
         this.jwtProvider = jwtProvider;
         this.userRepository = userRepository;
         this.roleRepository = roleRepository;
         this.tenantRepository = tenantRepository;
+        this.tenantAdminRepository = tenantAdminRepository;
     }
 
     @Override
@@ -120,9 +135,17 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             String email = claims.get("email", String.class);
             String path = request.getRequestURI();
 
-            // Platform/App API는 TenantContext가 없으므로 JWT claims만으로 인증
             if (path.startsWith("/api/v1/platform") || path.startsWith("/api/v1/apps/")) {
-                UserPrincipal principal = new UserPrincipal(userId, email, tenantId, role, Map.of());
+                // CR-220 BIZ-327: 두 창구의 역할은 토큰 글이 아니라 플랫폼 관리자 표에서 읽는다.
+                // 회사 사용자 토큰의 역할은 회사가 정한 역할 번호라 플랫폼 역할 이름을 흉내 낼 수 있다.
+                TenantAdminEntity admin = activePlatformAdmin(userId);
+                if (admin == null) {
+                    log.warn("Access token subject is not an active platform admin, path={}", path);
+                    filterChain.doFilter(request, response);
+                    return;
+                }
+                String adminRole = admin.getRole() != null ? admin.getRole() : PlatformRoles.SUPER_ADMIN;
+                UserPrincipal principal = new UserPrincipal(userId, admin.getEmail(), tenantId, adminRole, Map.of());
                 var authentication = new UsernamePasswordAuthenticationToken(
                         principal, null, principal.getAuthorities());
                 authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
@@ -179,6 +202,22 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         }
 
         filterChain.doFilter(request, response);
+    }
+
+    /** 토큰 주체가 활성 플랫폼 관리자면 그 행, 아니면 null. 회사 사용자 번호는 플랫폼 관리자 번호와 겹치지 않는다. */
+    private TenantAdminEntity activePlatformAdmin(String subject) {
+        if (tenantAdminRepository == null || subject == null) {
+            return null;
+        }
+        UUID id;
+        try {
+            id = UUID.fromString(subject);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+        return tenantAdminRepository.findById(id)
+                .filter(a -> Boolean.TRUE.equals(a.getIsActive()))
+                .orElse(null);
     }
 
     /**
