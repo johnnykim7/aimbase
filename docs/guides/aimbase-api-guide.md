@@ -1,6 +1,6 @@
 # Aimbase REST API 통합 가이드
 
-> **v3.51.0** | 2026-12-04 | Aimbase v8.18.0 기준
+> **v3.51.1** | 2026-12-04 | Aimbase v8.18.0 기준
 
 Swagger만으로는 알 수 없는 시나리오별 흐름, 파라미터 조합, 주의사항을 다룹니다.
 
@@ -642,12 +642,20 @@ run **단건** 조회 2종 — `GET /api/v1/workflows/{id}/runs/{runId}` 과 `GE
 |---|---|---|
 | `message` | 늘 | 사람이 읽을 사유 |
 | `kind` | 실패 종류가 있을 때만 | `USAGE_LIMIT`: CLI 계정(Claude, Codex) 사용 한도. `TIMEOUT`: AGENT_CALL 단계 `timeout_ms` 초과나 실행기 턴 시한. 재시도가 있으면 마지막 시도의 종류 |
+| `resetsAt` | `kind` 가 `USAGE_LIMIT` 이고 시각을 알 때만 | 한도가 풀리는 시각, ISO-8601 UTC(`2026-12-03T12:43:00Z`). 지난 시각도 그대로 싣는다 (CR-219) |
 | `step`, `error` | 단계가 예외로 실패 | 단계 id, `message` 와 같은 글(예전부터 있던 칸) |
 | `reason` 과 그 칸 | 사유 코드로 끝남 | 승인 거절, 승인 시한 초과, 하위 워크플로우 사람 입력, 단계 예산 초과. `kind` 는 없다 |
 
 ```json
 {"step": "review_proposal", "message": "Step 'review_proposal' failed after 1 attempt(s): AGENT_CALL failed: turn timeout after 600s",
  "error": "Step 'review_proposal' failed after 1 attempt(s): AGENT_CALL failed: turn timeout after 600s", "kind": "TIMEOUT"}
+```
+
+한도 실패는 풀리는 시각을 `resetsAt` 에 싣습니다(CR-219). `kind` 가 `USAGE_LIMIT` 이고 시각을 알 때만 있고, ISO-8601 UTC 입니다. Codex 는 한도 문구의 시각을 읽은 것이라 문구에 시각이 없으면 칸이 없습니다.
+
+```json
+{"step": "judge_review_issues", "message": "Step 'judge_review_issues' failed after 1 attempt(s): AGENT_CALL failed: com.platform.llm.adapter.CliAccountLimitedException: cli_account_limited:resets_at=1796301780:type=usage_limit:",
+ "error": "(message 와 같은 글)", "kind": "USAGE_LIMIT", "resetsAt": "2026-12-03T12:43:00Z"}
 ```
 
 - `kind` 가 없으면 그 밖의 실패입니다. 새 종류가 더해질 수 있으니 모르는 값은 「그 밖」 으로 다루세요
@@ -2405,7 +2413,7 @@ LLM_CALL, AGENT_CALL 단계 config 에 `skills` 를 적습니다. 워크플로�
 | 순번 | 메시지 머리 | 뜻 | 비실시간 HTTP |
 |---|---|---|---|
 | 1 | `connection_group_unavailable:retry_after=<ISO-8601>` | 고를 수 있는 커넥션이 없다. 가장 먼저 풀리는 시각 | 503 |
-| 2 | `cli_account_limited:resets_at=<epoch 초>:type=<한도 종류>:` | CLI 계정 한도. 그룹이 아닌 단일 커넥션 요청이면 그대로 돌려준다 | 503 |
+| 2 | `cli_account_limited:resets_at=<epoch 초>:type=<한도 종류>:` | CLI 계정 한도. 그룹이 아닌 단일 커넥션 요청이면 그대로 돌려준다. Codex 는 한도 문구의 `try again at <시각>` 을 실행기 시간대로 읽어 채우고 읽지 못하면 비운다 (CR-219) | 503 |
 | 3 | `cli_account_token_missing:<계정 폴더>` | CLI 계정에 1년 토큰이 없다. 그룹은 그 커넥션을 5분 빼고 다음으로 넘기고, 단일 커넥션 요청이면 그대로 돌려준다. 다시 보내도 같고 Aimbase 담당이 토큰을 넣어야 풀린다 (CR-196) | 503 |
 | 4 | `cli_account_token_expired:<계정 폴더>:expires_at=<ISO-8601>` | CLI 계정의 1년 토큰 기한이 지났다. 나머지는 3 과 같다 (CR-196) | 503 |
 | 5 | `cli_account_disabled:<계정 폴더>: <CLI 안내>` | CLI 계정의 조직이 Claude Code 구독 사용을 막았다. 그룹은 그 커넥션을 5분 빼고 다음으로 넘기고, 단일 커넥션 요청이면 그대로 돌려준다. 다시 보내도 같고 그 계정의 관리자가 조직 설정이나 구독을 고쳐야 풀린다 (CR-213) | 503 |
@@ -3821,6 +3829,7 @@ curl -X POST /api/v1/connections \
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.51.1 | 2026-12-04 | **CR-219 한도가 풀리는 시각** (§ 4-6, § 25-3). run 실패 결과 `error` 에 `resetsAt`(`kind` 가 `USAGE_LIMIT` 이고 시각을 알 때, ISO-8601 UTC)을 싣는다. Codex 한도 머리의 `resets_at` 을 문구의 시각으로 채운다. 경로와 다른 칸은 그대로 |
 | v3.51.0 | 2026-12-04 | **CR-217 회사 준비 창구와 회사별 AI 연결** (§ 43). 회사 준비 키로 회사 테넌트 만들기, 정지, 삭제, 키 발급, 사용량. 회사 키의 테넌트 고정과 정지 거절. 소비앱 공용 실행기에서 회사별 Claude 1년 토큰과 Codex 기기 코드 로그인 |
 | v3.50.0 | 2026-12-04 | **CR-215 회사 시스템 DB 연결과 읽기** (§ 42). DATABASE 연결 등록과 비밀번호 가림, 실제 접속과 쓰기 권한을 보는 연결 시험, LLM_CALL `db_connections` 와 서버 도구 `company_db_query` |
 | v3.49.5 | 2026-12-04 | **CR-216 강제 취소의 끝 상태** (§ 4-7 강제 취소). `force=true` 로 취소된 run 은 그 뒤 LLM 호출을 새로 띄우지 않고 상태가 `completed` 로 바뀌지 않는다. 끝 이벤트와 회신은 한 번, 하위 워크플로우 자식 run 포함. 경로, 칸, 응답 모양은 그대로 |

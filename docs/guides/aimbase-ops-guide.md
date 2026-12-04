@@ -1,6 +1,6 @@
 # Aimbase 운용 가이드
 
-> **v3.52.0** | 2026-12-04 | Aimbase v8.18.0 기준
+> **v3.52.1** | 2026-12-04 | Aimbase v8.18.0 기준
 
 Aimbase 플랫폼을 운영하기 위한 관리자 가이드입니다.
 소비앱 연동은 [aimbase-api-guide.md](aimbase-api-guide.md)를 참조하세요.
@@ -482,7 +482,7 @@ Claude Code 스킬 묶음(`.skill`, `.zip`)을 그대로 올려 모든 테넌트
 
 - Codex 는 실행기 안에서 읽기 전용으로 돌고 셸, 웹 검색, 파일 쓰기가 꺼져 있다. 도구는 연결의 `exposed_tools` 안의 서버 MCP 도구만 쓴다. 워크플로우 `LLM_CALL` 단계는 도구 없이 돈다(CR-212)
 - 실행기 설정: `AIMBASE_RUNNER_CODEX_BINARY`(기본 `codex`), `AIMBASE_RUNNER_CODEX_MAX_PROCESSES`(동시 Codex 프로세스 상한, 기본 0 은 상한 없음), `AIMBASE_RUNNER_CODEX_DISABLED_FEATURES`(끌 기능 목록, 비우면 기본 목록). 턴 시한은 Claude 와 같은 `AIMBASE_RUNNER_TURN_TIMEOUT_SECONDS` 다
-- 구독 사용 한도에 걸리면 실행 결과가 failed, `error.kind = USAGE_LIMIT` 이고 실행기 기록에 Codex 원문이 남는다. 로그인이 풀렸으면 3 을 다시 한다
+- 구독 사용 한도에 걸리면 실행 결과가 failed, `error.kind = USAGE_LIMIT` 이고 실행기 기록에 Codex 원문이 남는다. 한도가 풀리는 시각은 `error.resetsAt`(UTC)에 실린다. 실행기가 Codex 문구의 시각을 실행기 시간대로 읽은 것이고, 지금 59 와 우진비드 실행기는 모두 UTC 다. 문구에 시각이 없으면 칸이 없다 [CR-219]. 로그인이 풀렸으면 3 을 다시 한다
 
 ### 2-10. 운영 3PL 서버의 회사용 Aimbase [CR-162]
 
@@ -2471,6 +2471,7 @@ psql -U platform -h localhost -p 5432 aimbase_master \
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.52.1 | 2026-12-04 | **CR-219 Codex 한도가 풀리는 시각** (Codex CLI 연결). 한도 실패 run 의 `error.resetsAt` 과 실행기 시간대 |
 | v3.52.0 | 2026-12-04 | **CR-217 소비앱 회사 준비 키와 공용 실행기** (§ 2-24). 회사 준비 키 발급, 공용 실행기 지정, bp-office 실행기의 회사 계정 폴더 볼륨, `cli.shared-runner.mcp-token-ttl-hours`, CLI 사용 테넌트 설정 |
 | v3.51.0 | 2026-12-04 | **CR-215 회사 시스템 DB 연결** (§ 3-1). DATABASE 연결, 비밀번호 가림, 쓰기 권한을 보는 연결 시험, 플랫폼 설정 `company-db.*` |
 | v3.50.1 | 2026-12-04 | **CR-216 토큰 스크립트** (시나리오 H). `cli-token.py` 가 좁은 터미널에서 꺾여 찍힌 토큰과 두 줄로 붙여 넣은 토큰을 이어 받는다 |

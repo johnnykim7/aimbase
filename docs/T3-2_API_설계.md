@@ -1,6 +1,6 @@
 # T3-2. API 설계서
 
-> 설계 버전: 7.39 | 최종 수정: 2026-12-04 | 관련 CR: CR-009, CR-010, CR-011, CR-012, CR-014, CR-015, CR-016, CR-017, CR-018, CR-019, CR-021, CR-025, CR-029, CR-031, CR-032, CR-033, CR-035, CR-036, CR-038, CR-147, CR-149, CR-150, CR-154, CR-156, CR-161, CR-164, CR-165, CR-166, CR-167, CR-168, CR-169, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-194, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192, CR-210, CR-212, CR-213, CR-215, CR-217
+> 설계 버전: 7.40 | 최종 수정: 2026-12-04 | 관련 CR: CR-009, CR-010, CR-011, CR-012, CR-014, CR-015, CR-016, CR-017, CR-018, CR-019, CR-021, CR-025, CR-029, CR-031, CR-032, CR-033, CR-035, CR-036, CR-038, CR-147, CR-149, CR-150, CR-154, CR-156, CR-161, CR-164, CR-165, CR-166, CR-167, CR-168, CR-169, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-194, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192, CR-210, CR-212, CR-213, CR-215, CR-217, CR-219
 > DEF-001 반영: 모든 POST/PUT 엔드포인트에 요청 스키마(필수/선택 필드, 타입, 예시) 명시
 
 > **프로젝트**: Aimbase
@@ -391,7 +391,7 @@ CLI 연결(Claude CLI, Codex CLI)이면 실행기 요청에 `data_session_id`(ru
 
 - 비실시간 응답 본문과 스트림 끝 사건(`type: result`)에 `engine` 을 싣는다. 서버 api 는 `codex` 로 보낸 요청에 `codex` 가 돌아오지 않으면(옛 실행기) 실패로 돌린다
 - `tool_choice`(선택, CR-212): `none` 이면 Codex 턴에 MCP 서버를 하나도 붙이지 않는다(워크플로우 LLM_CALL). 그 밖의 값과 없음은 지금과 같다. Claude 엔진은 읽지 않고, 서버 api 도 Claude 연결 요청에는 싣지 않는다. 이 칸을 모르는 옛 실행기는 무시한다
-- Codex 의 실패는 `{"error": "<Codex 원문>"}`, 사용 한도는 위 표 2 의 `cli_account_limited:resets_at=:type=usage_limit:`(재개 시각 비움), 턴 시한은 `turn timeout after <초>s` 다
+- Codex 의 실패는 `{"error": "<Codex 원문>"}`, 사용 한도는 위 표 2 의 `cli_account_limited:resets_at=<초>:type=usage_limit:` 이다. 초는 문구의 `try again at <시각>` 을 실행기 JVM 시간대로 읽은 것이고 읽지 못하면 비운다(CR-219), 턴 시한은 `turn timeout after <초>s` 다
 - 턴 시한은 Claude 일꾼과 같다. `turn_timeout_ms`(CR-192)를 실었으면 받은 때부터 세고 상한으로 줄이는 것도 같다
 - 취소(`/v1/cancel`), 멈춤(`/v1/interrupt`)은 run 번호로 두 CLI 를 함께 찾는다. 요청 칸은 그대로다
 
@@ -3157,6 +3157,7 @@ run 조회(`GET /api/v1/workflows/runs/{runId}` 등), 실행 끝 콜백, 실행 
 |---|---|---|
 | `message` | 늘 | 사람이 읽을 사유 |
 | `kind` | 실패 종류가 있을 때 | `USAGE_LIMIT`(CLI 계정 사용 한도, 실패 사유에 `cli_account_limited:`), `TIMEOUT`(AGENT_CALL 단계 `timeout_ms` 초과나 실행기 턴 시한 `turn timeout after`). 그 밖의 실패는 칸이 없다. 재시도가 있으면 마지막 시도의 종류 |
+| `resetsAt` | `kind` 가 `USAGE_LIMIT` 이고 한도 머리의 `resets_at` 이 숫자일 때 | 한도가 풀리는 시각, ISO-8601 UTC(`2026-12-03T12:43:00Z`). AGENT_CALL 하위 실행 실패는 사유의 머리에서 읽는다. 지난 시각도 그대로 싣는다. 그 밖에는 칸이 없다 (CR-219) |
 | `step`, `error` | 예외로 끝난 실패 | 단계 id(단계 실패일 때), `message` 와 같은 글(기존 칸) |
 | `reason` 과 그 칸들 | 사유 코드로 끝난 실패 | 사람 승인 거절(`reason`, `detail`), 승인 시한 초과(`approval_timeout`), 하위 워크플로우 사람 입력, 단계 예산 초과(`budget`, `lastStep`). `kind` 는 없다 |
 
