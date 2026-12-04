@@ -5,6 +5,7 @@ import com.platform.auth.JwtAuthenticationFilter;
 import com.platform.auth.JwtProvider;
 import com.platform.mcp.admin.AdminMcpTenantGuard;
 import com.platform.repository.master.ApiKeyRepository;
+import com.platform.repository.master.TenantAdminRepository;
 import com.platform.repository.RoleRepository;
 import com.platform.repository.UserRepository;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -38,11 +39,14 @@ public class SecurityConfig {
     private final UserRepository userRepository;
     private final RoleRepository roleRepository;
     private final ApiKeyRepository apiKeyRepository;
+    private final TenantAdminRepository tenantAdminRepository;
 
     public SecurityConfig(JwtProvider jwtProvider,
                           UserRepository userRepository,
                           RoleRepository roleRepository,
-                          ApiKeyRepository apiKeyRepository) {
+                          ApiKeyRepository apiKeyRepository,
+                          TenantAdminRepository tenantAdminRepository) {
+        this.tenantAdminRepository = tenantAdminRepository;
         this.jwtProvider = jwtProvider;
         this.userRepository = userRepository;
         this.roleRepository = roleRepository;
@@ -57,7 +61,8 @@ public class SecurityConfig {
     @Bean
     @ConditionalOnProperty(name = "security.enabled", havingValue = "true", matchIfMissing = true)
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
-        var jwtFilter = new JwtAuthenticationFilter(jwtProvider, userRepository, roleRepository);
+        var jwtFilter = new JwtAuthenticationFilter(jwtProvider, userRepository, roleRepository,
+                tenantAdminRepository);
         var apiKeyFilter = new ApiKeyAuthenticationFilter(userRepository, roleRepository, apiKeyRepository);
 
         http
@@ -92,8 +97,8 @@ public class SecurityConfig {
                 // CLI 요청을 가로챈다. 아래 /api/v1/** 인증을 받고, 테넌트 키의 테넌트에 등록된다(BIZ-126).
                 // RBAC
                 .requestMatchers("/api/v1/platform/**").hasRole("SUPER_ADMIN")
-                .requestMatchers("/api/v1/apps/*/auth/**").permitAll()
-                .requestMatchers("/api/v1/apps/**").authenticated()
+                // CR-220 BIZ-326: 앱 관리자 로그인이 없어 App Admin 토큰이 만들어지지 않는다. 소비앱 관리 창구는 최고 관리자만
+                .requestMatchers("/api/v1/apps/**").hasRole("SUPER_ADMIN")
                 .requestMatchers("/api/v1/admin/**").hasAnyRole("ADMIN", "SUPER_ADMIN")
                 // 그 외 API — 인증 필요
                 // CR-196: 1년 토큰과 만료 알림 수신자는 테넌트 관리자만 (PRD-646)
