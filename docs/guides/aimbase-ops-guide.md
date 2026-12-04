@@ -1,6 +1,6 @@
 # Aimbase 운용 가이드
 
-> **v3.53.0** | 2026-12-04 | Aimbase v8.18.0 기준
+> **v3.53.1** | 2026-12-05 | Aimbase v8.18.0 기준
 
 Aimbase 플랫폼을 운영하기 위한 관리자 가이드입니다.
 소비앱 연동은 [aimbase-api-guide.md](aimbase-api-guide.md)를 참조하세요.
@@ -1190,6 +1190,7 @@ AXOPM 상용 서버(13.125.153.225, `/opt/axopm/aimbase`)의 Aimbase 입니다. 
 | 5 | Redis | AXOPM 앱과 같은 인스턴스라 Aimbase 는 1번 DB 를 씁니다 |
 | 6 | 플랫폼 관리자 | `platform-admin@aimbase.local`. 비밀번호는 서버 `secrets/admin-password` |
 | 7 | 테넌트 자료 | 59.8.160.12 에서 `scripts/axopm-tenant-copy.sh` 로 옮겼습니다. 이력은 서버 `deploy-backup/tenant-copy.log` |
+| 8 | 코치 DB 접속값 [CR-222] | `agent.env` 의 `AXOPM_DB_HOST`(host.docker.internal), `AXOPM_DB_PORT`(3306), `AXOPM_DB_USER`(axopm_coach_ro), `AXOPM_DB_PASSWORD`, `AXOPM_DB_NAME`(axopm). 실행기가 띄우는 CLI 가 이 환경변수를 물려받고, 코치 연결 지시문은 변수 이름만 적어 `os.environ` 으로 읽게 합니다. 비밀번호는 `secrets/axopm-coach-db-password` 에 두고 AXOPM MariaDB 계정과 같은 값입니다. 지시문에 비밀번호를 글로 적지 않습니다. 실행기 기록과 대화 기록에 그대로 남습니다 |
 
 **처음 세우는 순서**:
 
@@ -1197,6 +1198,7 @@ AXOPM 상용 서버(13.125.153.225, `/opt/axopm/aimbase`)의 Aimbase 입니다. 
 2. `AXOPM_COMMIT=origin/main ./deploy.sh axopm-rag-pipeline`, 이어서 `axopm-be`. 문서 해석기 이미지는 처음 빌드에 시간이 걸립니다.
 3. `ACCOUNT=<계정 폴더> scripts/axopm-tenant-copy.sh` 로 59 의 `axopm_companyA` 를 옮깁니다. 앱 정식 연동키와 관리 도구 키, 연결, 지식 소스, 워크플로우 ID 가 그대로라 앱은 주소만 바꿉니다. 실행기 전용 키는 이때 이 서버에서 발급해 `agent.env` 에 넣습니다.
 4. `AXOPM_COMMIT=origin/main ./deploy.sh axopm-agent` 로 실행기를 올립니다.
+   실행기를 올리기 전에 `agent.env` 에 코치 DB 접속값 다섯(위 표 8)을 서버 안에서 적습니다.
 5. 실행기 계정에 1년 토큰을 넣습니다(§ 2-22). 사람이 칩니다.
    ```bash
    ssh -t -i ~/.ssh/axopm-prod.pem ubuntu@13.125.153.225 'cd /opt/axopm/aimbase && bash build/chaws-bootstrap.sh token aimbase-agent <계정>'
@@ -1210,7 +1212,7 @@ AXOPM 상용 서버(13.125.153.225, `/opt/axopm/aimbase`)의 Aimbase 입니다. 
 | 증상 | 확인 |
 |---|---|
 | CLI 연결이 「실행기를 찾지 못함」 | 실행기 기록의 `Aimbase registration` 줄. 403 이면 `agent.env` 의 실행기 전용 키가 이 서버 master 에 없는 것 |
-| 코치 답이 AXOPM 자료를 못 읽음 | 코치 연결 지시문의 주소가 `host.docker.internal` 인지, AXOPM MariaDB 에 읽기 전용 계정이 있는지 |
+| 코치 답이 AXOPM 자료를 못 읽음 | 실행기 컨테이너에 `AXOPM_DB_` 환경변수 다섯이 있는지(`docker exec aimbase-aimbase-agent-1 env` 를 이름만 걸러 봅니다), `secrets/axopm-coach-db-password` 가 AXOPM MariaDB 읽기 전용 계정 비밀번호와 같은지. `agent.env` 를 고치면 실행기를 다시 만들어야 반영됩니다 |
 | 지식 검색이 비어 있음 | `rag-pipeline` 이 healthy 인지. 처음 검색 때 임베딩 모델을 받습니다(볼륨 `hf-cache`) |
 
 ---
@@ -2507,6 +2509,7 @@ psql -U platform -h localhost -p 5432 aimbase_master \
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.53.1 | 2026-12-05 | **CR-222 코치 DB 접속값** (§ 2-25). 코치 연결 지시문의 DB 비밀번호를 실행기 환경변수 `AXOPM_DB_*` 로 옮김, 처음 세우는 순서와 증상 표 보완. 실행기 기록은 지시문을 글자 수로만 남김 |
 | v3.53.0 | 2026-12-04 | **CR-221 AXOPM AWS 서버** (§ 2-25). 서버 정의와 compose, 처음 세우는 순서, 59 에서 `axopm_companyA` 를 옮기는 스크립트와 다시 맞추기, 관리 API 터널 |
 | v3.52.1 | 2026-12-04 | **CR-219 Codex 한도가 풀리는 시각** (Codex CLI 연결). 한도 실패 run 의 `error.resetsAt` 과 실행기 시간대 |
 | v3.52.0 | 2026-12-04 | **CR-217 소비앱 회사 준비 키와 공용 실행기** (§ 2-24). 회사 준비 키 발급, 공용 실행기 지정, bp-office 실행기의 회사 계정 폴더 볼륨, `cli.shared-runner.mcp-token-ttl-hours`, CLI 사용 테넌트 설정 |

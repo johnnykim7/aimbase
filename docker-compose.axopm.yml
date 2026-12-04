@@ -118,6 +118,7 @@ services:
       AGENT_RUNNER_ENDPOINT: http://aimbase-agent:8290
     mem_limit: 2g
     # 코치 연결의 CLI 가 host.docker.internal:3306 으로 AXOPM MariaDB 를 읽기 전용 계정으로 조회한다.
+    # 접속값은 agent.env 의 AXOPM_DB_* 이고 CLI 가 환경변수로 물려받는다. 지시문에는 변수 이름만 둔다(CR-222).
     extra_hosts: ["host.docker.internal:host-gateway"]
     volumes:
       - ./workspace:/data/workspace
