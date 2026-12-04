@@ -130,12 +130,9 @@ if ! dst "grep -Eq '^NOTIFICATION_API_KEY=.+' $DST_DIR/api.env"; then
   echo "[AWS] api.env 에 NOTIFICATION_API_KEY 를 넣음"
 fi
 
-echo "[AWS] 자료 보내기"
-dst "rm -rf $DST_DIR/transfer && mkdir -m 700 $DST_DIR/transfer"
-dst_send "$WORK/tenant.dump" "$WORK/storage.tar" "$WORK/tenants.csv" "$WORK/subscriptions.csv" \
-  "$WORK/user_tenant_map.csv" "$WORK/api_keys.csv" "$WORK/global_config.csv" "$WORK/master.sql" "$DST:$DST_DIR/transfer/"
-
-dst "bash -s -- '$ACCOUNT' '$TENANT' '$TENANT_DB' '$OLD_DB_HOST' '$NEW_DB_HOST' '$INFRA_COMPOSE' '$STAMP'" <<'REMOTE'
+# 서버에서 돌릴 복원 순서. 표준 입력으로 넘기면 그 안의 docker compose exec 가 나머지 줄을 입력으로 삼켜
+# 중간에서 조용히 끝나므로 파일로 보내 돌린다(2026-12-04 첫 실행).
+cat > "$WORK/restore.sh" <<'REMOTE'
 set -euo pipefail
 umask 077
 ACCOUNT=$1 TENANT=$2 TENANT_DB=$3 OLD_DB_HOST=$4 NEW_DB_HOST=$5 INFRA_COMPOSE=$6 STAMP=$7
@@ -237,6 +234,15 @@ COUNTS=$(echo "select 'embeddings=' || (select count(*) from embeddings) || ' wo
 echo "[AWS] $COUNTS"
 mkdir -p deploy-backup
 echo "$STAMP 59 에서 받은 $TENANT 복원. $COUNTS" >> deploy-backup/tenant-copy.log
+echo "[AWS] 복원 끝"
 REMOTE
+
+echo "[AWS] 자료 보내기"
+dst "rm -rf $DST_DIR/transfer && mkdir -m 700 $DST_DIR/transfer"
+dst_send "$WORK/tenant.dump" "$WORK/storage.tar" "$WORK/tenants.csv" "$WORK/subscriptions.csv" "$WORK/user_tenant_map.csv" \
+  "$WORK/api_keys.csv" "$WORK/global_config.csv" "$WORK/master.sql" "$WORK/restore.sh" "$DST:$DST_DIR/transfer/"
+dst "bash $DST_DIR/transfer/restore.sh '$ACCOUNT' '$TENANT' '$TENANT_DB' '$OLD_DB_HOST' '$NEW_DB_HOST' '$INFRA_COMPOSE' '$STAMP'" < /dev/null \
+  | tee "$WORK/restore.log"
+grep -q '^\[AWS\] 복원 끝$' "$WORK/restore.log" || { echo "서버 복원이 끝까지 돌지 않았습니다. 위 기록을 보세요."; exit 1; }
 
 echo "옮김 완료. 59 에서 받기 시작한 시각 $STAMP 까지의 자료입니다."
