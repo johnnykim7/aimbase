@@ -1078,7 +1078,7 @@ flowchart LR
 | PRD-670, BIZ-128 | 실행기: Codex 한도 문구의 `try again at <시각>` 을 실행기 시간대로 읽어 한도 머리 `resets_at` 채우기 | - | 단위시험 TC-CODEX-005, 018 | 실행기 | 구현완료 |
 | PRD-671, BIZ-309 | api: 실행 오류 `resetsAt`(USAGE_LIMIT 이고 머리 시각이 숫자일 때, AGENT_CALL 사유 포함) | - | 단위시험 TC-WFERR-003 | BE | 구현완료 |
 | (확인) | 로컬 실행기(한도 문구를 내는 가짜 Codex)와 로컬 api 로 run 조회 `error.resetsAt` | 위 둘 | CR 문서 8.2 | BE+실행기 | 로컬 확인 |
-| (배포) | 59 api, 실행기 / 우진비드 AWS 실행기 / 우진비드 AWS api | 컨타 승인 | 59 jar 대조, 우진비드 Codex 한도 run 의 `error.resetsAt` | 인프라 | 59 완료(12-04 16:11), 우진비드 대기 |
+| (배포) | 59 api, 실행기 / 우진비드 AWS 실행기 / 우진비드 AWS api | 컨타 승인 | 59 jar 대조, 우진비드 Codex 한도 run 의 `error.resetsAt` | 인프라 | 59 완료(12-04 16:11), 우진비드 실행기 완료(12-04 18:02), 우진비드 api 대기 |
 | (레포 간) | 입찰대행 CR-220: `error.resetsAt` 읽기 | 반영 뒤 | 입찰대행 창 | 입찰대행 | 진행중 |
 
 ---
