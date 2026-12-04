@@ -38,6 +38,12 @@ public class WorkflowEngine {
 
     private static final Logger log = LoggerFactory.getLogger(WorkflowEngine.class);
 
+    /**
+     * CR-218 BIZ-325: 공용 워크플로우 실행 기록의 워크플로우 번호 접두사. 실행 기록 표의 외래키(테넌트 V99)가
+     * 이 접두사로 시작하는 번호를 테넌트 워크플로우 번호로 보지 않으므로, 테넌트 워크플로우 번호로는 쓸 수 없다.
+     */
+    public static final String PLATFORM_WORKFLOW_ID_PREFIX = "platform:";
+
     private static final String WORKFLOW_APPROVAL_CHANNEL = "workflow";
     private static final String APPROVAL_PENDING = "pending";
 
@@ -441,6 +447,11 @@ public class WorkflowEngine {
         return saved;
     }
 
+    /** CR-218 BIZ-325: 공용 워크플로우를 바로 실행하거나 하위로 부를 때 실행 기록에 남기는 워크플로우 번호. */
+    public static String platformWorkflowRunId(String platformWorkflowId) {
+        return PLATFORM_WORKFLOW_ID_PREFIX + platformWorkflowId;
+    }
+
     /**
      * 플랫폼 공용 워크플로우 실행.
      * Master DB의 PlatformWorkflowEntity를 사용하며, 실행 기록(WorkflowRunEntity)은 현재 테넌트 DB에 저장.
@@ -449,7 +460,7 @@ public class WorkflowEngine {
                                               Map<String, Object> input, String sessionId) {
         // PlatformWorkflowEntity → WorkflowEntity로 변환 (기존 DAG 엔진 재사용)
         WorkflowEntity proxy = new WorkflowEntity();
-        proxy.setId("platform:" + platform.getId());
+        proxy.setId(platformWorkflowRunId(platform.getId()));
         proxy.setName(platform.getName());
         proxy.setSteps(platform.getSteps());
         proxy.setErrorHandling(platform.getErrorHandling());
@@ -618,7 +629,7 @@ public class WorkflowEngine {
                                                       UUID parentRunId,
                                                       String parentStepId,
                                                       String sessionId) {
-        String workflowId = "platform:" + platform.getId();
+        String workflowId = platformWorkflowRunId(platform.getId());
 
         // PlatformWorkflowEntity → WorkflowEntity 프록시 (executePlatform 과 동일 변환)
         WorkflowEntity proxy = new WorkflowEntity();
