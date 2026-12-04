@@ -118,7 +118,14 @@ class JwtAuthenticationFilterTenantMatchTest {
 
     @Test
     void platformPath_skipsTenantMatch() throws Exception {
-        MockHttpServletRequest request = req("/api/v1/platform/tenants", accessToken("tenant-1"));
+        // CR-220: 플랫폼 경로는 플랫폼 관리자 토큰만 인증한다
+        var admins = mock(com.platform.repository.master.TenantAdminRepository.class);
+        var admin = new com.platform.domain.master.TenantAdminEntity();
+        admin.setEmail("admin@aimbase.local");
+        when(admins.findById(admin.getId())).thenReturn(Optional.of(admin));
+        filter = new JwtAuthenticationFilter(jwtProvider, userRepository, roleRepository, admins);
+        String token = jwtProvider.generateAccessToken(admin.getId().toString(), admin.getEmail(), "tenant-1", "USER");
+        MockHttpServletRequest request = req("/api/v1/platform/tenants", token);
         MockHttpServletResponse response = new MockHttpServletResponse();
         FilterChain chain = mock(FilterChain.class);
 
