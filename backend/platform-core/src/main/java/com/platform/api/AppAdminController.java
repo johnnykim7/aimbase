@@ -22,7 +22,7 @@ import java.util.Map;
 
 /**
  * 소비앱 어드민 전용 Tenant 셀프서비스 API.
- * /api/v1/apps/{appId}/** — APP_ADMIN 이상 접근 가능
+ * 최고 관리자만 부른다. 앱 관리자 로그인이 없어 App Admin 토큰이 만들어지지 않는다(CR-220 BIZ-326).
  */
 @RestController
 @RequestMapping("/api/v1/apps/{appId}")
