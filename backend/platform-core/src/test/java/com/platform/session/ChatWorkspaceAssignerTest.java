@@ -1,6 +1,8 @@
 package com.platform.session;
 
 import com.platform.config.WorkspaceProperties;
+import com.platform.tenant.TenantContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -66,6 +68,31 @@ class ChatWorkspaceAssignerTest {
     void existingFolder_isKeptEvenIfRunnerDiffers() {
         String first = assigner.assign("sess-x");
         assertEquals(first, assigner.assign("sess-x", "cli-runner-bp-wes-cs"));
+    }
+
+    @AfterEach
+    void clearTenant() {
+        TenantContext.clear();
+    }
+
+    @Test
+    void tc_runroute_003_sameSessionIdOfTwoTenantsGetsTwoFolders() {
+        TenantContext.setTenantId("acme_a");
+        String a = assigner.assign("conv-1", "cli-runner-bp-office");
+        refs.clear();
+        TenantContext.setTenantId("acme_b");
+        String b = assigner.assign("conv-1", "cli-runner-bp-office");
+
+        assertEquals(shared.resolve("chat/acme_a/conv-1").toAbsolutePath().normalize().toString(), a);
+        assertEquals(shared.resolve("chat/acme_b/conv-1").toAbsolutePath().normalize().toString(), b);
+        assertTrue(Files.isDirectory(Path.of(a)));
+        assertTrue(Files.isDirectory(Path.of(b)));
+    }
+
+    @Test
+    void tenantIdCannotEscapeChatFolder() {
+        TenantContext.setTenantId("../other");
+        assertNull(assigner.assign("conv-1"));
     }
 
     @Test

@@ -105,6 +105,8 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO <app>_readon
 
 도구 N개를 구현·유지보수할 필요가 없어지므로 **MCP 방식보다 단순하고 강력하다.**
 
+**회사 시스템 DB 를 연결로 등록하는 방식 (CR-215)**: 소비앱이 고객 회사의 DB 계정을 받아 AI 에게 읽게 할 때는 접속값을 지시문에 적지 않는다. 계정을 `DATABASE` 연결로 등록하고(비밀번호는 Aimbase 에만 남는다), 연결 시험으로 쓰기 권한이 없는지 확인한 뒤, LLM_CALL 단계 config `db_connections` 에 그 연결 번호를 넣는다. AI 는 서버 도구 `company_db_query` 로 한 문장씩 읽고 Aimbase 가 읽기 전용 트랜잭션으로 실행한다. psql 의 `\dt`, `\d` 대신 `information_schema` 를 조회한다. 상세는 API 가이드 42절.
+
 ### 3.2 쓰기 업무 → HYBRID (읽기 자율 + 쓰기 창구)
 
 주문 취소·상태 변경처럼 **데이터를 바꾸는 요청**은 자율에 맡기지 않는다.
@@ -196,6 +198,7 @@ POST /api/v1/chat/completions
 
 | 버전 | 날짜 | 변경 내용 |
 |---|---|---|
+| v1.4.0 | 2026-12-04 | CR-215 반영 — §3.1 회사 시스템 DB 를 연결로 등록해 `company_db_query` 로 읽는 방식 추가 |
 | v1.3.0 | 2026-07-26 | 결정 트리에 Q4(브라우저 코파일럿) 추가 — 기존 웹 화면을 사람과 함께 조작하는 패턴. 각론은 `aimbase-browser-copilot-guide.md` |
 | v1.2.0 | 2026-07-24 | CR-130 반영 — 채팅도 "실행 내역"에 표시 + CLI 도구 궤적 적재(§2·§8 제약 2건 해소) |
 | v1.1.0 | 2026-07-24 | CR-129 반영 — §7 `exposed_tools` 노출 도구 제한(110개→10개, 72초→19초 실측) 추가, 온보딩 체크리스트에 설정 단계 추가 |

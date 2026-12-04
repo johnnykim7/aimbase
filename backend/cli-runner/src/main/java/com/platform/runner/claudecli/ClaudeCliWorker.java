@@ -135,6 +135,8 @@ public class ClaudeCliWorker implements AutoCloseable {
      * dataSessionId 와 따로 둔다. start() 호출 전에만 setRunId 로 변경 가능.
      */
     private volatile String runId;
+    /** CR-217: 소비앱 공용 실행기로 온 회사 요청의 도구 토큰. 있으면 Aimbase 서버 항목의 인증을 이것으로 바꾼다. */
+    private volatile String mcpTenantToken;
     /**
      * CR-182: 통로에 열 도구(DataChannelTools.NAMES 중). null 이면 data_query 하나다. 머리글
      * X-Aimbase-Channel-Tools 로 서버에 돌려줘 서버가 그 도구만 부른다(BIZ-210). start() 전에만 바꾼다.
@@ -182,6 +184,8 @@ public class ClaudeCliWorker implements AutoCloseable {
 
     private volatile String sessionId;       // CLI `system/init` 이벤트에서 추출
     private volatile boolean firstTurnSent;
+    /** CR-216(BIZ-320): 표준출력이 닫혔다. 턴 시작 때 큐를 비워 닫힘 표시가 지워져도 이 깃발로 안다. */
+    private volatile boolean stdoutClosed;
 
     // CR-175: 이 CLI 프로세스에 마지막으로 보낸 깊게 생각하기 값. CLI 는 한 번 바꾼 값을 다음 질문에도 쓰므로
     // 요청 값이 이것과 다를 때만 신호를 보낸다. turnLock 안에서만 읽고 쓴다.
@@ -335,6 +339,18 @@ public class ClaudeCliWorker implements AutoCloseable {
             throw new IllegalStateException("Worker already started; cannot set dataSessionId after start()");
         }
         this.dataSessionId = (sessionId == null || sessionId.isBlank()) ? null : sessionId.trim();
+    }
+
+    /** CR-217: 회사 요청의 도구 토큰. 비어 있으면 실행기 설정의 인증 그대로다. */
+    public void setMcpTenantToken(String token) {
+        if (process != null) {
+            throw new IllegalStateException("Worker already started; cannot set mcpTenantToken after start()");
+        }
+        this.mcpTenantToken = (token == null || token.isBlank()) ? null : token.trim();
+    }
+
+    public String getMcpTenantToken() {
+        return mcpTenantToken;
     }
 
     /** CR-185: run 번호. 비어 있으면 대화 세션 머리글을 싣지 않는다. */
@@ -516,7 +532,8 @@ public class ClaudeCliWorker implements AutoCloseable {
     }
 
     public boolean isAlive() {
-        return process != null && process.isAlive();
+        // CR-216: 출력이 닫힌 일꾼은 살아 있어도 답을 줄 수 없어 다시 쓰지 않는다
+        return process != null && process.isAlive() && !stdoutClosed;
     }
 
     /** CR-121: 마지막 turn 활동 시각(epoch ms) — reaper idle 판정용. */
@@ -596,7 +613,7 @@ public class ClaudeCliWorker implements AutoCloseable {
                                        Consumer<com.platform.llm.model.LLMStreamChunk.ObservedTool> observeConsumer,
                                        Consumer<String> thinkingConsumer, Boolean thinking,
                                        TurnTimeout requestTimeout) {
-        if (process == null || !process.isAlive()) {
+        if (process == null || !process.isAlive() || stdoutClosed) {
             throw new ClaudeCliException("Worker not running");
         }
         acquireTurnLock(requestTimeout);
@@ -611,6 +628,9 @@ public class ClaudeCliWorker implements AutoCloseable {
             }
 
             eventQueue.clear();
+            if (stdoutClosed) {
+                throw new ClaudeCliException("Worker not running");
+            }
             stdinLock.lock();
             try {
                 interruptRequested = false;
@@ -1000,6 +1020,10 @@ public class ClaudeCliWorker implements AutoCloseable {
             }
             if (ev.kind == StreamEventKind.ERROR) {
                 throw new ClaudeCliException("stdout parser error: " + ev.rawLine);
+            }
+            if (ev.kind == StreamEventKind.CLOSED) {
+                // CR-216(BIZ-320): 출력이 닫혔으면 시한까지 기다리지 않는다. 그 전에 나온 결과는 이미 받았다
+                throw new ClaudeCliException("CLI process exited during turn (code=" + exitCodeAfterClose() + ")");
             }
 
             Map<String, Object> json = ev.parsed;
@@ -1589,6 +1613,8 @@ public class ClaudeCliWorker implements AutoCloseable {
         }
         // CR-117 작업장 경로, CR-147 스킬 지정, CR-185 대화 세션 머리글을 aimbase-server 항목에 싣는다.
         String mcpConfig = injectServerHeaders(mcpConfigJson, workingDirectory, skillSet, runId);
+        // CR-217: 스킬, 계산 통로 항목이 aimbase-server 머리글을 본뜨므로 그 전에 회사 도구 토큰으로 바꾼다.
+        mcpConfig = McpTenantToken.apply(mcpConfig, mcpTenantToken);
         String nativeMcpConfig = null;
         if (nativeWithSkills) {
             nativeMcpConfig = skillsOnlyConfig(mcpConfig);
@@ -1650,7 +1676,21 @@ public class ClaudeCliWorker implements AutoCloseable {
             if (!Thread.currentThread().isInterrupted()) {
                 log.warn("CLI stdout drain error: {}", e.getMessage());
             }
+        } finally {
+            // CR-216(BIZ-320): 기다리는 턴에 출력이 끝났음을 알린다. 알리지 않으면 턴 시한까지 기다린다
+            stdoutClosed = true;
+            eventQueue.offer(new StreamEvent(StreamEventKind.CLOSED, null, null));
         }
+    }
+
+    /** 출력이 닫힌 CLI 의 종료 코드. 2초 안에 끝나지 않으면 unknown. */
+    private String exitCodeAfterClose() {
+        try {
+            if (process.waitFor(2, TimeUnit.SECONDS)) return String.valueOf(process.exitValue());
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
+        }
+        return "unknown";
     }
 
     private void drainStderr() {
@@ -1669,7 +1709,7 @@ public class ClaudeCliWorker implements AutoCloseable {
 
     // ─── 내부 모델 ───────────────────────────────────────────────────────
 
-    enum StreamEventKind { EVENT, ERROR }
+    enum StreamEventKind { EVENT, ERROR, CLOSED }
 
     record StreamEvent(StreamEventKind kind, Map<String, Object> parsed, String rawLine) {}
 }

@@ -12,6 +12,7 @@ import com.platform.repository.ConnectionRepository;
 import com.platform.repository.master.TenantRepository;
 import com.platform.service.AgentEndpoint;
 import com.platform.service.AgentRegistryService;
+import com.platform.sharedrunner.SharedRunnerService;
 import com.platform.tenant.TenantContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -72,18 +73,35 @@ public class CliAccountTokenService {
     private final AuditLogger audit;
     private final Duration queryTimeout;
     private final Clock clock;
+    /** CR-217: 자기 테넌트에 실행기가 없으면 소비앱 공용 실행기의 회사 계정 폴더를 본다. null 이면 보지 않는다. */
+    private final SharedRunnerService sharedRunners;
+
+    /**
+     * 그 계정 폴더를 맡은 실행기와 부를 때 쓸 값. 공용 실행기(CR-217)면 실행기 키는 공용 실행기 지정의 키이고
+     * 폴더는 연결의 config_dir 가 아니라 회사 계정 폴더({@code companyAccount})다.
+     */
+    record Reach(AgentEndpoint endpoint, String runnerApiKey, String configDir, String companyAccount) {}
 
     @Autowired
     public CliAccountTokenService(ConnectionRepository connections, AgentRegistryService agents,
                                   ClaudeCliRunnerClient runner, CliAccountTokenStore store,
                                   TenantRepository tenants, AuditLogger audit,
-                                  @Value("${aimbase.cli-token.query-timeout:5s}") Duration queryTimeout) {
-        this(connections, agents, runner, store, tenants, audit, queryTimeout, Clock.system(ZONE));
+                                  @Value("${aimbase.cli-token.query-timeout:5s}") Duration queryTimeout,
+                                  SharedRunnerService sharedRunners) {
+        this(connections, agents, runner, store, tenants, audit, queryTimeout, Clock.system(ZONE), sharedRunners);
     }
 
     CliAccountTokenService(ConnectionRepository connections, AgentRegistryService agents,
                            ClaudeCliRunnerClient runner, CliAccountTokenStore store,
                            TenantRepository tenants, AuditLogger audit, Duration queryTimeout, Clock clock) {
+        this(connections, agents, runner, store, tenants, audit, queryTimeout, clock, null);
+    }
+
+    CliAccountTokenService(ConnectionRepository connections, AgentRegistryService agents,
+                           ClaudeCliRunnerClient runner, CliAccountTokenStore store,
+                           TenantRepository tenants, AuditLogger audit, Duration queryTimeout, Clock clock,
+                           SharedRunnerService sharedRunners) {
+        this.sharedRunners = sharedRunners;
         this.connections = connections;
         this.agents = agents;
         this.runner = runner;
@@ -123,13 +141,14 @@ public class CliAccountTokenService {
         ConnectionEntity conn = findConnection(connectionId);
         Folder folder = requireServerRunner(conn);
         List<ConnectionEntity> members = sameFolder(folder);
-        AgentEndpoint endpoint = agents.resolveActiveByAgentName(folder.agentName())
+        Reach reach = reach(folder, members)
                 .orElseThrow(() -> new CliTokenApiException(HttpStatus.SERVICE_UNAVAILABLE, ERR_OFFLINE));
         String by = principal != null && principal.isImpersonating() ? BY_PLATFORM : BY_TENANT;
 
         AccountTokenReply reply;
         try {
-            reply = runner.putAccountToken(endpoint, folder.configDir(), token, by, runnerKey(members));
+            reply = runner.putAccountToken(reach.endpoint(), reach.configDir(), reach.companyAccount(), token, by,
+                    reach.runnerApiKey());
         } catch (IOException e) {
             String reason = ClaudeCliAdapter.classifyRunnerFailure(e);
             log.warn("[CR-196] 1년 토큰 넣기 실행기 호출 실패: agent={}, dir={}, {}", folder.agentName(),
@@ -210,16 +229,14 @@ public class CliAccountTokenService {
      */
     private List<CliAccountTokenStore.FolderState> probeAll(Map<Folder, List<ConnectionEntity>> groups) {
         List<Folder> folders = new ArrayList<>(groups.keySet());
-        List<Optional<AgentEndpoint>> endpoints = folders.stream()
-                .map(f -> agents.resolveActiveByAgentName(f.agentName())).toList();
+        List<Optional<Reach>> reaches = folders.stream().map(f -> reach(f, groups.get(f))).toList();
         List<CliAccountTokenStore.FolderState> states = new ArrayList<>();
         try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
             List<Future<Map<String, Object>>> answers = new ArrayList<>();
             for (int i = 0; i < folders.size(); i++) {
                 Folder f = folders.get(i);
-                Optional<AgentEndpoint> ep = endpoints.get(i);
-                String key = runnerKey(groups.get(f));
-                answers.add(ep.isEmpty() ? null : pool.submit(() -> ask(ep.get(), f, key)));
+                Optional<Reach> r = reaches.get(i);
+                answers.add(r.isEmpty() ? null : pool.submit(() -> ask(r.get(), f)));
             }
             for (int i = 0; i < folders.size(); i++) {
                 Folder f = folders.get(i);
@@ -230,8 +247,27 @@ public class CliAccountTokenService {
         return states;
     }
 
-    private Map<String, Object> ask(AgentEndpoint ep, Folder f, String key) throws IOException, InterruptedException {
-        AccountTokenReply reply = runner.accountToken(ep, f.configDir(), key, queryTimeout);
+    /**
+     * 그 폴더를 맡은 실행기. 자기 테넌트 등록에 있으면 그 실행기와 연결의 키, 없으면 소비앱 공용 실행기(CR-217)다.
+     * 테넌트 DB 를 보므로 요청 스레드에서 부른다. 둘 다 없거나 공용 실행기가 꺼져 있으면 빈 값이다.
+     */
+    Optional<Reach> reach(Folder f, List<ConnectionEntity> members) {
+        Optional<AgentEndpoint> own = agents.resolveActiveByAgentName(f.agentName());
+        if (own.isPresent()) {
+            return Optional.of(new Reach(own.get(), runnerKey(members), f.configDir(), null));
+        }
+        if (sharedRunners == null) return Optional.empty();
+        try {
+            return sharedRunners.resolve(TenantContext.getTenantId(), f.agentName())
+                    .map(r -> new Reach(r.endpoint(), r.runnerApiKey(), null, r.company().account()));
+        } catch (RuntimeException offline) {
+            return Optional.empty();
+        }
+    }
+
+    private Map<String, Object> ask(Reach r, Folder f) throws IOException, InterruptedException {
+        AccountTokenReply reply = runner.accountToken(r.endpoint(), r.configDir(), r.companyAccount(),
+                r.runnerApiKey(), queryTimeout);
         if (!reply.ok()) {
             log.warn("[CR-196] 1년 토큰 조회 응답 {}: agent={}, dir={}, code={}", reply.status(), f.agentName(),
                     f.configDir(), reply.error());

@@ -4,6 +4,7 @@ import com.platform.domain.master.ApiKeyEntity;
 import com.platform.domain.RoleEntity;
 import com.platform.domain.UserEntity;
 import com.platform.repository.master.ApiKeyRepository;
+import com.platform.repository.master.TenantRepository;
 import com.platform.repository.RoleRepository;
 import com.platform.repository.UserRepository;
 import com.platform.tenant.TenantContext;
@@ -46,13 +47,25 @@ public class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
     private final UserRepository userRepository;
     private final RoleRepository roleRepository;
     private final ApiKeyRepository apiKeyRepository;
+    private final TenantRepository tenantRepository;
 
     public ApiKeyAuthenticationFilter(UserRepository userRepository,
                                       RoleRepository roleRepository,
-                                      ApiKeyRepository apiKeyRepository) {
+                                      ApiKeyRepository apiKeyRepository,
+                                      TenantRepository tenantRepository) {
         this.userRepository = userRepository;
         this.roleRepository = roleRepository;
         this.apiKeyRepository = apiKeyRepository;
+        this.tenantRepository = tenantRepository;
+    }
+
+    /** 인증 단계에서 요청을 끊어야 할 때. 키가 틀린 것과 달리 다음 필터로 넘기지 않고 이 응답으로 끝낸다. */
+    static final class KeyRejected extends RuntimeException {
+        final int status;
+        KeyRejected(int status, String message) {
+            super(message, null, false, false);
+            this.status = status;
+        }
     }
 
     @Override
@@ -77,6 +90,9 @@ public class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
         UserPrincipal principal = null;
         try {
             principal = authenticate(apiKey, request);
+        } catch (KeyRejected r) {
+            TenantAccessGate.write(response, r.status, r.getMessage());
+            return;
         } catch (Exception e) {
             log.warn("API Key authentication failed: {}", e.getMessage());
         }
@@ -100,9 +116,27 @@ public class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
                 return null;
             }
 
-            // last_used_at 비동기 갱신
-            apiKeyEntity.setLastUsedAt(OffsetDateTime.now());
-            apiKeyRepository.save(apiKeyEntity);
+            // CR-217 BIZ-321: 회사 준비 키는 회사 준비 창구만 부르고 테넌트를 정하지 않는다.
+            if (AppPrepareKeys.isPrepareKey(apiKeyEntity)) {
+                if (!AppPrepareKeys.isPreparePath(request.getRequestURI())) {
+                    throw new KeyRejected(HttpServletResponse.SC_FORBIDDEN, "tenant_prepare_key_scope");
+                }
+                touch(apiKeyEntity);
+                return new UserPrincipal("app-prepare-" + apiKeyEntity.getId(),
+                        apiKeyEntity.getCreatedBy() != null ? apiKeyEntity.getCreatedBy() : "api-key@system",
+                        null, AppPrepareKeys.ROLE,
+                        Map.of(AppPrepareKeys.PERMISSION_DOMAIN_APP, apiKeyEntity.getDomainApp()));
+            }
+
+            // CR-217 BIZ-323: 정지하거나 지운 테넌트의 키는 테넌트 DB 에 가기 전에 끊는다.
+            if (apiKeyEntity.getTenantId() != null) {
+                TenantAccessGate.Rejection rejection = TenantAccessGate.check(tenantRepository, apiKeyEntity.getTenantId());
+                if (rejection != null) {
+                    throw new KeyRejected(rejection.status(), rejection.message());
+                }
+            }
+
+            touch(apiKeyEntity);
 
             // API Key의 tenant_id로 TenantContext 자동 설정 (X-Tenant-Id 헤더 불필요)
             // tenant_id가 null이면 도메인 전용 키 — 기존 TenantContext(헤더 기반) 유지
@@ -145,6 +179,11 @@ public class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
         }
 
         return new UserPrincipal(user.getId(), user.getEmail(), TenantContext.getTenantId(), role, permissions);
+    }
+
+    private void touch(ApiKeyEntity apiKeyEntity) {
+        apiKeyEntity.setLastUsedAt(OffsetDateTime.now());
+        apiKeyRepository.save(apiKeyEntity);
     }
 
     /** 요청에 실린 API 키. X-API-Key 가 우선이고, 없으면 Authorization: ApiKey 값이다. 둘 다 없으면 null. */

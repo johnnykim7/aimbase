@@ -93,6 +93,12 @@ public class GlobalExceptionHandler {
     }
 
     /** CR-196: 1년 토큰 API 의 거절. 실행기 오류 코드를 그대로 싣는다(T3-2). */
+    @ExceptionHandler(ErrorCodeException.class)
+    public ResponseEntity<ApiResponse<Void>> handleErrorCode(ErrorCodeException ex) {
+        log.warn("API rejected: {} {}", ex.getStatusCode().value(), ex.code());
+        return ResponseEntity.status(ex.getStatusCode()).body(ApiResponse.error(ex.code()));
+    }
+
     @ExceptionHandler(com.platform.clitoken.CliTokenApiException.class)
     public ResponseEntity<ApiResponse<Void>> handleCliTokenApi(com.platform.clitoken.CliTokenApiException ex) {
         log.warn("CLI token API rejected: {} {}", ex.getStatus().value(), ex.getMessage());

@@ -1,5 +1,7 @@
 package com.platform.api;
 
+import com.platform.auth.ApiKeyIssuer;
+import com.platform.auth.AppPrepareKeys;
 import com.platform.auth.UserPrincipal;
 import com.platform.domain.master.ApiKeyEntity;
 import com.platform.repository.master.ApiKeyRepository;
@@ -24,9 +26,11 @@ import java.util.*;
 public class ApiKeyController {
 
     private final ApiKeyRepository apiKeyRepository;
+    private final ApiKeyIssuer apiKeyIssuer;
 
-    public ApiKeyController(ApiKeyRepository apiKeyRepository) {
+    public ApiKeyController(ApiKeyRepository apiKeyRepository, ApiKeyIssuer apiKeyIssuer) {
         this.apiKeyRepository = apiKeyRepository;
+        this.apiKeyIssuer = apiKeyIssuer;
     }
 
     @PostMapping
@@ -36,24 +40,16 @@ public class ApiKeyController {
             @Valid @RequestBody CreateApiKeyRequest request,
             @AuthenticationPrincipal UserPrincipal principal) {
 
-        String rawKey = "plat-" + UUID.randomUUID().toString().replace("-", "");
-        String hash = sha256(rawKey);
-        String prefix = rawKey.substring(0, 8);
-
-        ApiKeyEntity entity = new ApiKeyEntity();
-        entity.setId(UUID.randomUUID().toString());
-        entity.setName(request.name());
-        entity.setKeyHash(hash);
-        entity.setKeyPrefix(prefix);
-        entity.setTenantId(request.tenantId());
-        entity.setDomainApp(request.domainApp());
-        entity.setScope(request.scope());
-        entity.setExpiresAt(request.expiresAt());
-        entity.setActive(true);
-        if (principal != null) {
-            entity.setCreatedBy(principal.getEmail());
+        // CR-217 BIZ-321: 회사 준비 키는 테넌트가 없어야 한다. 테넌트가 있으면 그 테넌트 키가 소비앱 전체를 다루게 된다.
+        if (AppPrepareKeys.isPrepareScope(request.scope())
+                && request.tenantId() != null && !request.tenantId().isBlank()) {
+            throw new ErrorCodeException(HttpStatus.BAD_REQUEST, "tenant_prepare_key_has_tenant");
         }
-        apiKeyRepository.save(entity);
+        ApiKeyIssuer.Issued issued = apiKeyIssuer.issue(request.name(), request.domainApp(), request.tenantId(),
+                request.scope(), request.expiresAt(), principal != null ? principal.getEmail() : null);
+        ApiKeyEntity entity = issued.entity();
+        String rawKey = issued.rawKey();
+        String prefix = entity.getKeyPrefix();
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("id", entity.getId());
@@ -107,24 +103,11 @@ public class ApiKeyController {
         apiKeyRepository.save(entity);
 
         // 동일 설정으로 새 키 발급
-        String rawKey = "plat-" + UUID.randomUUID().toString().replace("-", "");
-        String hash = sha256(rawKey);
-        String prefix = rawKey.substring(0, 8);
-
-        ApiKeyEntity newEntity = new ApiKeyEntity();
-        newEntity.setId(UUID.randomUUID().toString());
-        newEntity.setName(entity.getName());
-        newEntity.setKeyHash(hash);
-        newEntity.setKeyPrefix(prefix);
-        newEntity.setTenantId(entity.getTenantId());
-        newEntity.setDomainApp(entity.getDomainApp());
-        newEntity.setScope(entity.getScope());
-        newEntity.setExpiresAt(entity.getExpiresAt());
-        newEntity.setActive(true);
-        if (principal != null) {
-            newEntity.setCreatedBy(principal.getEmail());
-        }
-        apiKeyRepository.save(newEntity);
+        ApiKeyIssuer.Issued issued = apiKeyIssuer.issue(entity.getName(), entity.getDomainApp(), entity.getTenantId(),
+                entity.getScope(), entity.getExpiresAt(), principal != null ? principal.getEmail() : null);
+        ApiKeyEntity newEntity = issued.entity();
+        String rawKey = issued.rawKey();
+        String prefix = newEntity.getKeyPrefix();
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("id", newEntity.getId());
@@ -155,16 +138,6 @@ public class ApiKeyController {
         map.put("createdBy", k.getCreatedBy());
         map.put("createdAt", k.getCreatedAt());
         return map;
-    }
-
-    private static String sha256(String input) {
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            byte[] hash = digest.digest(input.getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(hash);
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256 not available", e);
-        }
     }
 
     public record CreateApiKeyRequest(

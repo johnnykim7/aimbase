@@ -118,12 +118,31 @@ class CliAccountTokenServiceTest {
         TenantContext.clear();
     }
 
+    /** CR-217 TC-RUNROUTE-002: 자기 테넌트에 실행기가 없고 공용 실행기면 회사 계정 폴더로 넣고 연결의 폴더와 키는 쓰지 않는다. */
+    @Test
+    void tc_runroute_002_sharedRunnerPutsIntoCompanyFolder() throws Exception {
+        com.platform.sharedrunner.SharedRunnerService shared = mock(com.platform.sharedrunner.SharedRunnerService.class);
+        CliAccountTokenStore store = new CliAccountTokenStore(tokenRepo, mock(CliTokenExpiryNoticeRepository.class));
+        service = new CliAccountTokenService(connections, agents, runner, store, tenantRepo, audit, TIMEOUT, CLOCK, shared);
+        TenantContext.setTenantId("acme_co");
+        com.platform.service.AgentEndpoint host = new com.platform.service.AgentEndpoint("h", "http://host:8290", "x");
+        when(shared.resolve("acme_co", "runner-off")).thenReturn(Optional.of(new com.platform.sharedrunner.SharedRunnerService.Route(
+                host, "runner-secret", new com.platform.llm.adapter.RunnerCompany("acme_co", "tok"), "bp_office")));
+        when(runner.putAccountToken(host, null, "acme_co", TOKEN, "tenant", "runner-secret")).thenReturn(ok("tenant"));
+        UserPrincipal admin = new UserPrincipal("u1", "admin@acme", "acme_co", "admin", Map.of());
+
+        TokenRow row = service.putForConnection("c3", TOKEN, admin, null);
+
+        assertThat(row.present()).isTrue();
+        verify(runner).putAccountToken(host, null, "acme_co", TOKEN, "tenant", "runner-secret");
+    }
+
     @Test
     void tc_tok_020_listGroupsFoldersKeepsOfflineValuesAndDropsGoneRows() throws Exception {
         masterRows.add(row("t1", "runner-off", "/data/w2", OffsetDateTime.parse("2027-01-01T00:00:00Z")));
         masterRows.add(row("t1", "gone", "/x", OffsetDateTime.parse("2027-01-01T00:00:00Z")));
         masterRows.add(row("t2", "other", "/y", OffsetDateTime.parse("2027-01-01T00:00:00Z")));
-        when(runner.accountToken(EP_A, "/data/w1", "k1", TIMEOUT)).thenReturn(ok("tenant"));
+        when(runner.accountToken(EP_A, "/data/w1", null, "k1", TIMEOUT)).thenReturn(ok("tenant"));
 
         List<TokenRow> rows = service.listCurrentTenant();
 
@@ -149,17 +168,17 @@ class CliAccountTokenServiceTest {
 
     @Test
     void tc_tok_011_012_asksEachFolderOnceAndSkipsOfflineAndPcRunner() throws Exception {
-        when(runner.accountToken(any(), any(), any(), any())).thenReturn(ok("tenant"));
+        when(runner.accountToken(any(), any(), any(), any(), any())).thenReturn(ok("tenant"));
 
         service.listCurrentTenant();
 
-        verify(runner, times(1)).accountToken(any(), any(), any(), any());
-        verify(runner).accountToken(EP_A, "/data/w1", "k1", TIMEOUT);
+        verify(runner, times(1)).accountToken(any(), any(), any(), any(), any());
+        verify(runner).accountToken(EP_A, "/data/w1", null, "k1", TIMEOUT);
     }
 
     @Test
     void tc_tok_020_runnerErrorOrNetworkFailureIsUnreachable() throws Exception {
-        when(runner.accountToken(any(), any(), any(), any())).thenThrow(new ConnectException("refused"));
+        when(runner.accountToken(any(), any(), any(), any(), any())).thenThrow(new ConnectException("refused"));
 
         List<TokenRow> rows = service.listCurrentTenant();
 
@@ -169,7 +188,7 @@ class CliAccountTokenServiceTest {
 
     @Test
     void tc_tok_021_tenantAdminPutsWithByTenant() throws Exception {
-        when(runner.putAccountToken(EP_A, "/data/w1", TOKEN, "tenant", "k1")).thenReturn(ok("tenant"));
+        when(runner.putAccountToken(EP_A, "/data/w1", null, TOKEN, "tenant", "k1")).thenReturn(ok("tenant"));
         UserPrincipal admin = new UserPrincipal("u1", "admin@t1.com", "t1", "admin", Map.of());
 
         TokenRow row = service.putForConnection("c2", TOKEN, admin, "10.0.0.1");
@@ -185,7 +204,7 @@ class CliAccountTokenServiceTest {
 
     @Test
     void tc_tok_021_impersonationPutsWithByPlatformAndAuditsPlatformAdmin() throws Exception {
-        when(runner.putAccountToken(EP_A, "/data/w1", TOKEN, "platform", "k1")).thenReturn(ok("platform"));
+        when(runner.putAccountToken(EP_A, "/data/w1", null, TOKEN, "platform", "k1")).thenReturn(ok("platform"));
         UserPrincipal sa = new UserPrincipal("sa-1", "ops@aimbase.io", "t1", "super_admin", Map.of(), true);
 
         TokenRow row = service.putForConnection("c1", TOKEN, sa, "10.0.0.2");
@@ -213,7 +232,7 @@ class CliAccountTokenServiceTest {
         assertThatThrownBy(() -> service.putForConnection("nope", TOKEN, admin, null))
                 .isInstanceOf(ResponseStatusException.class).hasMessageContaining("Connection not found: nope");
 
-        when(runner.putAccountToken(any(), any(), any(), any(), any()))
+        when(runner.putAccountToken(any(), any(), any(), any(), any(), any()))
                 .thenReturn(new AccountTokenReply(400, Map.of("error", "account_token_rejected")))
                 .thenReturn(new AccountTokenReply(409, Map.of("error", "account_token_platform_managed")))
                 .thenReturn(new AccountTokenReply(401, Map.of()));
@@ -235,11 +254,11 @@ class CliAccountTokenServiceTest {
         logs.start();
         logger.addAppender(logs);
         try {
-            when(runner.putAccountToken(any(), any(), any(), any(), any())).thenReturn(ok("tenant"));
+            when(runner.putAccountToken(any(), any(), any(), any(), any(), any())).thenReturn(ok("tenant"));
             UserPrincipal admin = new UserPrincipal("u1", "admin@t1.com", "t1", "admin", Map.of());
 
             TokenRow row = service.putForConnection("c1", TOKEN, admin, null);
-            when(runner.putAccountToken(any(), any(), any(), any(), any()))
+            when(runner.putAccountToken(any(), any(), any(), any(), any(), any()))
                     .thenThrow(new ConnectException("refused"));
             assertThatThrownBy(() -> service.putForConnection("c1", TOKEN, admin, null))
                     .hasMessage("cli_runner_unreachable:AGENT_OFFLINE:");

@@ -1,6 +1,6 @@
 # T3-2. API 설계서
 
-> 설계 버전: 7.37 | 최종 수정: 2026-12-02 | 관련 CR: CR-009, CR-010, CR-011, CR-012, CR-014, CR-015, CR-016, CR-017, CR-018, CR-019, CR-021, CR-025, CR-029, CR-031, CR-032, CR-033, CR-035, CR-036, CR-038, CR-147, CR-149, CR-150, CR-154, CR-156, CR-161, CR-164, CR-165, CR-166, CR-167, CR-168, CR-169, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-194, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192, CR-210, CR-212, CR-213
+> 설계 버전: 7.42 | 최종 수정: 2026-12-04 | 관련 CR: CR-009, CR-010, CR-011, CR-012, CR-014, CR-015, CR-016, CR-017, CR-018, CR-019, CR-021, CR-025, CR-029, CR-031, CR-032, CR-033, CR-035, CR-036, CR-038, CR-147, CR-149, CR-150, CR-154, CR-156, CR-161, CR-164, CR-165, CR-166, CR-167, CR-168, CR-169, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-194, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192, CR-210, CR-212, CR-213, CR-215, CR-217, CR-218, CR-220, CR-219
 > DEF-001 반영: 모든 POST/PUT 엔드포인트에 요청 스키마(필수/선택 필드, 타입, 예시) 명시
 
 > **프로젝트**: Aimbase
@@ -148,7 +148,7 @@
 | id | String | ✅ | 연결 ID (고유 식별자) |
 | name | String | ✅ | 연결 이름 |
 | adapter | String | ✅ | 어댑터 유형 (openai, anthropic, ollama, openai_compatible, bedrock, vertex_ai, postgresql, slack 등) |
-| type | String | ✅ | 연결 분류 (llm, write, notify, realtime) |
+| type | String | ✅ | 연결 분류 (llm, write, notify, realtime, DATABASE) |
 | config | Map | 선택 | 어댑터별 설정 (JSONB) — 아래 예시 참조 |
 
 **adapter별 config 스키마 [v5.0, CR-031/CR-032]:**
@@ -210,6 +210,59 @@
   }
 }
 ```
+
+### 회사 시스템 DB 연결 [v7.38, CR-215]
+
+bp-office 와의 계약 v1(CR-215 문서 5절)이다. 기능은 PRD-672, 673, 674, 규칙은 BIZ-316, 317, 318.
+
+**생성** `POST /connections`
+
+```json
+{
+  "name": "ERP 읽기",
+  "adapter": "postgresql",
+  "type": "DATABASE",
+  "config": { "host": "10.0.0.5", "port": 5432, "database": "erp", "username": "erp_ro", "password": "<비밀번호>" }
+}
+```
+
+- 다섯 값이 모두 있어야 하고 `port` 는 1 ~ 65535 정수, `adapter` 는 `postgresql` 만. 아니면 400
+- 응답(목록, 상세, 생성, 수정)의 `config.password` 는 `"***"`
+
+**수정** `PUT /connections/{id}`: `password` 가 없거나 `"***"` 면 저장값 유지. `host`, `port`, `database`, `username` 중 하나가 바뀌었는데 새 `password` 가 없으면 400 이고 저장하지 않는다.
+
+**시험** `POST /connections/{id}/test`: 없는 연결 404. 그 밖에는 200 이고 `data` 는 아래다. DATABASE 밖 종류의 응답은 바뀌지 않는다.
+
+| 필드 | 타입 | 설명 |
+|------|------|------|
+| ok | boolean | 접속에 성공하고 쓰기 권한이 없으면 true |
+| latencyMs | long | 접속과 `SELECT 1` 에 걸린 밀리초. 접속 실패면 -1 |
+| connected | boolean | 접속과 `SELECT 1` 성공 |
+| writable | boolean, null | 쓰기 권한이 있으면 true. 접속 실패면 null |
+| write_privileges | string[] | 찾은 쓰기 권한. `SUPERUSER`, `CREATEROLE`, `CREATEDB`, `CREATE ON SCHEMA <스키마>`, `<권한> ON <스키마>.<표>`. 최대 `company-db.max-listed-write-privileges` 개 |
+| write_privilege_count | int | 찾은 쓰기 권한 전체 수 |
+| reason | string, null | 접속 실패 이유(DB 오류 글, 비밀번호는 `***`) |
+| tested_at | string | 시험한 때(ISO-8601, 시간대 포함) |
+
+**워크플로우 LLM_CALL 단계 config `db_connections`**
+
+| 칸 | 타입 | 설명 |
+|----|------|------|
+| db_connections | string[] 또는 string | 이 단계가 `company_db_query` 로 읽을 DATABASE 연결 ID. 목록, 쉼표로 이은 글, 실행 입력 참조(`"{{input.companySystems}}"`) 모두 받는다. 비면 통로를 붙이지 않는다 |
+
+CLI 연결(Claude CLI, Codex CLI)이면 실행기 요청에 `data_session_id`(run 번호)와 `channel_tools: ["company_db_query"]` 를 싣는다. 실행기 요청 모양은 CR-182, 183 그대로다. CLI 가 아닌 연결이면 무시하고 기록을 남긴다.
+
+**서버 도구 `company_db_query`** (통로 aimbase-data, 권한 읽기 전용)
+
+| 입력 | 타입 | 필수 | 설명 |
+|------|------|------|------|
+| connection_id | string | ✅ | 그 단계 조회 범위의 DATABASE 연결 ID |
+| sql | string | ✅ | `SELECT` 나 `WITH` 로 시작하는 한 문장. 끝의 `;` 하나는 뗀다 |
+
+결과: `{"connection_id": "...", "columns": ["..."], "rows": [[...]], "row_count": 2, "truncated": false}`. 날짜와 시각은 ISO-8601 글, 숫자는 숫자, 그 밖은 글이다.
+
+오류(도구 오류 글, 단계는 이어진다): 범위에 없는 연결, 없는 연결, DATABASE 가 아닌 연결, 둘 이상의 문장, `SELECT`, `WITH` 로 시작하지 않음, 시한 초과, 접속 실패, DB 오류(읽기 전용 트랜잭션의 쓰기 거절 포함).
+
 
 ---
 
@@ -338,7 +391,7 @@
 
 - 비실시간 응답 본문과 스트림 끝 사건(`type: result`)에 `engine` 을 싣는다. 서버 api 는 `codex` 로 보낸 요청에 `codex` 가 돌아오지 않으면(옛 실행기) 실패로 돌린다
 - `tool_choice`(선택, CR-212): `none` 이면 Codex 턴에 MCP 서버를 하나도 붙이지 않는다(워크플로우 LLM_CALL). 그 밖의 값과 없음은 지금과 같다. Claude 엔진은 읽지 않고, 서버 api 도 Claude 연결 요청에는 싣지 않는다. 이 칸을 모르는 옛 실행기는 무시한다
-- Codex 의 실패는 `{"error": "<Codex 원문>"}`, 사용 한도는 위 표 2 의 `cli_account_limited:resets_at=:type=usage_limit:`(재개 시각 비움), 턴 시한은 `turn timeout after <초>s` 다
+- Codex 의 실패는 `{"error": "<Codex 원문>"}`, 사용 한도는 위 표 2 의 `cli_account_limited:resets_at=<초>:type=usage_limit:` 이다. 초는 문구의 `try again at <시각>` 을 실행기 JVM 시간대로 읽은 것이고 읽지 못하면 비운다(CR-219), 턴 시한은 `turn timeout after <초>s` 다
 - 턴 시한은 Claude 일꾼과 같다. `turn_timeout_ms`(CR-192)를 실었으면 받은 때부터 세고 상한으로 줄이는 것도 같다
 - 취소(`/v1/cancel`), 멈춤(`/v1/interrupt`)은 run 번호로 두 CLI 를 함께 찾는다. 요청 칸은 그대로다
 
@@ -601,7 +654,7 @@
 
 | 필드 | 타입 | 필수 | 설명 |
 |------|------|------|------|
-| id | String | 선택 | 워크플로우 ID. 생성 때 비우면 서버가 UUID 를 만든다. 이미 있는 id(비활성 포함)면 409. 수정은 경로의 id 를 쓴다 [CR-149] |
+| id | String | 선택 | 워크플로우 ID. 생성 때 비우면 서버가 UUID 를 만든다. 이미 있는 id(비활성 포함)면 409. `platform:` 으로 시작하면 400 `Workflow id must not start with 'platform:'`(공용 워크플로우 실행 번호와 겹치지 않게, BIZ-325) [CR-218]. 수정은 경로의 id 를 쓴다 [CR-149] |
 | name | String | ✅ | 워크플로우 이름 |
 | description | String | 선택 | 설명 [CR-149] |
 | domain | String | 선택 | 도메인 분류. 생성 때만 쓴다 |
@@ -1440,15 +1493,18 @@ file: (binary) — PDF, DOCX, XLSX, PPTX, CSV, TXT, MD, HTML (최대 50MB)
 
 ### App Admin 셀프서비스 API [v3.0, CR-014]
 
+- [v7.41, CR-220] 앱 관리자(app_admins) 로그인이 없어 App Admin 토큰이 만들어지지 않는다. 7개 모두 플랫폼 최고 관리자만 부르고, 회사 사용자 토큰과 회사 API 키는 403 이다(BIZ-326). 소비앱 서버가 자기 회사를 다루는 길은 회사 준비 창구(CR-217)다
+- [v7.41, CR-220] 이 창구와 플랫폼 창구(`/platform/**`)의 access 토큰은 주체 번호로 찾은 활성 플랫폼 관리자 행의 역할로 인증한다. 토큰의 역할 글자는 보지 않는다(BIZ-327)
+
 | 메서드 | 경로 | 설명 | 인증 |
 |--------|------|------|------|
-| GET | `/apps/{appId}/tenants` | App 하위 테넌트 목록 | 🔒 App Admin |
-| POST | `/apps/{appId}/tenants` | 테넌트 셀프서비스 생성 | 🔒 App Admin |
-| GET | `/apps/{appId}/tenants/{tenantId}` | 테넌트 상세 | 🔒 App Admin |
-| PUT | `/apps/{appId}/tenants/{tenantId}` | 테넌트 수정 | 🔒 App Admin |
-| POST | `/apps/{appId}/tenants/{tenantId}/suspend` | 테넌트 정지 | 🔒 App Admin |
-| POST | `/apps/{appId}/tenants/{tenantId}/activate` | 테넌트 활성화 | 🔒 App Admin |
-| DELETE | `/apps/{appId}/tenants/{tenantId}` | 테넌트 삭제 | 🔒 App Admin |
+| GET | `/apps/{appId}/tenants` | App 하위 테넌트 목록 | 🔒 Super Admin |
+| POST | `/apps/{appId}/tenants` | 테넌트 셀프서비스 생성 | 🔒 Super Admin |
+| GET | `/apps/{appId}/tenants/{tenantId}` | 테넌트 상세 | 🔒 Super Admin |
+| PUT | `/apps/{appId}/tenants/{tenantId}` | 테넌트 수정 | 🔒 Super Admin |
+| POST | `/apps/{appId}/tenants/{tenantId}/suspend` | 테넌트 정지 | 🔒 Super Admin |
+| POST | `/apps/{appId}/tenants/{tenantId}/activate` | 테넌트 활성화 | 🔒 Super Admin |
+| DELETE | `/apps/{appId}/tenants/{tenantId}` | 테넌트 삭제 | 🔒 Super Admin |
 
 ### 에이전트 계정 풀 [v3.0, CR-015]
 
@@ -3104,6 +3160,7 @@ run 조회(`GET /api/v1/workflows/runs/{runId}` 등), 실행 끝 콜백, 실행 
 |---|---|---|
 | `message` | 늘 | 사람이 읽을 사유 |
 | `kind` | 실패 종류가 있을 때 | `USAGE_LIMIT`(CLI 계정 사용 한도, 실패 사유에 `cli_account_limited:`), `TIMEOUT`(AGENT_CALL 단계 `timeout_ms` 초과나 실행기 턴 시한 `turn timeout after`). 그 밖의 실패는 칸이 없다. 재시도가 있으면 마지막 시도의 종류 |
+| `resetsAt` | `kind` 가 `USAGE_LIMIT` 이고 한도 머리의 `resets_at` 이 숫자일 때 | 한도가 풀리는 시각, ISO-8601 UTC(`2026-12-03T12:43:00Z`). AGENT_CALL 하위 실행 실패는 사유의 머리에서 읽는다. 지난 시각도 그대로 싣는다. 그 밖에는 칸이 없다 (CR-219) |
 | `step`, `error` | 예외로 끝난 실패 | 단계 id(단계 실패일 때), `message` 와 같은 글(기존 칸) |
 | `reason` 과 그 칸들 | 사유 코드로 끝난 실패 | 사람 승인 거절(`reason`, `detail`), 승인 시한 초과(`approval_timeout`), 하위 워크플로우 사람 입력, 단계 예산 초과(`budget`, `lastStep`). `kind` 는 없다 |
 
@@ -4298,6 +4355,82 @@ data: {"approval_id": "5d0c2a7e-...", "status": "approved", "decided_at": "2026-
 인증 없음, CORS 는 `/widget/**` 규칙 그대로다. 소비앱은 첫 파일(로더)에 `integrity="sha384-<값>"` 를 붙이고, 나머지 파일은 로더가 같은 폴더에서 불러온다.
 
 ---
+
+## 회사 준비 창구와 회사별 AI 연결 [v7.39, CR-217]
+
+설계 상세: [CR-217_회사_준비_창구와_회사별_AI_연결.md](CR-217_회사_준비_창구와_회사별_AI_연결.md) 5절. 응답은 모두 `ApiResponse<T>` 이다.
+
+### 회사 준비 창구 [PRD-675, BIZ-321, BIZ-322]
+
+인증: 회사 준비 키(`X-API-Key`, 테넌트 없음, `scope.tenant_prepare=true`). 역할 `APP_PREPARE` 만. Master DB 만 본다(사용량의 실행 수만 그 테넌트 DB).
+
+| 순번 | 메서드 | 경로 | 요청 | 성공 | 오류 |
+|---|---|---|---|---|---|
+| 1 | POST | `/api/v1/app-tenants` | `{tenant_id, name, plan}` | 201 `{tenant_id, name, domain_app, status, plan, created_at, created: true}`. 같은 소비앱에 이미 있으면 200 `created: false` | 400 `tenant_id_invalid`, 409 `tenant_id_taken`, 500 `tenant_provision_failed` |
+| 2 | GET | `/api/v1/app-tenants` | - | 200 목록(1 의 칸, `created` 없음) | - |
+| 3 | GET | `/api/v1/app-tenants/{id}` | - | 200 한 줄 | 404 `tenant_not_found` |
+| 4 | POST | `/api/v1/app-tenants/{id}/suspend` | - | 200 `{tenant_id, status: "suspended"}` | 404 |
+| 5 | POST | `/api/v1/app-tenants/{id}/activate` | - | 200 `{tenant_id, status: "active"}` | 404 |
+| 6 | DELETE | `/api/v1/app-tenants/{id}` | - | 204. 먼저 그 소비앱 공용 실행기의 회사 계정 폴더 지우기를 부르고(실패해도 이어 감, 기록) 테넌트 DB, 구독, 테넌트 키(꺼진 키 포함), 사용량 요약, 테넌트 줄을 지운다. 중간에 멈춰 남은 테넌트도 다시 부르면 지운다 | 404 |
+| 7 | POST | `/api/v1/app-tenants/{id}/api-keys` | `{name, expires_at}` | 201 `{id, name, key, key_prefix, tenant_id, expires_at, created_at}`. `key` 는 이때 한 번만 | 400 `name` 없음, 404 |
+| 8 | GET | `/api/v1/app-tenants/{id}/api-keys` | - | 200 `[{id, name, key_prefix, expires_at, last_used_at, created_at}]` | 404 |
+| 9 | DELETE | `/api/v1/app-tenants/{id}/api-keys/{key_id}` | - | 204 | 404 |
+| 10 | GET | `/api/v1/app-tenants/{id}/usage?from=YYYY-MM&to=YYYY-MM` | 기간 없으면 이번 달 | 200 `{tenant_id, months: [{year_month, input_tokens, output_tokens, workflow_runs, workflow_failed}]}`. 토큰은 테넌트 DB `usage_logs` 합, 실행은 소비앱이 시작한 워크플로우만(대화, 하위 실행 제외). 정지한 테넌트는 네 칸 null | 400 기간 형식, 12달 넘음, 404 |
+
+공통 오류: 403 인증 없음(키 없음, 모르는 키, 폐기한 키, 삭제한 회사의 키. 본문은 플랫폼 공통 `{timestamp, status, error, path}`), 403 `tenant_prepare_key_scope`(회사 준비 키가 다른 경로를 부름), 403 회사 준비 키가 아닌 주체.
+
+플랫폼 키 발급 `POST /api/v1/platform/api-keys` 는 `scope.tenant_prepare=true` 와 `tenantId` 가 함께 오면 400 `tenant_prepare_key_has_tenant`. 플랫폼 테넌트 만들기 `POST /api/v1/platform/tenants` 는 BIZ-322 플랫폼 형식이 아니면 400 `tenant_id_invalid`.
+
+### 정지한 테넌트 키 [BIZ-323]
+
+테넌트에 묶인 API 키, 도구 토큰으로 온 모든 요청: 테넌트가 `active` 가 아니면 403 `{"status":"ERROR","message":"tenant_suspended"}`, 키는 있는데 테넌트 행이 없으면 401(외래키로 생기지 않지만 막아 둔다). 지운 테넌트의 키는 키가 지워져 403 인증 없음.
+
+### 공용 실행기 지정 [PRD-676, BIZ-324]
+
+인증: SUPER_ADMIN(`/api/v1/platform/**`).
+
+| 순번 | 메서드 | 경로 | 요청 | 성공 | 오류 |
+|---|---|---|---|---|---|
+| 1 | GET | `/api/v1/platform/app-shared-runners` | - | 200 `[{domain_app, agent_name, host_tenant_id, created_at, updated_at}]` | - |
+| 2 | PUT | `/api/v1/platform/app-shared-runners/{domain_app}/{agent_name}` | `{host_tenant_id, runner_api_key}` | 200 1 의 한 줄 | 400 빈 값, 404 host 테넌트 없음 |
+| 3 | DELETE | `/api/v1/platform/app-shared-runners/{domain_app}/{agent_name}` | - | 204. 없어도 204 | - |
+
+### 실행기 요청 칸 (공용 경로) [BIZ-324]
+
+api 가 실행기 `/v1/chat`, `/v1/chat/stream` 에 더 싣는 칸. 자기 테넌트 실행기 경로는 싣지 않는다.
+
+| 칸 | 뜻 |
+|---|---|
+| `company_account` | 요청한 테넌트 ID. 실행기가 `<회사 기준 폴더>/<값>` 을 계정 폴더로 쓴다. `config_dir` 는 싣지 않는다 |
+| `mcp_tenant_token` | 도구 토큰. 실행기가 CLI 의 Aimbase 서버 MCP 항목(`aimbase-server` 와 scheme, host, port 가 같은 항목)의 `Authorization` 을 `Bearer <값>` 으로 바꾸고 `X-API-Key`, `X-Aimbase-Agent-Id` 를 뺀다. `company_account` 가 있으면 반드시 싣는다 |
+| `run_id` | `<테넌트 ID>:<대화 번호>` |
+
+실행기 오류: 400 `company_account_invalid`, 400 `company_account_with_config_dir`, 400 `mcp_tenant_token_required`.
+
+### 도구 토큰 [BIZ-324]
+
+JWT `type=runner_mcp`, `tenant_id`, `agent_name`, `role=admin`, `exp`. `/mcp`, `/mcp/**`, `/mcp-skills/**`, `/mcp-data/**` 에서만 `Authorization: Bearer` 로 받고 그 테넌트로 정한다. 다른 경로는 401.
+
+### 1년 토큰 넣기 (공용 경로) [PRD-640, PRD-676]
+
+`PUT /api/v1/connections/{id}/account-token`(CR-196)이 공용 경로 연결이면 실행기 `PUT /v1/account-token` 에 `{company_account, token, by: "tenant"}` 를 보낸다. 실행기는 회사 폴더면 `token-managed-by` 를 보지 않는다. `GET` 도 같은 폴더를 묻는다.
+
+### Codex 기기 코드 로그인 [PRD-677]
+
+api(ADMIN, SUPER_ADMIN, 테넌트 키):
+
+| 순번 | 메서드 | 경로 | 성공 | 오류 |
+|---|---|---|---|---|
+| 1 | POST | `/api/v1/connections/{id}/codex-login` | 200 `{login_id, verification_url, user_code, expires_at}` | 400 `codex_login_not_server_runner`, 404 연결 없음, 409 `account_token_platform_managed`, 503 `cli_runner_unreachable:AGENT_OFFLINE:`, 502 `codex_login_start_failed` |
+| 2 | GET | `/api/v1/connections/{id}/codex-login/{login_id}` | 200 `{login_id, state, expires_at}`, `state` 는 `WAITING`, `DONE`, `FAILED`, `EXPIRED` | 404 `codex_login_not_found`, 503 |
+
+실행기(`X-Api-Key` 실행기 키):
+
+| 순번 | 메서드 | 경로 | 요청 | 성공 |
+|---|---|---|---|---|
+| 1 | POST | `/v1/codex-login` | `{config_dir, company_account, by}` | 200 api 1 과 같은 칸 |
+| 2 | GET | `/v1/codex-login/{login_id}` | - | 200 api 2 와 같은 칸 |
+| 3 | DELETE | `/v1/company-accounts/{company_account}` | - | 204. 그 회사 Claude, Codex 계정 폴더를 지운다(없어도 204) |
 
 ## 작성 가이드
 

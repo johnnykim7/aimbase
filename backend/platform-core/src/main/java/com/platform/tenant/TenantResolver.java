@@ -78,7 +78,9 @@ public class TenantResolver implements Filter {
         try {
             if (path.startsWith(SHARE_PREFIX)) {
                 log.debug("Share path, tenant chosen by controller from path: {}", path);
-            } else if (path.startsWith(PLATFORM_API_PREFIX)) {
+            } else if (path.startsWith(PLATFORM_API_PREFIX)
+                    || com.platform.auth.AppPrepareKeys.isPreparePath(path)) {
+                // CR-217: 회사 준비 창구도 플랫폼 창구처럼 Master DB 만 본다. 머리글 테넌트를 따르지 않는다.
                 // 슈퍼어드민 API → Master DB만 사용
                 log.debug("Platform API path, using Master DB: {}", path);
 

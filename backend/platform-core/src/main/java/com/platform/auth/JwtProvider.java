@@ -125,6 +125,29 @@ public class JwtProvider {
                 .compact();
     }
 
+    /** CR-217: 소비앱 공용 실행기가 회사 테넌트로 서버 도구를 부를 때 쓰는 토큰의 종류. */
+    public static final String TYPE_RUNNER_MCP = "runner_mcp";
+
+    /**
+     * CR-217 BIZ-324: 공용 실행기의 CLI 가 서버 도구 통로(/mcp 등)에 실을 토큰. 요청한 회사 테넌트에 묶인다.
+     * 실행기 자기 키는 host 테넌트에 묶여 있어 CLI 에 넘기면 회사 자료 대신 host 자료를 본다.
+     */
+    public String generateRunnerMcpToken(String tenantId, String agentName, long ttlSeconds) {
+        Date now = new Date();
+        Map<String, Object> claims = new HashMap<>();
+        claims.put("tenant_id", tenantId);
+        claims.put("agent_name", agentName);
+        claims.put("role", "admin");
+        claims.put("type", TYPE_RUNNER_MCP);
+        return Jwts.builder()
+                .subject("runner-mcp:" + agentName)
+                .claims(claims)
+                .issuedAt(now)
+                .expiration(new Date(now.getTime() + ttlSeconds * 1000L))
+                .signWith(key)
+                .compact();
+    }
+
     public String generateRefreshToken(String userId) {
         Date now = new Date();
         return Jwts.builder()

@@ -123,7 +123,9 @@ class ClaudeCliWorkerDataChannelTest {
                 List.of("data_query", "create_file"));
 
         assertThat(args).contains("/mcp-data").contains("data_query,create_file");
-        assertThat(args).doesNotContain("--disallowedTools mcp__aimbase-data__");
+        assertThat(args).doesNotContain("mcp__aimbase-data__data_query").doesNotContain("mcp__aimbase-data__create_file");
+        // CR-215: 대화가 열지 않은 회사 시스템 DB 조회는 통로에 있어도 모델에 보이지 않게 막는다
+        assertThat(args).contains("--disallowedTools mcp__aimbase-data__company_db_query");
     }
 
     @Test

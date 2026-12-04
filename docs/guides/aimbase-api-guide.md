@@ -1,6 +1,6 @@
 # Aimbase REST API 통합 가이드
 
-> **v3.49.3** | 2026-12-03 | Aimbase v8.18.0 기준
+> **v3.51.2** | 2026-12-04 | Aimbase v8.18.0 기준
 
 Swagger만으로는 알 수 없는 시나리오별 흐름, 파라미터 조합, 주의사항을 다룹니다.
 
@@ -328,7 +328,7 @@ curl -X POST /api/v1/workflows \
 
 | 필드 | 타입 | 필수 | 설명 |
 |------|------|------|------|
-| `id` | string | X | 워크플로우 ID. 생성 때 비우면 서버가 UUID 를 만든다. 이미 있는 id(삭제한 것 포함)면 409. 수정은 경로의 id 를 쓴다 |
+| `id` | string | X | 워크플로우 ID. 생성 때 비우면 서버가 UUID 를 만든다. 이미 있는 id(삭제한 것 포함)면 409. `platform:` 으로 시작하면 400(공용 워크플로우 실행 번호로 쓰는 접두사). 수정은 경로의 id 를 쓴다 |
 | `name` | string | O | 워크플로우 이름 |
 | `description` | string | X | 설명 (CR-149) |
 | `triggerConfig` | object | O | 트리거 설정 (`{ "type": "manual" }` 등) |
@@ -444,6 +444,10 @@ curl -X POST /api/v1/workflows \
 | `{{input.cfg.timeout}}` | input 도 중첩 경로 지원 |
 
 경로가 중간에 끊기거나(예: String에 더 들어감) 인덱스 범위를 벗어나면 기존과 동일하게 빈 문자열로 치환됩니다.
+
+**객체와 목록 값 (CR-214)**: 글 안에 넣는 참조의 값이 객체나 목록이면 JSON 한 줄로 들어갑니다(한글은 이스케이프하지 않습니다). 예: `"사건자료: {{input.case}}"` 는 `사건자료: {"court":{"dept":"민사1부"}}` 처럼 됩니다. 문자열, 숫자, 참거짓은 그 값 그대로입니다. 참조 하나만 적은 TOOL_CALL 입력, FOREACH `items`, `attachments` 는 지금처럼 객체 그대로 넘어갑니다.
+
+**LLM_CALL 의 대화 (CR-214)**: LLM_CALL 은 요청마다 새 대화에서 돕니다. Claude CLI, Codex CLI 연결도 앞 LLM_CALL 의 대화를 이어 받지 않으므로, 앞 단계 결과는 `{{stepId.output}}`, `{{stepId.structured_data}}` 로 넘깁니다. 검사 반복(EVALUATOR_LOOP)의 검사도 작성과 다른 대화에서 검사 지시문만 받습니다.
 
 **채널 reducer (CR-085)** — 스텝 config에 `output_channel` + `reduce`를 지정하면 결과를 채널에 누적할 수 있습니다. 미지정 시 기존 동작(스텝 결과 덮어쓰기) 100% 보존. `{{stepId.field}}` 참조는 reducer 사용 여부와 무관하게 항상 동작합니다.
 
@@ -638,12 +642,20 @@ run **단건** 조회 2종 — `GET /api/v1/workflows/{id}/runs/{runId}` 과 `GE
 |---|---|---|
 | `message` | 늘 | 사람이 읽을 사유 |
 | `kind` | 실패 종류가 있을 때만 | `USAGE_LIMIT`: CLI 계정(Claude, Codex) 사용 한도. `TIMEOUT`: AGENT_CALL 단계 `timeout_ms` 초과나 실행기 턴 시한. 재시도가 있으면 마지막 시도의 종류 |
+| `resetsAt` | `kind` 가 `USAGE_LIMIT` 이고 시각을 알 때만 | 한도가 풀리는 시각, ISO-8601 UTC(`2026-12-03T12:43:00Z`). 지난 시각도 그대로 싣는다 (CR-219) |
 | `step`, `error` | 단계가 예외로 실패 | 단계 id, `message` 와 같은 글(예전부터 있던 칸) |
 | `reason` 과 그 칸 | 사유 코드로 끝남 | 승인 거절, 승인 시한 초과, 하위 워크플로우 사람 입력, 단계 예산 초과. `kind` 는 없다 |
 
 ```json
 {"step": "review_proposal", "message": "Step 'review_proposal' failed after 1 attempt(s): AGENT_CALL failed: turn timeout after 600s",
  "error": "Step 'review_proposal' failed after 1 attempt(s): AGENT_CALL failed: turn timeout after 600s", "kind": "TIMEOUT"}
+```
+
+한도 실패는 풀리는 시각을 `resetsAt` 에 싣습니다(CR-219). `kind` 가 `USAGE_LIMIT` 이고 시각을 알 때만 있고, ISO-8601 UTC 입니다. Codex 는 한도 문구의 시각을 읽은 것이라 문구에 시각이 없으면 칸이 없습니다.
+
+```json
+{"step": "judge_review_issues", "message": "Step 'judge_review_issues' failed after 1 attempt(s): AGENT_CALL failed: com.platform.llm.adapter.CliAccountLimitedException: cli_account_limited:resets_at=1796301780:type=usage_limit:",
+ "error": "(message 와 같은 글)", "kind": "USAGE_LIMIT", "resetsAt": "2026-12-03T12:43:00Z"}
 ```
 
 - `kind` 가 없으면 그 밖의 실패입니다. 새 종류가 더해질 수 있으니 모르는 값은 「그 밖」 으로 다루세요
@@ -709,6 +721,7 @@ curl -X POST "/api/v1/workflows/runs/{runId}/cancel?force=true"
 - **같은 엔드포인트**입니다. `force` 파라미터를 생략하면(또는 `false`) 기존 협조적 동작 그대로 — **하위호환**.
 - `force=true` 동작: 이 run 이 띄운 CLI worker(AGENT_CALL)를 **즉시 kill** 하고 run 을 **즉시 `cancelled`** 로 종료(스텝 경계까지 기다리지 않음). 응답 status 가 바로 `cancelled` 이므로 § 4-7 의 후속 폴링이 필요 없습니다.
 - 협조적 표식도 함께 남겨, worker 매핑을 못 찾는 경우(이미 종료/멀티노드)에도 다음 스텝 경계 폴백이 작동합니다.
+- 강제 취소로 `cancelled` 가 된 run 은 그 뒤 상태와 결과가 바뀌지 않습니다. 돌던 단계는 LLM 호출(검사 반복의 다음 회차, 재시도 포함)을 새로 띄우지 않고 기록 없이 멈추며, 끝 이벤트와 실행 회신(`_callback`)은 `cancelled` 한 번뿐입니다. 하위 워크플로우(SUB_WORKFLOW)로 돌던 자식 run 도 같이 멈춥니다. 취소 직전에 이미 `completed` 로 끝난 run 은 그대로 `completed` 를 돌려줍니다 [CR-216]
 - `pending_approval`/terminal 은 기본 cancel 과 동일하게 처리(force 무관).
 
 > 권장: 평상시엔 협조적 cancel(`force` 없음)을 쓰고, "취소를 눌렀는데 한참 안 멈춘다" 싶을 때 사용자에게 **강제 취소** 버튼을 노출하세요.
@@ -2400,7 +2413,7 @@ LLM_CALL, AGENT_CALL 단계 config 에 `skills` 를 적습니다. 워크플로�
 | 순번 | 메시지 머리 | 뜻 | 비실시간 HTTP |
 |---|---|---|---|
 | 1 | `connection_group_unavailable:retry_after=<ISO-8601>` | 고를 수 있는 커넥션이 없다. 가장 먼저 풀리는 시각 | 503 |
-| 2 | `cli_account_limited:resets_at=<epoch 초>:type=<한도 종류>:` | CLI 계정 한도. 그룹이 아닌 단일 커넥션 요청이면 그대로 돌려준다 | 503 |
+| 2 | `cli_account_limited:resets_at=<epoch 초>:type=<한도 종류>:` | CLI 계정 한도. 그룹이 아닌 단일 커넥션 요청이면 그대로 돌려준다. Codex 는 한도 문구의 `try again at <시각>` 을 실행기 시간대로 읽어 채우고 읽지 못하면 비운다 (CR-219) | 503 |
 | 3 | `cli_account_token_missing:<계정 폴더>` | CLI 계정에 1년 토큰이 없다. 그룹은 그 커넥션을 5분 빼고 다음으로 넘기고, 단일 커넥션 요청이면 그대로 돌려준다. 다시 보내도 같고 Aimbase 담당이 토큰을 넣어야 풀린다 (CR-196) | 503 |
 | 4 | `cli_account_token_expired:<계정 폴더>:expires_at=<ISO-8601>` | CLI 계정의 1년 토큰 기한이 지났다. 나머지는 3 과 같다 (CR-196) | 503 |
 | 5 | `cli_account_disabled:<계정 폴더>: <CLI 안내>` | CLI 계정의 조직이 Claude Code 구독 사용을 막았다. 그룹은 그 커넥션을 5분 빼고 다음으로 넘기고, 단일 커넥션 요청이면 그대로 돌려준다. 다시 보내도 같고 그 계정의 관리자가 조직 설정이나 구독을 고쳐야 풀린다 (CR-213) | 503 |
@@ -3706,10 +3719,122 @@ curl -X POST .../api/v1/conversations/purge -H "X-API-Key: $API_KEY" -H "Content
 - 브라우저에 캐시된 v1.0.0 이전 위젯은 시스템 메시지로 보내고, 서버는 그대로 받습니다
 - 위젯 기능이 요청 칸을 더할 때(`extra`) `screen_context` 를 덮지 못합니다
 
+## 42. 회사 시스템 DB 연결과 읽기 [CR-215]
+
+소비앱이 회사 시스템 DB 읽기 계정을 Aimbase 연결로 등록하고, 워크플로우의 AI 단계가 그 계정으로 읽게 합니다. 비밀번호는 Aimbase 에만 있고 응답과 AI 에게 다시 나가지 않습니다.
+
+### 42-1. 등록과 접속 정보 바꾸기
+
+```bash
+curl -X POST /api/v1/connections \
+  -H "X-API-Key: $KEY" -H "X-Tenant-Id: $TENANT" -H "Content-Type: application/json" \
+  -d '{"name":"ERP 읽기","adapter":"postgresql","type":"DATABASE",
+       "config":{"host":"10.0.0.5","port":5432,"database":"erp","username":"erp_ro","password":"<비밀번호>"}}'
+```
+
+- 다섯 값이 모두 있어야 합니다. `port` 는 1 ~ 65535 정수, `adapter` 는 지금 `postgresql` 만 받습니다. 아니면 400 입니다
+- 목록, 상세, 생성, 수정 응답의 `config.password` 는 `"***"` 입니다
+- `PUT /api/v1/connections/{id}` 에서 `password` 를 비우거나 `"***"` 로 보내면 저장된 값을 씁니다. `host`, `port`, `database`, `username` 중 하나라도 바꾸면 새 `password` 를 함께 보내야 하고, 없으면 400 입니다
+
+### 42-2. 연결 시험
+
+`POST /api/v1/connections/{id}/test` 는 실제로 접속하고 그 계정의 쓰기 권한을 조사합니다. 아무것도 쓰지 않습니다.
+
+```json
+{ "ok": false, "latencyMs": 41, "connected": true, "writable": true,
+  "write_privileges": ["CREATE ON SCHEMA public", "INSERT ON public.orders"], "write_privilege_count": 37,
+  "reason": null, "tested_at": "2026-12-04T09:10:11.123+09:00" }
+```
+
+- `ok` 는 접속에 성공하고 쓰기 권한이 없을 때만 true 입니다
+- 접속에 실패해도 200 이고 `connected: false`, 이유는 `reason` 입니다
+- 쓰기 권한은 슈퍼유저, 역할 만들기, DB 만들기 속성, 표와 뷰의 INSERT, UPDATE, DELETE, TRUNCATE, 스키마 CREATE 입니다. PostgreSQL 14 까지는 `public` 스키마 CREATE 가 모두에게 열려 있으니 `REVOKE CREATE ON SCHEMA public FROM PUBLIC` 으로 닫습니다
+
+### 42-3. 워크플로우에서 읽기
+
+1. DB 를 읽을 LLM_CALL 단계 config 에 `"db_connections": "{{input.companySystems}}"` 를 적습니다. 단계 연결은 Claude CLI 나 Codex CLI 연결이어야 합니다
+2. 실행 입력 `companySystems` 에 연결 번호 목록을 넣습니다
+3. 지시문에는 접속값 대신 「회사 시스템 자료는 company_db_query 도구로 읽는다. connection_id 는 연결 번호, sql 은 SELECT 나 WITH 로 시작하는 한 문장」 이라고 적습니다
+
+도구 입력은 `{"connection_id": "...", "sql": "SELECT ..."}`, 결과는 `{"connection_id", "columns", "rows", "row_count", "truncated"}` 입니다. 범위 밖 연결, 둘 이상의 문장, 쓰기 문장, 시한 초과, 접속 실패는 도구 오류로 돌아가고 단계는 이어집니다. 문장 시한은 30초, 최대 행은 500 행입니다(플랫폼 설정 `company-db.*`).
+
+## 43. 회사 준비 창구와 회사별 AI 연결 [CR-217]
+
+회사마다 테넌트를 따로 두는 소비앱이 자기 서버에서 회사 테넌트를 만들고, 키를 받고, 회사 관리자의 Claude, ChatGPT 계정을 연결하는 순서입니다. 첫 사용처는 bp-office 입니다.
+
+### 43-1. 회사 준비 키
+
+- 플랫폼 관리자가 소비앱마다 하나 발급합니다(운용 가이드 § 2-24). 테넌트가 없고 `scope.tenant_prepare=true` 인 키입니다
+- 이 키는 `/api/v1/app-tenants/**` 만 부릅니다. 다른 경로는 403 `tenant_prepare_key_scope` 입니다. 회사 준비 키가 아닌 키나 로그인으로 이 창구를 부르면 403 입니다
+- 자기 소비앱(`domain_app`)의 회사 테넌트만 보입니다. 다른 소비앱 테넌트는 404, 같은 ID 만들기는 409 `tenant_id_taken`
+
+### 43-2. 회사 테넌트 다루기
+
+| 순번 | 요청 | 성공 | 오류 |
+|---|---|---|---|
+| 1 | `POST /api/v1/app-tenants` `{tenant_id, name, plan}` | 201 `{tenant_id, name, domain_app, status, plan, created_at, created: true}`. 이미 있으면 200 `created: false` | 400 `tenant_id_invalid`, 409 `tenant_id_taken`, 500 `tenant_provision_failed`(다시 부르면 처음부터 만듭니다) |
+| 2 | `GET /api/v1/app-tenants` | 200 목록 | - |
+| 3 | `GET /api/v1/app-tenants/{id}` | 200 한 줄 | 404 |
+| 4 | `POST /api/v1/app-tenants/{id}/suspend` | 200 `status: "suspended"` | 404 |
+| 5 | `POST /api/v1/app-tenants/{id}/activate` | 200 `status: "active"` | 404 |
+| 6 | `DELETE /api/v1/app-tenants/{id}` | 204. 테넌트 DB, 구독, 키, 공용 실행기의 회사 계정 폴더를 지웁니다 | 404 |
+| 7 | `POST /api/v1/app-tenants/{id}/api-keys` `{name, expires_at}` | 201 `{id, name, key, key_prefix, tenant_id, expires_at, created_at}`. `key` 는 이 응답에서 한 번만 | 400, 404 |
+| 8 | `GET /api/v1/app-tenants/{id}/api-keys` | 200 원문 없는 목록 | 404 |
+| 9 | `DELETE /api/v1/app-tenants/{id}/api-keys/{key_id}` | 204 | 404 |
+| 10 | `GET /api/v1/app-tenants/{id}/usage?from=YYYY-MM&to=YYYY-MM` | 200 `{tenant_id, months: [{year_month, input_tokens, output_tokens, workflow_runs, workflow_failed}]}`. 기간이 없으면 이번 달, 12달까지. 토큰은 그 회사의 모델 호출 기록 합이고, 실행 수는 소비앱이 시작한 워크플로우만 셉니다(대화, 단계가 띄운 하위 실행 제외). 정지한 테넌트는 네 칸이 null | 400, 404 |
+
+- `tenant_id` 형식은 `^[a-z][a-z0-9_]{2,49}$` 입니다. 소문자로 시작하고 소문자, 숫자, 밑줄로 3 ~ 50자
+- 회사 테넌트에는 관리자 사용자를 만들지 않습니다. 회사 업무는 7 에서 받은 회사 키로 부릅니다
+- 연결이 끊겨 1 을 다시 부르면 200 `created: false` 로 다음 단계로 갑니다. 7 을 다시 부르면 키가 하나 더 생기므로 8 로 보고 쓰지 않는 키를 9 로 폐기합니다
+
+### 43-3. 회사 키
+
+- 회사 키는 그 회사 테넌트에 묶입니다. 테넌트 API 는 `X-Tenant-Id` 머리글이 있어야 하므로 그 회사 ID 를 싣습니다(없으면 400). 다른 회사 ID 를 실어도 키의 테넌트로 처리합니다
+- 정지한 회사의 키는 403 `tenant_suspended`, 폐기한 키와 삭제한 회사의 키는 모르는 키와 같이 403 입니다(본문 `{"status":403,"error":"Forbidden",...}`). 다시 사용하면 같은 키로 다시 됩니다
+
+### 43-4. 회사 관리자의 Claude 계정 연결
+
+회사 연결은 소비앱 공용 실행기(bp-office 는 `cli-runner-bp-office`)에서 돌고, 계정 폴더는 회사마다 따로입니다. 연결 config 의 `config_dir`, `runner_api_key` 는 넣지 않습니다.
+
+1. 회사 키로 `POST /api/v1/connections` `{name, type: "llm", adapter: "anthropic-cli", config: {agent_name: "cli-runner-bp-office", model}}`. `name`, `type` 이 없으면 400 입니다
+2. 회사 관리자가 자기 PC 에서 `claude setup-token` 으로 받은 1년 토큰을 소비앱 화면에 붙여 넣고, 소비앱이 회사 키로 `PUT /api/v1/connections/{id}/account-token` `{token}`(§ 25 와 같은 창구)
+3. 필요하면 `POST /api/v1/connection-groups` 로 묶습니다
+
+토큰을 넣기 전에 대화하면 `cli_account_token_missing:` 으로 실패합니다.
+
+### 43-5. 회사 관리자의 ChatGPT(Codex) 계정 연결
+
+1. 회사 키로 `POST /api/v1/connections` `{name, type: "llm", adapter: "codex-cli", config: {agent_name: "cli-runner-bp-office", model}}`
+2. `POST /api/v1/connections/{id}/codex-login` 200 `{login_id, verification_url, user_code, expires_at}`
+3. 소비앱 화면이 주소와 코드를 보여 주고, 회사 관리자가 그 주소에서 자기 ChatGPT 계정으로 코드를 승인합니다
+4. 소비앱이 `GET /api/v1/connections/{id}/codex-login/{login_id}` 로 `state` 가 `DONE` 이 될 때까지 묻습니다. `FAILED` 는 실패, `EXPIRED` 는 기한(기본 15분) 지남이며 2 부터 다시 합니다
+
+| 오류 | 뜻 |
+|---|---|
+| 400 `codex_login_not_server_runner` | codex-cli 연결이 아니거나 `agent_name` 이 없음 |
+| 409 `account_token_platform_managed` | Aimbase 가 관리하는 계정 폴더(회사 폴더에는 해당 없음) |
+| 502 `codex_login_start_failed` | 실행기가 codex 로그인을 띄우지 못함 |
+| 503 `cli_runner_unreachable:AGENT_OFFLINE:` | 실행기가 꺼져 있음 |
+| 404 `codex_login_not_found` | 없는 로그인 번호이거나 끝난 지 1시간이 지남 |
+
+같은 연결로 2 를 다시 부르면 앞의 로그인은 끝나고 새 코드가 나옵니다. 주소와 코드는 응답에만 실리고 기록에는 남지 않습니다.
+
+### 43-6. 회사 사이 격리
+
+- 회사 A 키로는 B 의 연결, 워크플로우, 실행, 대화를 볼 수 없습니다
+- 공용 실행기에서 회사 A 의 CLI 가 부르는 Aimbase 도구는 A 테넌트 자료만 봅니다
+- A 와 B 가 같은 대화 번호를 써도 실행기 일꾼과 계정 폴더가 섞이지 않습니다
+
 ## 변경 이력
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.51.2 | 2026-12-04 | **CR-219 한도가 풀리는 시각** (§ 4-6, § 25-3). run 실패 결과 `error` 에 `resetsAt`(`kind` 가 `USAGE_LIMIT` 이고 시각을 알 때, ISO-8601 UTC)을 싣는다. Codex 한도 머리의 `resets_at` 을 문구의 시각으로 채운다. 경로와 다른 칸은 그대로 |
+| v3.51.1 | 2026-12-04 | **CR-218 공용 워크플로우 하위 실행 기록** (§ 워크플로우 만들기). 번호가 `platform:` 으로 시작하는 워크플로우 만들기는 400. 공용 워크플로우를 SUB_WORKFLOW 로 부르면 자식 실행이 저장되고 부모가 이어진다. 경로, 칸, 응답 모양은 그대로 |
+| v3.51.0 | 2026-12-04 | **CR-217 회사 준비 창구와 회사별 AI 연결** (§ 43). 회사 준비 키로 회사 테넌트 만들기, 정지, 삭제, 키 발급, 사용량. 회사 키의 테넌트 고정과 정지 거절. 소비앱 공용 실행기에서 회사별 Claude 1년 토큰과 Codex 기기 코드 로그인 |
+| v3.50.0 | 2026-12-04 | **CR-215 회사 시스템 DB 연결과 읽기** (§ 42). DATABASE 연결 등록과 비밀번호 가림, 실제 접속과 쓰기 권한을 보는 연결 시험, LLM_CALL `db_connections` 와 서버 도구 `company_db_query` |
+| v3.49.5 | 2026-12-04 | **CR-216 강제 취소의 끝 상태** (§ 4-7 강제 취소). `force=true` 로 취소된 run 은 그 뒤 LLM 호출을 새로 띄우지 않고 상태가 `completed` 로 바뀌지 않는다. 끝 이벤트와 회신은 한 번, 하위 워크플로우 자식 run 포함. 경로, 칸, 응답 모양은 그대로 |
+| v3.49.4 | 2026-12-04 | **CR-214 LLM_CALL 의 대화와 객체 값** (§ 4-1). LLM_CALL 은 요청마다 새 대화이고(CLI 연결 포함), 글 안에 넣는 객체와 목록 값은 JSON 으로 들어갑니다 |
 | v3.49.3 | 2026-12-03 | **CR-213 CLI 계정 사용 막힘 오류** (§ 25-3). 오류 머리 `cli_account_disabled`. 연결 묶음은 그 커넥션을 5분 빼고 다음으로 넘기고, 단일 커넥션 비실시간은 503 |
 | v3.49.2 | 2026-12-02 | **CR-213 예시 모델** (§ 28). 종료된 claude-sonnet-4-5 예시를 claude-sonnet-5-5 로 바꿈 |
 | v3.49.1 | 2026-12-02 | **CR-212 Codex CLI 커넥터 첨부와 LLM_CALL 도구** (§ 4-1). Codex 연결의 `LLM_CALL` 은 도구 없이 돌고, 단계 첨부 그림은 그대로, PDF 는 쪽 그림과 뽑은 글로 싣는다 |

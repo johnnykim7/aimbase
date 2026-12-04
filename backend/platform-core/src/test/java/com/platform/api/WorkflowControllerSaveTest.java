@@ -128,6 +128,20 @@ class WorkflowControllerSaveTest {
     }
 
     @Test
+    @DisplayName("TC-WFRUNID-002 생성: platform: 으로 시작하는 번호면 400 이고 저장하지 않으며, 그 밖의 번호는 만든다 (CR-218)")
+    void create_platform_prefixed_id_rejected() {
+        assertThatThrownBy(() -> controller.create(request("platform:it40-003", null, null, null)))
+                .isInstanceOfSatisfying(ResponseStatusException.class, e -> {
+                    assertThat(e.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+                    assertThat(e.getReason()).isEqualTo("Workflow id must not start with 'platform:'");
+                });
+        verify(repository, never()).existsById(any());
+        verify(repository, never()).save(any());
+
+        assertThat(controller.create(request("it40-003", null, null, null)).data().getId()).isEqualTo("it40-003");
+    }
+
+    @Test
     @DisplayName("생성: graphMode cyclic 은 소문자로 저장, loop 는 400")
     void create_graph_mode() {
         assertThat(controller.create(request("c", null, "CYCLIC", null)).data().getGraphMode()).isEqualTo("cyclic");

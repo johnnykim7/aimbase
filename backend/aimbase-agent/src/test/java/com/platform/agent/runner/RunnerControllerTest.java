@@ -78,7 +78,7 @@ class RunnerControllerTest {
                 new TokenUsage(10, 5),
                 LLMResponse.FinishReason.END,
                 123L, 0.0);
-        when(service.chat(any(LLMRequest.class), any(ClaudeCliCommandBuilder.ToolMode.class), any(), any(), any(), anyBoolean(), any(), any()))
+        when(service.chat(any(LLMRequest.class), any(ClaudeCliCommandBuilder.ToolMode.class), any(), any(), any(), anyBoolean(), any(), any(), any()))
                 .thenReturn(llmResp);
 
         RunnerChatResponse out = controller.chat("secret-test-key", req);
@@ -88,7 +88,7 @@ class RunnerControllerTest {
         assertThat(out.getContent()).isEqualTo("ok");
         assertThat(out.getFinishReason()).isEqualTo("END");
         assertThat(out.getUsage()).containsEntry("input_tokens", 10).containsEntry("output_tokens", 5);
-        verify(service, times(1)).chat(any(), any(), any(), any(), any(), anyBoolean(), any(), any());
+        verify(service, times(1)).chat(any(), any(), any(), any(), any(), anyBoolean(), any(), any(), any());
     }
 
     @Test
@@ -102,7 +102,7 @@ class RunnerControllerTest {
                 new TokenUsage(0, 0),
                 LLMResponse.FinishReason.TOOL_USE,
                 10L, 0.0);
-        when(service.chat(any(), any(), any(), any(), any(), anyBoolean(), any(), any())).thenReturn(llmResp);
+        when(service.chat(any(), any(), any(), any(), any(), anyBoolean(), any(), any(), any())).thenReturn(llmResp);
 
         RunnerChatResponse out = controller.chat("secret-test-key", req);
 
@@ -208,7 +208,7 @@ class RunnerControllerTest {
                 List.of(new ContentBlock.Text("ok")),
                 List.of(), new TokenUsage(0, 0),
                 LLMResponse.FinishReason.END, 1L, 0.0);
-        when(service.chat(any(), any(), any(), any(), any(), anyBoolean(), any(), any())).thenReturn(llmResp);
+        when(service.chat(any(), any(), any(), any(), any(), anyBoolean(), any(), any(), any())).thenReturn(llmResp);
 
         RunnerChatResponse out = controller.chat(null, req);
         assertThat(out.getContent()).isEqualTo("ok");
@@ -222,7 +222,7 @@ class RunnerControllerTest {
         LLMResponse llmResp = new LLMResponse("id-1", "m", List.of(new ContentBlock.Text("ok")), List.of(),
                 new TokenUsage(1, 1), LLMResponse.FinishReason.END, 1L, 0.0);
         ArgumentCaptor<LLMRequest> captor = ArgumentCaptor.forClass(LLMRequest.class);
-        when(service.chat(captor.capture(), any(), any(), any(), any(), anyBoolean(), any(), any())).thenReturn(llmResp);
+        when(service.chat(captor.capture(), any(), any(), any(), any(), anyBoolean(), any(), any(), any())).thenReturn(llmResp);
 
         controller.chat("secret-test-key", req);
 
@@ -234,15 +234,15 @@ class RunnerControllerTest {
     void thinkingReachesService() {
         LLMResponse llmResp = new LLMResponse("id-1", "m", List.of(new ContentBlock.Text("ok")), List.of(),
                 new TokenUsage(1, 1), LLMResponse.FinishReason.END, 1L, 0.0);
-        when(service.chat(any(), any(), any(), any(), any(), anyBoolean(), any(), any())).thenReturn(llmResp);
+        when(service.chat(any(), any(), any(), any(), any(), anyBoolean(), any(), any(), any())).thenReturn(llmResp);
         RunnerChatRequest off = sampleRequest();
         off.setThinking(false);
 
         controller.chat("secret-test-key", off);
         controller.chat("secret-test-key", sampleRequest());
 
-        verify(service).chat(any(), any(), any(), any(), any(), anyBoolean(), eq(Boolean.FALSE), any());
-        verify(service).chat(any(), any(), any(), any(), any(), anyBoolean(), isNull(), any());
+        verify(service).chat(any(), any(), any(), any(), any(), anyBoolean(), eq(Boolean.FALSE), any(), any());
+        verify(service).chat(any(), any(), any(), any(), any(), anyBoolean(), isNull(), any(), any());
     }
 
     @Test
@@ -254,7 +254,7 @@ class RunnerControllerTest {
         assertThatThrownBy(() -> controller.chat("secret-test-key", req))
                 .isInstanceOf(ResponseStatusException.class)
                 .hasMessageContaining("skill_set");
-        verify(service, never()).chat(any(), any(), any(), any(), any(), anyBoolean(), any(), any());
+        verify(service, never()).chat(any(), any(), any(), any(), any(), anyBoolean(), any(), any(), any());
     }
 
     private static LLMResponse okResponse() {
@@ -271,12 +271,12 @@ class RunnerControllerTest {
                 new com.platform.runner.claudecli.TurnTimeout(java.time.Duration.ofMinutes(30), 1L);
         ArgumentCaptor<LLMRequest> asked = ArgumentCaptor.forClass(LLMRequest.class);
         when(service.turnTimeoutFor(asked.capture())).thenReturn(counted);
-        when(service.chat(any(), any(), any(), any(), any(), anyBoolean(), any(), any())).thenReturn(okResponse());
+        when(service.chat(any(), any(), any(), any(), any(), anyBoolean(), any(), any(), any())).thenReturn(okResponse());
 
         controller.chat("secret-test-key", req);
 
         assertThat(asked.getValue().turnTimeout()).isEqualTo(java.time.Duration.ofSeconds(1800));
-        verify(service).chat(any(), any(), any(), any(), any(), anyBoolean(), any(), eq(counted));
+        verify(service).chat(any(), any(), any(), any(), any(), anyBoolean(), any(), eq(counted), any());
     }
 
     @Test
@@ -286,7 +286,7 @@ class RunnerControllerTest {
         zero.setTurnTimeoutMs(0L);
         ArgumentCaptor<LLMRequest> asked = ArgumentCaptor.forClass(LLMRequest.class);
         when(service.turnTimeoutFor(asked.capture())).thenReturn(null);
-        when(service.chat(any(), any(), any(), any(), any(), anyBoolean(), any(), any())).thenReturn(okResponse());
+        when(service.chat(any(), any(), any(), any(), any(), anyBoolean(), any(), any(), any())).thenReturn(okResponse());
 
         controller.chat("secret-test-key", sampleRequest());
         controller.chat("secret-test-key", zero);

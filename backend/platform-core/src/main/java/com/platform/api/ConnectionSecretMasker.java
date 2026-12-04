@@ -1,5 +1,6 @@
 package com.platform.api;
 
+import com.platform.companydb.CompanyDbConfig;
 import com.platform.domain.ConnectionEntity;
 
 import java.util.LinkedHashMap;
@@ -9,6 +10,7 @@ import java.util.Map;
  * CR-197: 연결 조회 응답에 HTTP 연결의 인증키(config.auth.value)를 싣지 않는다.
  * 저장된 엔티티를 고치면 영속 상태가 바뀌므로 응답용 사본만 가린다.
  * value_env 는 환경변수 이름이라 비밀이 아니다.
+ * CR-215: 회사 시스템 DB 연결(DATABASE)의 config.password 도 같은 방식으로 가린다(BIZ-316).
  */
 final class ConnectionSecretMasker {
 
@@ -18,7 +20,13 @@ final class ConnectionSecretMasker {
     }
 
     static ConnectionEntity masked(ConnectionEntity source) {
-        if (source == null || !hasAuthValue(source.getConfig())) {
+        if (source == null) {
+            return null;
+        }
+        boolean authValue = hasAuthValue(source.getConfig());
+        boolean dbPassword = CompanyDbConfig.isCompanyDb(source) && source.getConfig() != null
+                && source.getConfig().get(CompanyDbConfig.PASSWORD) != null;
+        if (!authValue && !dbPassword) {
             return source;
         }
         ConnectionEntity copy = new ConnectionEntity();
@@ -30,7 +38,39 @@ final class ConnectionSecretMasker {
         copy.setHealthConfig(source.getHealthConfig());
         copy.setCreatedAt(source.getCreatedAt());
         copy.setUpdatedAt(source.getUpdatedAt());
-        copy.setConfig(withAuthValue(source.getConfig(), MASK));
+        Map<String, Object> config = authValue ? withAuthValue(source.getConfig(), MASK) : source.getConfig();
+        copy.setConfig(dbPassword ? withPassword(config, MASK) : config);
+        return copy;
+    }
+
+    /** CR-215: 요청의 비밀번호가 가린 값인지. */
+    static boolean isMasked(Map<String, Object> config) {
+        return config != null && MASK.equals(config.get(CompanyDbConfig.PASSWORD));
+    }
+
+    /** CR-215: 요청에 새 비밀번호가 있는지. 없거나 비었거나 가린 값이면 아니다. */
+    static boolean hasNewPassword(Map<String, Object> config) {
+        return config != null && config.get(CompanyDbConfig.PASSWORD) instanceof String s
+                && !s.isBlank() && !MASK.equals(s);
+    }
+
+    /** CR-215: 요청에 저장된 비밀번호를 채운 사본. 요청이 없으면 그대로다. */
+    static Map<String, Object> withStoredPassword(Map<String, Object> incoming, Map<String, Object> stored) {
+        if (incoming == null) {
+            return null;
+        }
+        Object storedPassword = stored == null ? null : stored.get(CompanyDbConfig.PASSWORD);
+        if (storedPassword == null) {
+            Map<String, Object> copy = new LinkedHashMap<>(incoming);
+            copy.remove(CompanyDbConfig.PASSWORD);
+            return copy;
+        }
+        return withPassword(incoming, storedPassword);
+    }
+
+    private static Map<String, Object> withPassword(Map<String, Object> config, Object value) {
+        Map<String, Object> copy = new LinkedHashMap<>(config);
+        copy.put(CompanyDbConfig.PASSWORD, value);
         return copy;
     }
 

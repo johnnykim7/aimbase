@@ -21,7 +21,7 @@
 #
 # 개발기 59 는 맥 작업 폴더(dev)를 빌드한다.
 #
-# 소비앱별 운영 서버는 ./deploy.sh <서버>-<대상> 으로 올린다. 서버는 deploy/servers/ 의 파일 하나가 하나다(chaws 운영 3PL, wjbid 우진비드 AWS).
+# 소비앱별 운영 서버는 ./deploy.sh <서버>-<대상> 으로 올린다. 서버는 deploy/servers/ 의 파일 하나가 하나다(chaws 운영 3PL, wjbid 우진비드 AWS, axopm AXOPM AWS).
 # 운영 서버에는 origin/main 에 병합된 커밋만 올리고, 올릴 커밋은 <서버>_COMMIT 으로 준다.
 #         CHAWS_COMMIT=origin/main ./deploy.sh chaws-be   (운영 3PL 서버의 api)
 #         WJBID_COMMIT=origin/main ./deploy.sh wjbid      (우진비드 AWS 서버의 sandbox, be, agent 를 이 순서로)
@@ -167,6 +167,8 @@ deploy_agents() {
   echo "━━━ 러너 전체 재빌드/재기동: $AGENT_SERVICES ━━━"
   ssh_run "cd $REMOTE && docker compose build $AGENT_SERVICES"
   ssh_run "cd $REMOTE && $CODEX_ACCOUNTS_OWNER aimbase-agent -c '$CODEX_ACCOUNTS_CHOWN'"
+  # CR-217 bp-office 실행기의 회사 계정 폴더를 agents 로 처음 올려도 실행 계정 소유가 되게 한다.
+  ssh_run "cd $REMOTE && docker compose run --rm --no-deps --user 0 --entrypoint sh aimbase-agent-bp-office -c '$BP_OFFICE_DIRS'"
   ssh_run "cd $REMOTE && docker compose up -d --force-recreate $AGENT_SERVICES"
   echo "✅ Agent 전체 완료 → $AGENT_SERVICES"
 }
@@ -199,7 +201,8 @@ deploy_agent_only() {
 WES_ASSIST_DIRS='mkdir -p /home/appuser/.claude-accounts/work01 /home/appuser/.claude-accounts/work02 /home/appuser/.claude-accounts/work03 /data/workspace-wes-assist && chown -R appuser:appuser /home/appuser/.claude-accounts /data/workspace-wes-assist && chmod 700 /home/appuser/.claude-accounts'
 
 # CR-212 bp-office 실행기의 Codex 계정 폴더 bp-office. 입찰대행 실행기와 같은 폴더를 달고, 입찰대행 계정 폴더는 건드리지 않는다.
-BP_OFFICE_CODEX_DIRS='mkdir -p /home/appuser/.codex-accounts/bp-office && chown appuser:appuser /home/appuser/.codex-accounts /home/appuser/.codex-accounts/bp-office && chmod 700 /home/appuser/.codex-accounts/bp-office'
+# CR-217 회사 계정 폴더 기준 claude, codex. 회사 폴더는 실행기가 700 으로 만든다.
+BP_OFFICE_DIRS='mkdir -p /home/appuser/.codex-accounts/bp-office /home/appuser/.company-accounts/claude /home/appuser/.company-accounts/codex && chown appuser:appuser /home/appuser/.codex-accounts /home/appuser/.codex-accounts/bp-office /home/appuser/.company-accounts /home/appuser/.company-accounts/claude /home/appuser/.company-accounts/codex && chmod 700 /home/appuser/.codex-accounts/bp-office /home/appuser/.company-accounts'
 
 # CR-174 품고 수리 실행기만 다시 올린다(GitHub 토큰, env 를 바꿨을 때). api 와 다른 실행기는 건드리지 않는다.
 # 실행기 jar 가 바뀌었으면 agents 로 전체를 올린다(한 서비스만 빌드하면 나머지는 옛 이미지로 남는다).
@@ -245,7 +248,7 @@ case "$TARGET" in
   agent)  deploy_agent ;;
   agent-wes-cs) deploy_agent_only aimbase-agent-wes-cs ;;
   agent-wes-assist) deploy_agent_only aimbase-agent-wes-assist "$WES_ASSIST_DIRS" ;;
-  agent-bp-office) deploy_agent_only aimbase-agent-bp-office "$BP_OFFICE_CODEX_DIRS" ;;
+  agent-bp-office) deploy_agent_only aimbase-agent-bp-office "$BP_OFFICE_DIRS" ;;
   agents) deploy_agents ;;
   agent-3plgw) deploy_agent_3plgw ;;
   mcp)    deploy_mcp ;;

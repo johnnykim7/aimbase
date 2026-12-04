@@ -108,6 +108,16 @@ public class RunnerService {
                                  Consumer<String> deltaConsumer,
                                  Consumer<com.platform.llm.model.LLMStreamChunk.ObservedTool> observeConsumer,
                                  TurnTimeout turnTimeout) {
+        return chatCodex(request, toolMode, configDir, systemPromptOverride, allowedTools, deltaConsumer,
+                observeConsumer, turnTimeout, null);
+    }
+
+    /** CR-217: 회사 요청의 도구 토큰(BIZ-324)을 넘기는 오버로드. Codex 는 턴마다 MCP 항목을 실어 일꾼을 갈지 않는다. */
+    public LLMResponse chatCodex(LLMRequest request, ClaudeCliCommandBuilder.ToolMode toolMode,
+                                 String configDir, String systemPromptOverride, List<String> allowedTools,
+                                 Consumer<String> deltaConsumer,
+                                 Consumer<com.platform.llm.model.LLMStreamChunk.ObservedTool> observeConsumer,
+                                 TurnTimeout turnTimeout, String mcpTenantToken) {
         if (codexPool == null) {
             throw new ClaudeCliException("codex engine is not configured on this runner");
         }
@@ -121,10 +131,13 @@ public class RunnerService {
         CodexCliWorker.TurnSettings settings;
         try {
             // CR-212: 워크플로우 LLM_CALL 은 도구 없이 한 번 답한다. 서버 MCP 항목을 붙이지 않는다(BIZ-308).
+            // CR-215: 회사 시스템 조회 범위를 연 단계만 통로 항목 하나를 붙인다.
             List<CodexCliCommand.McpServer> servers = LLMRequest.TOOL_CHOICE_NONE.equals(request.toolChoice())
-                    ? List.of()
+                    ? CodexMcpServers.dataOnly(codexPool.config().mcpConfigJson(), runId,
+                            request.dataSessionId(), request.channelTools())
                     : CodexMcpServers.from(codexPool.config().mcpConfigJson(), request.workingDirectory(),
-                            request.skillSet(), runId, request.dataSessionId(), request.channelTools(), allowedTools);
+                            request.skillSet(), runId, request.dataSessionId(), request.channelTools(), allowedTools,
+                            mcpTenantToken);
             settings = new CodexCliWorker.TurnSettings(servers, request.workingDirectory(), systemPromptOverride);
         } catch (IllegalStateException e) {
             // BIZ-123: 스킬 지정에 서버 항목이 없으면 시작하지 않는다. 사유가 api 에 닿게 CLI 실패로 올린다.
@@ -168,8 +181,17 @@ public class RunnerService {
     public LLMResponse chat(LLMRequest request, ClaudeCliCommandBuilder.ToolMode toolMode,
                             String configDir, String systemPromptOverride, List<String> allowedTools,
                             boolean disallowSubagent, Boolean thinking, TurnTimeout turnTimeout) {
+        return chat(request, toolMode, configDir, systemPromptOverride, allowedTools, disallowSubagent, thinking,
+                turnTimeout, null);
+    }
+
+    /** CR-217: 회사 요청의 도구 토큰(BIZ-324)을 넘기는 오버로드. null 이면 실행기 설정의 인증 그대로다. */
+    public LLMResponse chat(LLMRequest request, ClaudeCliCommandBuilder.ToolMode toolMode,
+                            String configDir, String systemPromptOverride, List<String> allowedTools,
+                            boolean disallowSubagent, Boolean thinking, TurnTimeout turnTimeout,
+                            String mcpTenantToken) {
         return runTurn(request, toolMode, configDir, systemPromptOverride, null, allowedTools, null,
-                disallowSubagent, thinking, null, turnTimeout);
+                disallowSubagent, thinking, null, turnTimeout, mcpTenantToken);
     }
 
     public LLMResponse chatStream(LLMRequest request, ClaudeCliCommandBuilder.ToolMode toolMode,
@@ -183,7 +205,7 @@ public class RunnerService {
                                   String configDir, String systemPromptOverride,
                                   Consumer<String> deltaConsumer, List<String> allowedTools) {
         return runTurn(request, toolMode, configDir, systemPromptOverride, deltaConsumer, allowedTools, null, false,
-                null, null, turnTimeoutFor(request));
+                null, null, turnTimeoutFor(request), null);
     }
 
     /** CR-108: 도구 관찰 실시간 콜백(observeConsumer) 전달 오버로드. */
@@ -222,8 +244,20 @@ public class RunnerService {
                                   Consumer<com.platform.llm.model.LLMStreamChunk.ObservedTool> observeConsumer,
                                   boolean disallowSubagent, Boolean thinking, Consumer<String> thinkingConsumer,
                                   TurnTimeout turnTimeout) {
+        return chatStream(request, toolMode, configDir, systemPromptOverride, deltaConsumer, allowedTools,
+                observeConsumer, disallowSubagent, thinking, thinkingConsumer, turnTimeout, null);
+    }
+
+    /** CR-217: 회사 요청의 도구 토큰(BIZ-324)을 넘기는 오버로드. */
+    public LLMResponse chatStream(LLMRequest request, ClaudeCliCommandBuilder.ToolMode toolMode,
+                                  String configDir, String systemPromptOverride,
+                                  Consumer<String> deltaConsumer, List<String> allowedTools,
+                                  Consumer<com.platform.llm.model.LLMStreamChunk.ObservedTool> observeConsumer,
+                                  boolean disallowSubagent, Boolean thinking, Consumer<String> thinkingConsumer,
+                                  TurnTimeout turnTimeout, String mcpTenantToken) {
         return runTurn(request, toolMode, configDir, systemPromptOverride,
-                deltaConsumer, allowedTools, observeConsumer, disallowSubagent, thinking, thinkingConsumer, turnTimeout);
+                deltaConsumer, allowedTools, observeConsumer, disallowSubagent, thinking, thinkingConsumer, turnTimeout,
+                mcpTenantToken);
     }
 
     /**
@@ -283,7 +317,7 @@ public class RunnerService {
                                 Consumer<String> deltaConsumer, List<String> allowedTools,
                                 Consumer<com.platform.llm.model.LLMStreamChunk.ObservedTool> observeConsumer,
                                 boolean disallowSubagent, Boolean thinking, Consumer<String> thinkingConsumer,
-                                TurnTimeout turnTimeout) {
+                                TurnTimeout turnTimeout, String mcpTenantToken) {
         String runId = request.sessionId();
         if (runId == null || runId.isBlank()) {
             throw new IllegalArgumentException("run_id (sessionId) required");
@@ -297,7 +331,7 @@ public class RunnerService {
         ClaudeCliWorker worker = workerPool.getOrCreateMain(
                 runId, model, configDir, systemPromptOverride, toolMode, allowedTools,
                 request.workingDirectory(), disallowSubagent, request.skillSet(), request.dataSessionId(),
-                request.channelTools());
+                request.channelTools(), mcpTenantToken);
 
         // CR-173: 첫 턴 여부는 워커에 묶는다. 유휴 회수나 실행기 전체 상한의 자리 내기로 워커가 새로 뜨면
         // 그 워커는 앞 대화를 모르므로 api 가 보낸 대화 전체를 다시 넣어야 한다.

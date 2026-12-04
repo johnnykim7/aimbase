@@ -1,6 +1,6 @@
 # Aimbase 운용 가이드
 
-> **v3.50.0** | 2026-12-04 | Aimbase v8.18.0 기준
+> **v3.53.0** | 2026-12-04 | Aimbase v8.18.0 기준
 
 Aimbase 플랫폼을 운영하기 위한 관리자 가이드입니다.
 소비앱 연동은 [aimbase-api-guide.md](aimbase-api-guide.md)를 참조하세요.
@@ -482,7 +482,7 @@ Claude Code 스킬 묶음(`.skill`, `.zip`)을 그대로 올려 모든 테넌트
 
 - Codex 는 실행기 안에서 읽기 전용으로 돌고 셸, 웹 검색, 파일 쓰기가 꺼져 있다. 도구는 연결의 `exposed_tools` 안의 서버 MCP 도구만 쓴다. 워크플로우 `LLM_CALL` 단계는 도구 없이 돈다(CR-212)
 - 실행기 설정: `AIMBASE_RUNNER_CODEX_BINARY`(기본 `codex`), `AIMBASE_RUNNER_CODEX_MAX_PROCESSES`(동시 Codex 프로세스 상한, 기본 0 은 상한 없음), `AIMBASE_RUNNER_CODEX_DISABLED_FEATURES`(끌 기능 목록, 비우면 기본 목록). 턴 시한은 Claude 와 같은 `AIMBASE_RUNNER_TURN_TIMEOUT_SECONDS` 다
-- 구독 사용 한도에 걸리면 실행 결과가 failed, `error.kind = USAGE_LIMIT` 이고 실행기 기록에 Codex 원문이 남는다. 로그인이 풀렸으면 3 을 다시 한다
+- 구독 사용 한도에 걸리면 실행 결과가 failed, `error.kind = USAGE_LIMIT` 이고 실행기 기록에 Codex 원문이 남는다. 한도가 풀리는 시각은 `error.resetsAt`(UTC)에 실린다. 실행기가 Codex 문구의 시각을 실행기 시간대로 읽은 것이고, 지금 59 와 우진비드 실행기는 모두 UTC 다. 문구에 시각이 없으면 칸이 없다 [CR-219]. 로그인이 풀렸으면 3 을 다시 한다
 
 ### 2-10. 운영 3PL 서버의 회사용 Aimbase [CR-162]
 
@@ -561,7 +561,7 @@ bp-wes 의 CS 초안과 CS 상세 AI 대화(위젯)는 실행기 `aimbase-agent-
 7. 계정 1년 토큰 `work01`, `work02`(위와 같은 방법, 대상만 `wes-cs`)
 8. `bootstrap connections wes-cs`: 계정마다 `cli-runner-bp-wes-cs-<계정>`, 묶음 `cli-runner-bp-wes-cs-rr`, 위젯 연결 `cli-runner-bp-wes-cs-001`(계정 `WIDGET_ACCOUNT`, 기본 `work01`). 설정은 59 와 같게 `tool_mode=NATIVE`, 도구 `bash`, `get_current_time`
 
-**작업 폴더 경로 [CR-187]**: api 와 CS 실행기가 `workspace-wes-cs` 를 같은 컨테이너 경로 `/data/workspace-wes-cs` 로 붙이고, api 환경설정 `AIMBASE_WORKSPACE_RUNNER_BASES=cli-runner-bp-wes-cs=/data/workspace-wes-cs` 로 연결 설정 `agent_name` 이 `cli-runner-bp-wes-cs` 인 대화의 작업 폴더를 그 아래 `chat/{세션}` 에 잡습니다. 경로가 다르면 실행기 기록에 `workingDirectory ... is not a directory, using default cwd` 가 남고, 실행기가 만든 파일이 대화 파일 카드로 올라오지 않습니다. 실행기를 더 나눌 때도 같게 하고 `실행기 이름=폴더` 를 쉼표로 더합니다. 그 폴더는 허용 폴더에 저절로 들어갑니다. 59 와 chaws 의 compose 에 들어 있습니다. 실행기 연결 대화에는 서버가 질문마다 프롬프트 틀 `widget.artifact-out`(파일은 `./out/` 에)을 붙이므로, 연결 시스템 프롬프트에 같은 규약을 따로 적지 않아도 됩니다(§ 2-21 프롬프트 틀).
+**작업 폴더 경로 [CR-187]**: api 와 CS 실행기가 `workspace-wes-cs` 를 같은 컨테이너 경로 `/data/workspace-wes-cs` 로 붙이고, api 환경설정 `AIMBASE_WORKSPACE_RUNNER_BASES=cli-runner-bp-wes-cs=/data/workspace-wes-cs` 로 연결 설정 `agent_name` 이 `cli-runner-bp-wes-cs` 인 대화의 작업 폴더를 그 아래 `chat/{테넌트}/{세션}` 에 잡습니다(CR-217 전에 시작한 대화는 `chat/{세션}` 그대로). 경로가 다르면 실행기 기록에 `workingDirectory ... is not a directory, using default cwd` 가 남고, 실행기가 만든 파일이 대화 파일 카드로 올라오지 않습니다. 실행기를 더 나눌 때도 같게 하고 `실행기 이름=폴더` 를 쉼표로 더합니다. 그 폴더는 허용 폴더에 저절로 들어갑니다. 59 와 chaws 의 compose 에 들어 있습니다. 실행기 연결 대화에는 서버가 질문마다 프롬프트 틀 `widget.artifact-out`(파일은 `./out/` 에)을 붙이므로, 연결 시스템 프롬프트에 같은 규약을 따로 적지 않아도 됩니다(§ 2-21 프롬프트 틀).
 9. `bootstrap smoke wes-cs`: 실행기의 DB 계정이 `wes_cs_ai` 인지 보고, bp-wes 가 부르는 길(망 `aimbase-apps`, 소비앱 키, 묶음, `stream=false`)로 CLI 에게 `select current_user` 를 시켜 응답을 찍는다
 
 ```bash
@@ -1078,7 +1078,7 @@ location = /api/v1/chat/voice/stream {
 
 ### 2-23. 소비앱별 운영 서버 배포와 서버 추가
 
-소비앱마다 운영 서버를 따로 둡니다(운영 3PL 서버 `chaws`, 우진비드 AWS 서버 `wjbid`). LexFlow, AXOPM 등도 같은 방식으로 추가합니다. 소스는 하나이며, 운영 서버에는 `origin/main` 에 병합된 커밋만 배포합니다. 개발기 59 는 이 방식이 아니라 맥 작업 폴더를 빌드합니다.
+소비앱마다 운영 서버를 따로 둡니다(운영 3PL 서버 `chaws`, 우진비드 AWS 서버 `wjbid`, AXOPM AWS 서버 `axopm`). LexFlow 등도 같은 방식으로 추가합니다. 소스는 하나이며, 운영 서버에는 `origin/main` 에 병합된 커밋만 배포합니다. 개발기 59 는 이 방식이 아니라 맥 작업 폴더를 빌드합니다.
 
 | 순번 | 파일 | 내용 |
 |---|---|---|
@@ -1134,6 +1134,85 @@ location = /api/v1/chat/voice/stream {
 6. `<서버>_COMMIT=origin/main ./deploy.sh <서버>` 로 배포합니다(`server_init` 이 있으면 `<서버>-init` 을 먼저 실행).
 7. 테넌트를 생성하고(§ 2-1) 실행기 계정을 등록합니다(§ 2-22). 그 소비앱 담당 인계서는 `docs/인계/` 에 작성합니다.
 
+### 2-24. 소비앱 회사 준비 키와 공용 실행기 [CR-217]
+
+회사마다 테넌트를 두는 소비앱(bp-office)이 회사 테넌트를 스스로 만들고 회사 관리자 계정으로 AI 를 쓰게 하는 준비입니다. 소비앱 하나에 한 번씩 합니다. 소비앱 쪽 순서는 API 가이드 § 43 입니다.
+
+**1. 회사 준비 키 발급** (SUPER_ADMIN)
+
+```bash
+curl -X POST /api/v1/platform/api-keys \
+  -H "Authorization: Bearer {admin_token}" \
+  -d '{"name": "bp-office 회사 준비", "domainApp": "bp_office", "scope": {"tenant_prepare": true}}'
+```
+
+- `tenantId` 를 넣으면 400 `tenant_prepare_key_has_tenant` 입니다
+- 키 원문은 이 응답에서 한 번만 나옵니다. 소비앱 서버의 비밀값으로만 둡니다
+
+**2. 공용 실행기 지정** (SUPER_ADMIN)
+
+```bash
+curl -X PUT /api/v1/platform/app-shared-runners/bp_office/cli-runner-bp-office \
+  -H "Authorization: Bearer {admin_token}" \
+  -d '{"host_tenant_id": "bp_office", "runner_api_key": "<그 실행기의 AIMBASE_RUNNER_API_KEY>"}'
+```
+
+- 회사 테넌트의 CLI 연결이 `agent_name` 실행기를 자기 테넌트에서 못 찾으면 이 지정으로 host 테넌트의 실행기를 씁니다
+- 목록 `GET /api/v1/platform/app-shared-runners`(실행기 키는 싣지 않음), 지우기 `DELETE` 같은 경로
+- 회사 요청에 실리는 도구 토큰의 기한은 런타임 설정 `cli.shared-runner.mcp-token-ttl-hours`(기본 24)
+
+**3. 실행기 회사 계정 폴더**
+
+- bp-office 실행기(`aimbase-agent-bp-office`)에 `./company-accounts:/home/appuser/.company-accounts` 를 붙입니다. `./deploy.sh agent-bp-office` 가 `claude`, `codex` 기준 폴더를 실행 계정 소유로 만듭니다
+- 회사 폴더 `claude/<회사 ID>`, `codex/<회사 ID>` 는 실행기가 700 으로 만들고, 회사 테넌트를 지우면 같이 지웁니다
+- 회사 폴더의 토큰 넣기와 Codex 로그인은 `AIMBASE_RUNNER_TOKEN_MANAGED_BY=platform` 이어도 회사가 합니다. 실행기 공용 계정 폴더는 그대로 플랫폼만 바꿉니다
+- 플랫폼 「실행기 계정 토큰」 화면(§ 2-22)에 회사 폴더 줄도 보입니다
+
+**4. CLI 사용 테넌트 설정**
+
+- 런타임 설정 `llm.anthropic-cli.enabled-tenants` 에 없는 테넌트는 기본 CLI 연결 찾기와 연결 시험에서 CLI 를 쓰지 않습니다. 회사 테넌트가 늘 때마다 넣지 않으려면 값을 `*` 로 둡니다
+
+**점검**
+
+- 정지(`POST /api/v1/app-tenants/{id}/suspend`)는 소비앱이 합니다. 정지한 회사의 키는 403 `tenant_suspended`
+- 회사 사이 격리: 회사 A 키로 B 의 자료가 보이지 않고, 공용 실행기의 회사 A CLI 가 부르는 Aimbase 도구는 A 자료만 봅니다
+
+### 2-25. AXOPM AWS 서버 [CR-221]
+
+AXOPM 상용 서버(13.125.153.225, `/opt/axopm/aimbase`)의 Aimbase 입니다. AXOPM 앱과 같은 서버에서 돌고, DB(pgvector)와 Redis 는 AXOPM 쪽 `/opt/axopm/infra` 의 것을 같이 씁니다. 테넌트는 `axopm_companyA` 하나이고, 관리 화면과 스킬 실행 컨테이너는 두지 않습니다. ssh 는 사무실 IP 에서만 열립니다.
+
+| 순번 | 항목 | 내용 |
+|---|---|---|
+| 1 | 배포 파일 | `deploy/servers/axopm.sh`, `docker-compose.axopm.yml`. 대상 이름은 `axopm-init`, `axopm-rag-pipeline`, `axopm-be`, `axopm-agent`, `axopm-bootstrap` |
+| 2 | 서비스 | `rag-pipeline`(지식 검색과 색인의 임베딩), `api`, `aimbase-agent`(실행기 `cli-runner-axopm`) |
+| 3 | 앱이 부르는 주소 | `http://host.docker.internal:8280`. api 는 `127.0.0.1:8280`, `172.17.0.1:8280` 에만 열립니다 |
+| 4 | 비밀값 | `api.env`, `rag.env`, `agent.env`. `axopm-init` 이 서버에서 만들고, DB 비밀번호는 `/opt/axopm/infra/.env` 의 `POSTGRES_PASSWORD` 를 읽습니다 |
+| 5 | Redis | AXOPM 앱과 같은 인스턴스라 Aimbase 는 1번 DB 를 씁니다 |
+| 6 | 플랫폼 관리자 | `platform-admin@aimbase.local`. 비밀번호는 서버 `secrets/admin-password` |
+| 7 | 테넌트 자료 | 59.8.160.12 에서 `scripts/axopm-tenant-copy.sh` 로 옮겼습니다. 이력은 서버 `deploy-backup/tenant-copy.log` |
+
+**처음 세우는 순서**:
+
+1. `./deploy.sh axopm-init` 으로 폴더와 비밀값 파일을 만듭니다.
+2. `AXOPM_COMMIT=origin/main ./deploy.sh axopm-rag-pipeline`, 이어서 `axopm-be`. 문서 해석기 이미지는 처음 빌드에 시간이 걸립니다.
+3. `ACCOUNT=<계정 폴더> scripts/axopm-tenant-copy.sh` 로 59 의 `axopm_companyA` 를 옮깁니다. 앱 정식 연동키와 관리 도구 키, 연결, 지식 소스, 워크플로우 ID 가 그대로라 앱은 주소만 바꿉니다. 실행기 전용 키는 이때 이 서버에서 발급해 `agent.env` 에 넣습니다.
+4. `AXOPM_COMMIT=origin/main ./deploy.sh axopm-agent` 로 실행기를 올립니다.
+5. 실행기 계정에 1년 토큰을 넣습니다(§ 2-22). 사람이 칩니다.
+   ```bash
+   ssh -t -i ~/.ssh/axopm-prod.pem ubuntu@13.125.153.225 'cd /opt/axopm/aimbase && bash build/chaws-bootstrap.sh token aimbase-agent <계정>'
+   ```
+6. 앱 정식 연동키로 CLI 연결(형식답) 대화를 한 번 불러 답이 오는지 봅니다.
+
+**테넌트 다시 맞추기**: `scripts/axopm-tenant-copy.sh` 는 다시 돌릴 수 있습니다. AXOPM 앱이 아직 59 Aimbase 를 부르는 동안 59 에 쌓인 대화, 실행 기록, 색인을 맞출 때 씁니다. 앱이 이 서버를 부르기 시작한 뒤에는 이 서버가 원본이므로 돌리지 않습니다. 돌리면 그 사이 이 서버에 쌓인 자료가 59 것으로 덮입니다.
+
+**관리 API**: 관리 화면이 없으므로 ssh 터널로 부릅니다. `ssh -L 18280:127.0.0.1:8280 -i ~/.ssh/axopm-prod.pem ubuntu@13.125.153.225` 뒤 `http://127.0.0.1:18280/api/v1/...`.
+
+| 증상 | 확인 |
+|---|---|
+| CLI 연결이 「실행기를 찾지 못함」 | 실행기 기록의 `Aimbase registration` 줄. 403 이면 `agent.env` 의 실행기 전용 키가 이 서버 master 에 없는 것 |
+| 코치 답이 AXOPM 자료를 못 읽음 | 코치 연결 지시문의 주소가 `host.docker.internal` 인지, AXOPM MariaDB 에 읽기 전용 계정이 있는지 |
+| 지식 검색이 비어 있음 | `rag-pipeline` 이 healthy 인지. 처음 검색 때 임베딩 모델을 받습니다(볼륨 `hf-cache`) |
+
 ---
 
 ## 3. 테넌트 관리 (ADMIN)
@@ -1153,7 +1232,9 @@ LLM 프로바이더(Anthropic, OpenAI, Ollama 등) 및 외부 어댑터(HTTP, SE
 | 상세 | `GET /connections/{id}` | 설정 상세 |
 | 수정 | `PUT /connections/{id}` | 키, 모델 변경 |
 | 삭제 | `DELETE /connections/{id}` | 연결 제거 |
-| 테스트 | `POST /connections/{id}/test` | 연결 상태 확인 |
+| 테스트 | `POST /connections/{id}/test` | 연결 상태 확인. 회사 시스템 DB 연결은 실제로 접속해 쓰기 권한까지 본다 |
+
+**회사 시스템 DB 연결 (CR-215)**: 소비앱의 회사가 AI 에게 읽게 할 업무 DB 읽기 계정이다. `type` `DATABASE`, `adapter` `postgresql`, config `host`, `port`, `database`, `username`, `password`. 화면과 API 응답의 비밀번호는 `***` 이고, 화면에서 저장해도 저장된 비밀번호가 그대로다. 주소, 포트, DB 이름, 계정을 바꾸면 비밀번호를 다시 넣어야 한다. 시험 결과 `writable: true` 면 그 계정에서 `write_privileges` 의 권한을 거둔다. 조회 시한과 최대 행 수는 플랫폼 설정 `company-db.connect-timeout-seconds`(5), `company-db.query-timeout-seconds`(30), `company-db.max-rows`(500) 이다.
 
 **LLM Connection 생성 예시**:
 
@@ -2081,7 +2162,7 @@ CLI(`/mcp/sse`) 경로와 API 어댑터가 모델에 싣는 도구 화이트리�
 
 **CLI 실행기 계정 1년 토큰 [CR-196]:**
 - PC 에서 CLI 실행기를 돌리면 계정 폴더마다 1년 토큰 파일 `oauth-token.json` 이 있어야 CLI 가 뜹니다. 계정 폴더는 커넥션의 `config_dir`, 없으면 `CLAUDE_CONFIG_DIR`, 그것도 없으면 사용자 폴더의 `.claude` 입니다
-- 레포가 있는 맥, 리눅스: `python3 scripts/cli-token.py [계정 폴더]`. setup-token 을 띄우고, 붙여 넣은 값을 파일로 적은 뒤 짧은 질문 하나로 확인합니다
+- 레포가 있는 맥, 리눅스: `python3 scripts/cli-token.py [계정 폴더]`. setup-token 을 띄우고, 붙여 넣은 값을 파일로 적은 뒤 짧은 질문 하나로 확인합니다. 터미널 폭이 좁아 토큰이 두 줄로 꺾여 찍혀도 화면에서 이어 받고, 두 줄로 붙여 넣어도 하나로 받습니다 [CR-216]
 - 설치 패키지만 있는 PC(맥, 윈도): `claude setup-token` 으로 값을 받고 계정 폴더에 아래 파일을 만듭니다. 그 사용자만 읽게 둡니다(맥은 `chmod 600`)
 
 ```json
@@ -2426,6 +2507,11 @@ psql -U platform -h localhost -p 5432 aimbase_master \
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.53.0 | 2026-12-04 | **CR-221 AXOPM AWS 서버** (§ 2-25). 서버 정의와 compose, 처음 세우는 순서, 59 에서 `axopm_companyA` 를 옮기는 스크립트와 다시 맞추기, 관리 API 터널 |
+| v3.52.1 | 2026-12-04 | **CR-219 Codex 한도가 풀리는 시각** (Codex CLI 연결). 한도 실패 run 의 `error.resetsAt` 과 실행기 시간대 |
+| v3.52.0 | 2026-12-04 | **CR-217 소비앱 회사 준비 키와 공용 실행기** (§ 2-24). 회사 준비 키 발급, 공용 실행기 지정, bp-office 실행기의 회사 계정 폴더 볼륨, `cli.shared-runner.mcp-token-ttl-hours`, CLI 사용 테넌트 설정 |
+| v3.51.0 | 2026-12-04 | **CR-215 회사 시스템 DB 연결** (§ 3-1). DATABASE 연결, 비밀번호 가림, 쓰기 권한을 보는 연결 시험, 플랫폼 설정 `company-db.*` |
+| v3.50.1 | 2026-12-04 | **CR-216 토큰 스크립트** (시나리오 H). `cli-token.py` 가 좁은 터미널에서 꺾여 찍힌 토큰과 두 줄로 붙여 넣은 토큰을 이어 받는다 |
 | v3.50.0 | 2026-12-04 | **CR-211 소비앱별 운영 서버 배포 구조** (§ 2-8, § 2-10, § 2-23). 우진비드 AWS 서버도 운영 3PL 서버와 같이 `WJBID_COMMIT` 으로 커밋을 지정해 별도 worktree 에서 빌드하고 `deployed.log` 에 기록합니다. 두 서버 모두 `origin/main` 에 없는 커밋은 거절합니다. 브랜치 규칙은 `docs/인계/Aimbase_개발_인계서.md` § 5 입니다. 배포 순서를 `deploy/release.sh` 하나로 통합하고 서버마다 다른 값은 `deploy/servers/<서버>.sh` 로 분리했습니다. 명령(`chaws-be`, `wjbid` 등)과 커밋 지정(`CHAWS_COMMIT`, `WJBID_COMMIT`)은 그대로입니다. 우진비드 AWS 서버도 그 서비스만 다시 생성하고(`--no-deps`), api 배포 전에 문서 해석기를 기동합니다. 운영 3PL 서버 설치 스크립트는 bp-wms 워크플로우를 다시 등록할 때 `compose` 단계에도 커넥션을 넣고, 연결 안내문을 바꾸는 `prompt` 단계를 둡니다(§ 2-10) |
 | v3.49.2 | 2026-12-02 | **CR-213 기본 모델과 예비 모델** (§ 2-14). 기본 모델 claude-sonnet-5-5, 예비 모델 설정 `llm.fallback-models`, 모델이 종료될 때 바꿀 곳, API 키 방식 Claude 연결의 요청값 |
 | v3.49.1 | 2026-12-02 | **CR-212 Codex LLM_CALL 도구 없음** (§ 2-9). Codex 연결의 워크플로우 `LLM_CALL` 단계는 도구 없이 돈다 |

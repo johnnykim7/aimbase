@@ -1,0 +1,135 @@
+# AXOPM AWS 서버(/opt/axopm/aimbase) 의 compose(CR-221). ./deploy.sh axopm-<대상> 이 서버의 docker-compose.yml 로 올린다.
+# 서버에서 고치지 않는다. 고칠 일이 있으면 이 파일을 고쳐 main 에 병합한 뒤 배포한다.
+# DB(pgvector)와 Redis 는 AXOPM 앱과 같이 쓰는 /opt/axopm/infra 의 것이다. 컨테이너에서 host.docker.internal(172.17.0.1)로 닿는다.
+# 비밀값은 서버의 api.env, rag.env, agent.env 에 있고 저장소에는 없다. ./deploy.sh axopm-init 이 서버에서 만든다.
+# 관리 화면과 스킬 실행 컨테이너는 두지 않는다. AXOPM 이 쓰지 않고, 관리 화면을 밖에 열지 않는다.
+# 이미지는 서버의 build/ 아래로 보낸 jar, Dockerfile, 소스로 만든다(59.8.160.12 와 같은 Dockerfile).
+name: aimbase
+services:
+  api:
+    image: aimbase-api:latest
+    build:
+      context: ./build/backend
+      dockerfile: platform-core/Dockerfile
+    init: true
+    restart: unless-stopped
+    env_file: api.env
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      SERVER_PORT: "8080"
+      MASTER_DB_URL: jdbc:postgresql://host.docker.internal:5432/aimbase_master
+      TENANT_DB_HOST: host.docker.internal
+      TENANT_DB_PORT: "5432"
+      SPRING_REDIS_HOST: host.docker.internal
+      SPRING_REDIS_PORT: "6379"
+      # Redis 는 AXOPM 앱과 같은 인스턴스라 키가 섞이지 않게 1번 DB 를 쓴다.
+      SPRING_DATA_REDIS_DATABASE: "1"
+      # 테넌트가 하나뿐이라 기동 때 테넌트 마이그레이션을 돌려도 오래 걸리지 않는다. 새 판의 테넌트 표 변경을 놓치지 않게 켠다.
+      TENANT_AUTO_MIGRATE_ON_STARTUP: "true"
+      RAG_MCP_URL: http://rag-pipeline:8000
+      RAG_MCP_ENABLED: "true"
+      RAG_MCP_REQUEST_TIMEOUT_SECONDS: "180"
+      CLAUDE_CODE_ENABLED: "true"
+      CLAUDE_CODE_TIMEOUT_SECONDS: "600"
+      CLAUDE_CODE_MAX_TURNS: "50"
+      # 실행기 턴 시한(600초)보다 길게 두어 턴이 먼저 끊기고 api 가 그 신호를 받게 한다(CR-111).
+      ANTHROPIC_CLI_HTTP_TIMEOUT_SECONDS: "660"
+      CLAUDE_CODE_WORKING_DIRECTORY: /data/workspace
+      AIMBASE_WORKSPACE_BASE: /data/workspace
+      AIMBASE_WORKSPACE_WHITELIST: /data/workspace
+    mem_limit: 1536m
+    # 같은 서버의 AXOPM 앱 컨테이너가 host.docker.internal:8280 으로 부른다. 밖에는 열지 않는다.
+    ports: ["127.0.0.1:8280:8080", "172.17.0.1:8280:8080"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    volumes:
+      - ./claude-accounts:/home/appuser/.claude-accounts
+      - ./aimbase-storage:/data/aimbase
+      - ./workspace:/data/workspace
+    # api 는 기동 때 한 번만 문서 해석기의 도구 목록을 받아 두므로 해석기가 먼저 떠 있어야 한다.
+    depends_on:
+      rag-pipeline:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:8080/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+
+  # 지식 소스 색인과 검색의 임베딩(BAAI/bge-m3)을 이 컨테이너가 만든다.
+  rag-pipeline:
+    image: aimbase-rag-pipeline:latest
+    build:
+      context: ./build/python-sidecar
+      dockerfile: Dockerfile
+    init: true
+    restart: unless-stopped
+    env_file: rag.env
+    environment:
+      DB_HOST: host.docker.internal
+      DB_PORT: "5432"
+      DB_USER: platform
+      DB_NAME: aimbase_axopm_companyA
+      MCP_HOST: 0.0.0.0
+      MCP_PORT: "8000"
+      PARSE_DOWNLOAD_TIMEOUT_SEC: "150"
+      # 구분자는 쉼표다(parser.py _validate_local_path).
+      PARSE_ALLOWED_ROOTS: /data/workspace,/data/aimbase
+    mem_limit: 3g
+    ports: ["127.0.0.1:8281:8000"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    volumes:
+      - ./aimbase-storage:/data/aimbase
+      - ./workspace:/data/workspace
+      # 임베딩 모델은 처음 쓸 때 받는다. 컨테이너를 다시 만들 때마다 받지 않게 볼륨에 둔다.
+      - hf-cache:/root/.cache/huggingface
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import socket; socket.create_connection(('localhost', 8000), 3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
+  # AXOPM 의 CLI 연결 둘(형식답, 코치)이 config.agent_name 으로 이 실행기를 찾는다.
+  aimbase-agent:
+    image: aimbase-aimbase-agent:latest
+    build:
+      context: ./build/backend
+      dockerfile: aimbase-agent/Dockerfile
+    init: true
+    restart: unless-stopped
+    # 실행기 호출 키(AIMBASE_RUNNER_API_KEY)와 axopm_companyA 실행기 전용 키(AIMBASE_RUNNER_SERVER_MCP_API_KEY, AGENT_API_KEY)
+    env_file: agent.env
+    environment:
+      AIMBASE_RUNNER_ENABLED: "true"
+      # 계정 폴더의 토큰은 Aimbase 운영자가 넣는다. 소비앱 관리자가 바꾸지 못하게 한다(CR-196).
+      AIMBASE_RUNNER_TOKEN_MANAGED_BY: platform
+      AIMBASE_RUNNER_MAX_WORKERS: "5"
+      AIMBASE_RUNNER_TURN_TIMEOUT_SECONDS: "600"
+      AIMBASE_RUNNER_SERVER_MCP_BASE_URL: http://api:8080
+      AIMBASE_RUNNER_SERVER_MCP_AGENT_ID: cli-runner-axopm
+      SERVER_PORT: "8290"
+      AGENT_NAME: cli-runner-axopm
+      AGENT_AIMBASE_URL: http://api:8080
+      AGENT_TENANT_ID: axopm_companyA
+      AGENT_MCP_PORT: "8291"
+      AGENT_TURN_ENABLED: "false"
+      AGENT_RUNNER_ENDPOINT: http://aimbase-agent:8290
+    mem_limit: 2g
+    # 코치 연결의 CLI 가 host.docker.internal:3306 으로 AXOPM MariaDB 를 읽기 전용 계정으로 조회한다.
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    volumes:
+      - ./workspace:/data/workspace
+      - ./claude-accounts:/home/appuser/.claude-accounts
+    # 실행기는 기동 때 api 에 등록하고, 실패하면 상태 알림 주기마다 다시 등록한다(CR-156).
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8290/v1/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+
+volumes:
+  hf-cache:

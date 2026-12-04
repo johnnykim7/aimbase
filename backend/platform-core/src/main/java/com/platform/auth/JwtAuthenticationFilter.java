@@ -4,6 +4,9 @@ import com.platform.domain.RoleEntity;
 import com.platform.domain.UserEntity;
 import com.platform.repository.RoleRepository;
 import com.platform.repository.UserRepository;
+import com.platform.domain.master.TenantAdminEntity;
+import com.platform.repository.master.TenantAdminRepository;
+import com.platform.repository.master.TenantRepository;
 import com.platform.tenant.TenantContext;
 import io.jsonwebtoken.Claims;
 import jakarta.servlet.FilterChain;
@@ -23,6 +26,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 /**
  * JWT Bearer 토큰 인증 필터.
@@ -36,13 +40,35 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final JwtProvider jwtProvider;
     private final UserRepository userRepository;
     private final RoleRepository roleRepository;
+    /** CR-217: 도구 토큰의 테넌트가 정지했거나 없는지 본다. null 이면 도구 토큰을 받지 않는다. */
+    private final TenantRepository tenantRepository;
+
+    /** CR-220: 플랫폼, 소비앱 관리 창구의 주체를 찾는다. null 이면 두 창구에서 access 토큰을 받지 않는다. */
+    private final TenantAdminRepository tenantAdminRepository;
 
     public JwtAuthenticationFilter(JwtProvider jwtProvider,
                                    UserRepository userRepository,
                                    RoleRepository roleRepository) {
+        this(jwtProvider, userRepository, roleRepository, null);
+    }
+
+    public JwtAuthenticationFilter(JwtProvider jwtProvider,
+                                   UserRepository userRepository,
+                                   RoleRepository roleRepository,
+                                   TenantRepository tenantRepository) {
+        this(jwtProvider, userRepository, roleRepository, tenantRepository, null);
+    }
+
+    public JwtAuthenticationFilter(JwtProvider jwtProvider,
+                                   UserRepository userRepository,
+                                   RoleRepository roleRepository,
+                                   TenantRepository tenantRepository,
+                                   TenantAdminRepository tenantAdminRepository) {
         this.jwtProvider = jwtProvider;
         this.userRepository = userRepository;
         this.roleRepository = roleRepository;
+        this.tenantRepository = tenantRepository;
+        this.tenantAdminRepository = tenantAdminRepository;
     }
 
     @Override
@@ -90,6 +116,14 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 return;
             }
 
+            // CR-217 BIZ-324: 공용 실행기 CLI 의 도구 토큰. 서버 도구 통로에서만 받는다.
+            if (JwtProvider.TYPE_RUNNER_MCP.equals(tokenType)) {
+                if (authenticateRunnerMcp(claims, request, response)) {
+                    filterChain.doFilter(request, response);
+                }
+                return;
+            }
+
             if (!"access".equals(tokenType)) {
                 filterChain.doFilter(request, response);
                 return;
@@ -101,9 +135,17 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             String email = claims.get("email", String.class);
             String path = request.getRequestURI();
 
-            // Platform/App API는 TenantContext가 없으므로 JWT claims만으로 인증
             if (path.startsWith("/api/v1/platform") || path.startsWith("/api/v1/apps/")) {
-                UserPrincipal principal = new UserPrincipal(userId, email, tenantId, role, Map.of());
+                // CR-220 BIZ-327: 두 창구의 역할은 토큰 글이 아니라 플랫폼 관리자 표에서 읽는다.
+                // 회사 사용자 토큰의 역할은 회사가 정한 역할 번호라 플랫폼 역할 이름을 흉내 낼 수 있다.
+                TenantAdminEntity admin = activePlatformAdmin(userId);
+                if (admin == null) {
+                    log.warn("Access token subject is not an active platform admin, path={}", path);
+                    filterChain.doFilter(request, response);
+                    return;
+                }
+                String adminRole = admin.getRole() != null ? admin.getRole() : PlatformRoles.SUPER_ADMIN;
+                UserPrincipal principal = new UserPrincipal(userId, admin.getEmail(), tenantId, adminRole, Map.of());
                 var authentication = new UsernamePasswordAuthenticationToken(
                         principal, null, principal.getAuthorities());
                 authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
@@ -160,6 +202,22 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         }
 
         filterChain.doFilter(request, response);
+    }
+
+    /** 토큰 주체가 활성 플랫폼 관리자면 그 행, 아니면 null. 회사 사용자 번호는 플랫폼 관리자 번호와 겹치지 않는다. */
+    private TenantAdminEntity activePlatformAdmin(String subject) {
+        if (tenantAdminRepository == null || subject == null) {
+            return null;
+        }
+        UUID id;
+        try {
+            id = UUID.fromString(subject);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+        return tenantAdminRepository.findById(id)
+                .filter(a -> Boolean.TRUE.equals(a.getIsActive()))
+                .orElse(null);
     }
 
     /**
@@ -231,6 +289,51 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 principal, null, authorities);
         authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
         SecurityContextHolder.getContext().setAuthentication(authentication);
+    }
+
+    /** CR-217: 도구 토큰을 받는 경로. 실행기의 CLI 가 부르는 서버 도구 통로뿐이다. */
+    static boolean isRunnerMcpPath(String path) {
+        if (path == null) return false;
+        return path.equals("/mcp") || path.startsWith("/mcp/")
+                || path.equals("/mcp-skills") || path.startsWith("/mcp-skills/")
+                || path.equals("/mcp-data") || path.startsWith("/mcp-data/");
+    }
+
+    /**
+     * CR-217 BIZ-324: 도구 토큰 인증. 토큰의 테넌트로 요청을 정한다. 통로 밖이면 401, 머리글 테넌트가 토큰과 다르면 403,
+     * 테넌트가 없거나 정지면 BIZ-323 과 같이 끊는다. 이어 가도 되면 true.
+     */
+    private boolean authenticateRunnerMcp(Claims claims, HttpServletRequest request,
+                                          HttpServletResponse response) throws IOException {
+        String path = request.getRequestURI();
+        if (!isRunnerMcpPath(path) || tenantRepository == null) {
+            TenantAccessGate.write(response, HttpServletResponse.SC_UNAUTHORIZED, "runner_mcp_token_path");
+            return false;
+        }
+        String tenantId = claims.get("tenant_id", String.class);
+        if (tenantId == null || tenantId.isBlank()) {
+            TenantAccessGate.write(response, HttpServletResponse.SC_UNAUTHORIZED, "runner_mcp_token_invalid");
+            return false;
+        }
+        String contextTenant = TenantContext.getTenantId();
+        if (contextTenant != null && !contextTenant.equals(tenantId)) {
+            log.warn("Runner MCP token tenant mismatch, token='{}', context='{}', path={}", tenantId, contextTenant, path);
+            TenantAccessGate.write(response, HttpServletResponse.SC_FORBIDDEN, "tenant_mismatch");
+            return false;
+        }
+        TenantAccessGate.Rejection rejection = TenantAccessGate.check(tenantRepository, tenantId);
+        if (rejection != null) {
+            TenantAccessGate.write(response, rejection.status(), rejection.message());
+            return false;
+        }
+        TenantContext.setTenantId(tenantId);
+        String agentName = claims.get("agent_name", String.class);
+        UserPrincipal principal = new UserPrincipal("runner-mcp-" + (agentName != null ? agentName : "unknown"),
+                "runner-mcp@system", tenantId, "admin", Map.of());
+        var authentication = new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities());
+        authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
+        SecurityContextHolder.getContext().setAuthentication(authentication);
+        return true;
     }
 
     private static boolean isSameOriginRequest(HttpServletRequest request) {

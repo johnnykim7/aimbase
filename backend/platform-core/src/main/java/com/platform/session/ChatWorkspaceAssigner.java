@@ -1,6 +1,7 @@
 package com.platform.session;
 
 import com.platform.config.WorkspaceProperties;
+import com.platform.tenant.TenantContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -9,7 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 /**
- * 채팅 세션의 작업 폴더 {@code {base}/chat/{session_id}} 를 잡는다(CR-132).
+ * 채팅 세션의 작업 폴더 {@code {base}/chat/{tenant_id}/{session_id}} 를 잡는다(CR-132, CR-217).
  *
  * <p>CLI 연결은 대화를 시작할 때, 파일 만들기 도구(CR-182)는 API 연결에서 처음 부를 때 쓴다. 이미 잡힌
  * 폴더가 있으면 그것을 돌려준다(BIZ-091, 세션 도중 바꾸지 않는다).
@@ -48,9 +49,17 @@ public class ChatWorkspaceAssigner {
         if (base == null || base.isBlank()) return null;
         try {
             Path chatRoot = Path.of(base, "chat").toAbsolutePath().normalize();
-            Path dir = chatRoot.resolve(sessionId).normalize();
+            // CR-217 BIZ-324: 세션 id 는 테넌트 안에서만 겹치지 않는다. 여러 테넌트가 한 작업 폴더를 쓰면(소비앱 공용 실행기)
+            // 같은 세션 id 의 두 회사가 한 폴더에서 서로의 파일을 보게 되므로 테넌트 폴더 아래에 잡는다.
+            String tenantId = TenantContext.getTenantId();
+            Path parent = tenantId != null && !tenantId.isBlank() ? chatRoot.resolve(tenantId).normalize() : chatRoot;
+            if (!parent.equals(chatRoot) && !chatRoot.equals(parent.getParent())) {
+                log.warn("[CR-217] 채팅 작업 폴더 거절: 테넌트 폴더가 chat 바로 아래가 아님: {}", parent);
+                return null;
+            }
+            Path dir = parent.resolve(sessionId).normalize();
             // 세션 id 는 위젯이 보낸 값이라, 상위 참조나 경로 구분자로 chat 밖에 폴더를 만들지 못하게 한다.
-            if (!chatRoot.equals(dir.getParent())) {
+            if (!parent.equals(dir.getParent())) {
                 log.warn("[CR182] 채팅 작업 폴더 거절 — chat 바로 아래가 아님: {}", dir);
                 return null;
             }

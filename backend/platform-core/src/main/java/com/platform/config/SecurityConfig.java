@@ -5,6 +5,8 @@ import com.platform.auth.JwtAuthenticationFilter;
 import com.platform.auth.JwtProvider;
 import com.platform.mcp.admin.AdminMcpTenantGuard;
 import com.platform.repository.master.ApiKeyRepository;
+import com.platform.repository.master.TenantAdminRepository;
+import com.platform.repository.master.TenantRepository;
 import com.platform.repository.RoleRepository;
 import com.platform.repository.UserRepository;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -39,12 +41,18 @@ public class SecurityConfig {
     private final RoleRepository roleRepository;
     private final ApiKeyRepository apiKeyRepository;
     private final PlatformSettingsService settings;
+    private final TenantRepository tenantRepository;
+    private final TenantAdminRepository tenantAdminRepository;
 
     public SecurityConfig(JwtProvider jwtProvider,
                           UserRepository userRepository,
                           RoleRepository roleRepository,
                           ApiKeyRepository apiKeyRepository,
-                          PlatformSettingsService settings) {
+                          PlatformSettingsService settings,
+                          TenantRepository tenantRepository,
+                          TenantAdminRepository tenantAdminRepository) {
+        this.tenantRepository = tenantRepository;
+        this.tenantAdminRepository = tenantAdminRepository;
         this.jwtProvider = jwtProvider;
         this.userRepository = userRepository;
         this.roleRepository = roleRepository;
@@ -60,8 +68,9 @@ public class SecurityConfig {
     @Bean
     @ConditionalOnProperty(name = "security.enabled", havingValue = "true", matchIfMissing = true)
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
-        var jwtFilter = new JwtAuthenticationFilter(jwtProvider, userRepository, roleRepository);
-        var apiKeyFilter = new ApiKeyAuthenticationFilter(userRepository, roleRepository, apiKeyRepository);
+        var jwtFilter = new JwtAuthenticationFilter(jwtProvider, userRepository, roleRepository, tenantRepository,
+                tenantAdminRepository);
+        var apiKeyFilter = new ApiKeyAuthenticationFilter(userRepository, roleRepository, apiKeyRepository, tenantRepository);
 
         http
             .cors(Customizer.withDefaults())  // CR-058: CorsConfigurationSource bean 사용
@@ -99,13 +108,17 @@ public class SecurityConfig {
                 // CLI 요청을 가로챈다. 아래 /api/v1/** 인증을 받고, 테넌트 키의 테넌트에 등록된다(BIZ-126).
                 // RBAC
                 .requestMatchers("/api/v1/platform/**").hasRole("SUPER_ADMIN")
-                .requestMatchers("/api/v1/apps/*/auth/**").permitAll()
-                .requestMatchers("/api/v1/apps/**").authenticated()
+                // CR-217 BIZ-321: 소비앱 회사 준비 창구는 회사 준비 키만
+                .requestMatchers("/api/v1/app-tenants", "/api/v1/app-tenants/**").hasRole("APP_PREPARE")
+                // CR-220 BIZ-326: 앱 관리자 로그인이 없어 App Admin 토큰이 만들어지지 않는다. 소비앱 관리 창구는 최고 관리자만
+                .requestMatchers("/api/v1/apps/**").hasRole("SUPER_ADMIN")
                 .requestMatchers("/api/v1/admin/**").hasAnyRole("ADMIN", "SUPER_ADMIN")
                 // 그 외 API — 인증 필요
                 // CR-196: 1년 토큰과 만료 알림 수신자는 테넌트 관리자만 (PRD-646)
                 .requestMatchers("/api/v1/cli-account-tokens", "/api/v1/cli-token-recipients",
-                        "/api/v1/connections/*/account-token").hasAnyRole("ADMIN", "SUPER_ADMIN")
+                        "/api/v1/connections/*/account-token",
+                        "/api/v1/connections/*/codex-login", "/api/v1/connections/*/codex-login/*")
+                        .hasAnyRole("ADMIN", "SUPER_ADMIN")
                 .requestMatchers("/api/v1/**").authenticated()
                 .anyRequest().permitAll()
             )
