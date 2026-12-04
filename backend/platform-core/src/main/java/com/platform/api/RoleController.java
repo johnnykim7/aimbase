@@ -1,5 +1,6 @@
 package com.platform.api;
 
+import com.platform.auth.PlatformRoles;
 import com.platform.domain.RoleEntity;
 import com.platform.repository.RoleRepository;
 import com.platform.repository.UserRepository;
@@ -42,6 +43,10 @@ public class RoleController {
     @Operation(summary = "역할 생성")
     public ApiResponse<RoleEntity> create(@Valid @RequestBody RoleRequest request) {
         String resolvedId = request.id() != null && !request.id().isBlank() ? request.id() : java.util.UUID.randomUUID().toString();
+        // CR-220 BIZ-327: 회사 사용자 토큰의 역할이 이 번호라, 플랫폼 역할 이름이면 그 사용자가 플랫폼 역할을 갖는다
+        if (PlatformRoles.isReserved(resolvedId)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "role_id_reserved");
+        }
         if (roleRepository.existsById(resolvedId)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Role already exists: " + resolvedId);
         }
