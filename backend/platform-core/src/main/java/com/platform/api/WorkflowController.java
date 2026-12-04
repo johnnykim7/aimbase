@@ -97,6 +97,11 @@ public class WorkflowController {
         workflowValidator.validate(request.steps());
         workflowValidator.validateErrorHandling(request.errorHandling());
         String id = request.id() != null && !request.id().isBlank() ? request.id() : UUID.randomUUID().toString();
+        // CR-218: 공용 워크플로우 실행 기록 번호와 겹치면 실행 기록 외래키와 실행 목록 조회가 둘을 가르지 못한다
+        if (id.startsWith(WorkflowEngine.PLATFORM_WORKFLOW_ID_PREFIX)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Workflow id must not start with '" + WorkflowEngine.PLATFORM_WORKFLOW_ID_PREFIX + "'");
+        }
         // save 는 같은 id 를 덮어쓰고 삭제(비활성)된 워크플로우도 되살리므로 저장 전에 막는다
         if (workflowRepository.existsById(id)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Workflow already exists: " + id);
