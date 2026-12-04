@@ -1,6 +1,6 @@
 # T3-2. API 설계서
 
-> 설계 버전: 7.40 | 최종 수정: 2026-12-04 | 관련 CR: CR-009, CR-010, CR-011, CR-012, CR-014, CR-015, CR-016, CR-017, CR-018, CR-019, CR-021, CR-025, CR-029, CR-031, CR-032, CR-033, CR-035, CR-036, CR-038, CR-147, CR-149, CR-150, CR-154, CR-156, CR-161, CR-164, CR-165, CR-166, CR-167, CR-168, CR-169, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-194, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192, CR-210, CR-212, CR-213, CR-215, CR-217, CR-218
+> 설계 버전: 7.41 | 최종 수정: 2026-12-04 | 관련 CR: CR-009, CR-010, CR-011, CR-012, CR-014, CR-015, CR-016, CR-017, CR-018, CR-019, CR-021, CR-025, CR-029, CR-031, CR-032, CR-033, CR-035, CR-036, CR-038, CR-147, CR-149, CR-150, CR-154, CR-156, CR-161, CR-164, CR-165, CR-166, CR-167, CR-168, CR-169, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-194, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192, CR-210, CR-212, CR-213, CR-215, CR-217, CR-218, CR-220
 > DEF-001 반영: 모든 POST/PUT 엔드포인트에 요청 스키마(필수/선택 필드, 타입, 예시) 명시
 
 > **프로젝트**: Aimbase
@@ -1493,15 +1493,18 @@ file: (binary) — PDF, DOCX, XLSX, PPTX, CSV, TXT, MD, HTML (최대 50MB)
 
 ### App Admin 셀프서비스 API [v3.0, CR-014]
 
+- [v7.41, CR-220] 앱 관리자(app_admins) 로그인이 없어 App Admin 토큰이 만들어지지 않는다. 7개 모두 플랫폼 최고 관리자만 부르고, 회사 사용자 토큰과 회사 API 키는 403 이다(BIZ-326). 소비앱 서버가 자기 회사를 다루는 길은 회사 준비 창구(CR-217)다
+- [v7.41, CR-220] 이 창구와 플랫폼 창구(`/platform/**`)의 access 토큰은 주체 번호로 찾은 활성 플랫폼 관리자 행의 역할로 인증한다. 토큰의 역할 글자는 보지 않는다(BIZ-327)
+
 | 메서드 | 경로 | 설명 | 인증 |
 |--------|------|------|------|
-| GET | `/apps/{appId}/tenants` | App 하위 테넌트 목록 | 🔒 App Admin |
-| POST | `/apps/{appId}/tenants` | 테넌트 셀프서비스 생성 | 🔒 App Admin |
-| GET | `/apps/{appId}/tenants/{tenantId}` | 테넌트 상세 | 🔒 App Admin |
-| PUT | `/apps/{appId}/tenants/{tenantId}` | 테넌트 수정 | 🔒 App Admin |
-| POST | `/apps/{appId}/tenants/{tenantId}/suspend` | 테넌트 정지 | 🔒 App Admin |
-| POST | `/apps/{appId}/tenants/{tenantId}/activate` | 테넌트 활성화 | 🔒 App Admin |
-| DELETE | `/apps/{appId}/tenants/{tenantId}` | 테넌트 삭제 | 🔒 App Admin |
+| GET | `/apps/{appId}/tenants` | App 하위 테넌트 목록 | 🔒 Super Admin |
+| POST | `/apps/{appId}/tenants` | 테넌트 셀프서비스 생성 | 🔒 Super Admin |
+| GET | `/apps/{appId}/tenants/{tenantId}` | 테넌트 상세 | 🔒 Super Admin |
+| PUT | `/apps/{appId}/tenants/{tenantId}` | 테넌트 수정 | 🔒 Super Admin |
+| POST | `/apps/{appId}/tenants/{tenantId}/suspend` | 테넌트 정지 | 🔒 Super Admin |
+| POST | `/apps/{appId}/tenants/{tenantId}/activate` | 테넌트 활성화 | 🔒 Super Admin |
+| DELETE | `/apps/{appId}/tenants/{tenantId}` | 테넌트 삭제 | 🔒 Super Admin |
 
 ### 에이전트 계정 풀 [v3.0, CR-015]
 
