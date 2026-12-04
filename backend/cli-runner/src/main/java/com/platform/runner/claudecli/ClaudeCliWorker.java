@@ -422,7 +422,7 @@ public class ClaudeCliWorker implements AutoCloseable {
             }
         }
 
-        log.info("ClaudeCliWorker start: cmd={}, configDir={}, cwd={}", redactMcpConfig(cmd), configDir,
+        log.info("ClaudeCliWorker start: cmd={}, configDir={}, cwd={}", redactForLog(cmd), configDir,
                 pb.directory() != null ? pb.directory() : "(default)");
         this.process = pb.start();
         this.stdin = new BufferedWriter(new OutputStreamWriter(
@@ -1473,12 +1473,17 @@ public class ClaudeCliWorker implements AutoCloseable {
     /**
      * CR-154: 기록에 남길 명령. --mcp-config 값 안의 머리글과 환경변수 값을 가린다. 서버 API 키가 머리글에 들어 있다.
      * 읽지 못하는 값은 통째로 가린다.
+     * CR-222: 지시문(--system-prompt, --append-system-prompt)은 글자 수만 남긴다. 연결 지시문에 접속 비밀번호가
+     * 글로 들어 있던 일이 있었고, 지시문은 연결 설정에서 볼 수 있어 기록에는 들어갔는지와 길이만 있으면 된다.
      */
-    static List<String> redactMcpConfig(List<String> cmd) {
+    static List<String> redactForLog(List<String> cmd) {
         List<String> out = new ArrayList<>(cmd);
         for (int i = 0; i + 1 < out.size(); i++) {
-            if ("--mcp-config".equals(out.get(i))) {
+            String flag = out.get(i);
+            if ("--mcp-config".equals(flag)) {
                 out.set(i + 1, redactMcpSecrets(out.get(i + 1)));
+            } else if ("--system-prompt".equals(flag) || "--append-system-prompt".equals(flag)) {
+                out.set(i + 1, "(" + out.get(i + 1).length() + " chars)");
             }
         }
         return out;
