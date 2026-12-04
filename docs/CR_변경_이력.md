@@ -176,7 +176,7 @@
 | CR-203 | [채팅창 iframe 방식 (LexFlow R1)](CR-203_채팅창_iframe_방식_LexFlow_R1.md) | 신규 | Medium | 59 90a0673a | 완료 |
 | CR-202 | [채팅창 묶음: 버전 고정 주소·화면 자료 참고 구획·속성 추가(LexFlow R1·R4·R5)](CR-202_채팅창_묶음_버전_고정_주소_화면_자료_참고_구획_속성_추가_LexFlo.md) | 신규 | Medium | - | 완료 |
 | CR-219 | [구독 한도 실패에 한도가 풀리는 시각을 실어 보내기](CR-219_구독_한도_실패에_한도가_풀리는_시각을_실어_보내기.md) | 변경 | Medium | - | 진행중 |
-| CR-221 | [AXOPM AWS 서버에 Aimbase 설치와 axopm 테넌트 이전](CR-221_AXOPM_AWS_서버에_Aimbase_설치와_axopm_테넌트_이전.md) | 변경 | Medium | AXOPM AWS | 진행중 |
+| CR-221 | [AXOPM AWS 서버에 Aimbase 설치와 axopm 테넌트 이전](CR-221_AXOPM_AWS_서버에_Aimbase_설치와_axopm_테넌트_이전.md) | 변경 | Medium | AXOPM AWS | 완료 |
 
 ---
 

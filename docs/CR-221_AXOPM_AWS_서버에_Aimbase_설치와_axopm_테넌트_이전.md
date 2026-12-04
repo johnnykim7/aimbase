@@ -3,7 +3,7 @@
 - 발번: 2026-12-04
 - 요청: axopm-v5 CR-181 창(AWS 상용 이전)
 - 규모: 소. 앱 소스 변경 없이 운영 서버 하나를 배포 틀(deploy/release.sh)에 더하고 테넌트 자료를 옮긴다. 새 API, 화면, 테이블 없음 (Aimbase 창 판정)
-- 상태: 진행중. 설치와 자료 이전 끝, 실행기 1년 토큰 대기
+- 상태: 완료. 2026-12-05 07:20 운영 반영과 시험 끝
 - 변경 이력 등록: CR_변경_이력.md (2026-12-04)
 - 결정: 2026-12-04 22:12:43 사용자 "1~4논스트으로 진행"(CR-181 창). Aimbase 는 Aimbase 창이 설치
 - 원본 요구사항: [origins/원본_요구사항_CR221_AXOPM_AWS_20261204.md](origins/원본_요구사항_CR221_AXOPM_AWS_20261204.md)
@@ -82,3 +82,16 @@ AXOPM 상용을 AWS(13.125.153.225)로 옮기면서 AXOPM 이 쓰는 Aimbase 도
 | 2026-12-04 22:50 | 첫 이전이 서비스를 멈춘 뒤 끝까지 돌지 않음. 원격 스크립트를 표준 입력으로 보내 `docker compose exec -T` 가 나머지를 삼킨 것. 서버에 restore.sh 파일로 보내고 끝 표시 줄로 확인하게 고침(c0a6c561). 토큰 만료 알림 주소와 열쇠도 옮김(54b016e6). PR #8 로 main 병합(57a43c64) |
 | 2026-12-04 22:56 | 이전 다시 실행. 59 에서 22:56:09 KST 에 받기 시작한 자료. AWS 건수가 59 와 같음(임베딩 46,001, 실행 기록 6,638, 대화 메시지 2,473, 지식 소스 72). CLI 연결 2개 계정 폴더 axopm01, 59 주소 남은 연결 0 |
 | 2026-12-04 23:06 | `AXOPM_COMMIT=57a43c64 ./deploy.sh axopm-be`, `axopm-agent`. 셋 다 healthy, 실행기 cli-runner-axopm 등록(ACTIVE). 계정 폴더에 1년 토큰을 넣는 사용자 승인 대기 |
+| 2026-12-05 06:52 | 사용자가 실행기 계정 axopm01 에 1년 토큰을 넣음(만료 2027-12-05) |
+| 2026-12-05 06:53 | 전환 직전 자료 다시 맞춤. 59 에서 06:53:47 KST 에 받기 시작한 자료. 건수가 59 와 같음 |
+| 2026-12-05 06:57 | 시험 호출 500. 앱이 보내는 모델 claude-sonnet-4-5 가 2026-11-30 에 종료된 모델이라 CLI 가 거절했다. 요청에 적힌 모델이 연결 모델보다 앞선다. 앱 설정 AIMBASE_MODEL=claude-sonnet-5-5 로 고치기로 하고 CR-181 창에 넘김 |
+| 2026-12-05 07:09 | CR-181 창이 앱을 AWS Aimbase(host.docker.internal:8280, 모델 claude-sonnet-5-5)로 전환. 형식답, 지식 검색 200 |
+| 2026-12-05 07:15:22 | 사용자 승인 「1」(CR-181 창). 코치 DB 조회 실패는 실행기 이미지에 pymysql 이 없어서다. 이미지 pip 목록에 넣음(7b2171f7, PR #9 병합 71a03291) |
+| 2026-12-05 07:19 | `AXOPM_COMMIT=71a03291 ./deploy.sh axopm-agent`. 코치 연결 시험 200. host.docker.internal:3306 으로 AWS MariaDB(axopm-infra-mariadb-1)를 조회 |
+
+## 7. 결과
+
+- 상용 AXOPM 앱이 2026-12-05 07:09 부터 AWS Aimbase 를 부른다. 59 의 axopm_companyA 자료는 06:53:47 KST 까지 옮겼고 59 에서는 지우지 않았다
+- 앱 설정에서 바뀐 값은 AIMBASE_BASE_URL=http://host.docker.internal:8280 과 AIMBASE_MODEL=claude-sonnet-5-5 둘이다. 테넌트, 연결, 지식 소스, 워크플로우 ID 와 앱 키는 그대로다
+- 새로 둔 비밀값: 실행기 전용 키(/opt/axopm/aimbase/agent.env), 플랫폼 관리자 비밀번호(/opt/axopm/aimbase/secrets/admin-password)
+- 따로 다룰 것: 실행기 기록에 코치 지시문이 그대로 찍혀 읽기 전용 DB 계정 비밀번호가 기록에 남는다(59 도 같다). 59 실행기 이미지에도 pymysql 이 없다(AXOPM 은 이제 59 를 쓰지 않는다)
