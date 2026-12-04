@@ -75,7 +75,7 @@ dict(id='IT-39-005', flow='정지와 다시 사용', kind='정상', title='정�
      req=['BIZ-323', 'PRD-675'], src=['CR-217'], pri='High'),
 
 dict(id='IT-39-006', flow='삭제', kind='정상', title='회사를 지우면 DB 와 키가 없어지고 그 키는 403 이다',
-     pre=LOCAL + '. 시험용 회사 c_test_del 과 그 회사 키가 있다',
+     pre=LOCAL + '. 시험용 회사 c_test_del 과 그 회사 키 하나, 폐기한 키 하나가 있다',
      steps='1. 회사 준비 키로 DELETE /api/v1/app-tenants/c_test_del 을 부른다\n'
            '2. 그 회사 키로 GET /api/v1/workflows 를 부른다\n'
            '3. 같은 DELETE 를 다시 부른다\n'
@@ -83,7 +83,7 @@ dict(id='IT-39-006', flow='삭제', kind='정상', title='회사를 지우면 DB
      expect='1. 204\n'
             '2. 403\n'
             '3. 404 tenant_not_found\n'
-            '4. 테넌트 행, 그 테넌트 키, aimbase_c_test_del DB 가 없다',
+            '4. 테넌트 행, 그 테넌트 키(폐기한 키 포함), 구독, aimbase_c_test_del DB 가 없다',
      judge=['서버', '서버', '서버', '서버'],
      pair={1: [1], 2: [2], 3: [3], 4: [4]},
      req=['PRD-675', 'BIZ-323'], src=['CR-217'], pri='High'),
@@ -165,11 +165,11 @@ dict(id='IT-39-013', flow='회사 AI 연결', kind='정상', title='회사 Codex
      steps='1. A 키로 POST /api/v1/connections/{A Codex 연결}/codex-login 을 부른다\n'
            '2. 받은 주소에서 시험 ChatGPT 계정으로 코드를 넣고 GET .../codex-login/{login_id} 를 본다\n'
            '3. A Codex 연결로 대화 하나를 보낸다\n'
-           '4. 다시 로그인을 시작하고 기한(시험에서는 짧게 둠)까지 두고 상태를 본다',
+           '4. 다시 로그인을 시작하고 곧바로 한 번 더 시작한 뒤, 두 번째는 기한(시험에서는 짧게 둠)까지 두고 두 상태와 ps 를 본다',
      expect='1. 200, verification_url, user_code, expires_at 이 있다\n'
             '2. state=DONE, <회사 Codex 기준 폴더>/c_test_a 에 로그인 파일이 생겼다\n'
             '3. 답이 온다\n'
-            '4. state=EXPIRED 이고 codex login 프로세스가 남지 않는다',
+            '4. 첫 번째 FAILED, 두 번째 EXPIRED 이고 codex login 프로세스(node 와 그 아래 codex 둘 다)가 남지 않는다',
      judge=['사람', '사람', '서버', '서버'],
      pair={1: [1], 2: [2], 3: [3], 4: [4]},
      req=['PRD-677', 'BIZ-324'], src=['CR-217'], pri='High'),
