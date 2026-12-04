@@ -5,12 +5,19 @@ import com.platform.llm.model.ObservedToolEvent;
 import com.platform.llm.model.TokenUsage;
 import com.platform.runner.claudecli.ClaudeCliWorker;
 
+import java.time.Clock;
+import java.time.DateTimeException;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.function.Consumer;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * CR-210: {@code codex exec --json} 이 한 줄씩 내는 사건을 읽어 한 턴의 결과를 모은다.
@@ -22,9 +29,20 @@ public final class CodexEventReader {
 
     /** Codex 구독 한도 문구. 이 글이 실패 사유에 있으면 CR-161 한도 머리로 바꾼다(BIZ-128). */
     private static final List<String> USAGE_LIMIT_MARKS = List.of("usage limit", "out of credits");
-    static final String USAGE_LIMIT_HEAD = ClaudeCliWorker.ACCOUNT_LIMITED_PREFIX + "resets_at=:type=usage_limit:";
+    static final String USAGE_LIMIT_HEAD = usageLimitHead("");
+    /**
+     * CR-219: Codex 0.169.0 format_retry_timestamp 의 두 형식. 같은 날이면 {@code 12:43 PM}, 다른 날이면
+     * {@code Dec 2nd, 2026 1:33 AM} 이고 Codex 프로세스의 로컬 시간대로 분까지 쓴다.
+     */
+    private static final Pattern RETRY_AT = Pattern.compile(
+            "try again at (?:([a-z]{3}) (\\d{1,2})(?:st|nd|rd|th), (\\d{4}) )?(\\d{1,2}):(\\d{2}) ([ap]m)",
+            Pattern.CASE_INSENSITIVE);
+    private static final List<String> MONTHS =
+            List.of("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec");
 
     private final Consumer<LLMStreamChunk.ObservedTool> observeConsumer;
+    /** 실행기 JVM 시간대. Codex 는 실행기가 띄운 자식 프로세스라 같은 TZ, /etc/localtime 으로 시각을 쓴다. */
+    private final Clock clock;
     private final Map<String, Pending> pending = new LinkedHashMap<>();
     private final List<ObservedToolEvent> observed = new ArrayList<>();
 
@@ -39,7 +57,12 @@ public final class CodexEventReader {
     private record Pending(String tool, Map<String, Object> input, long startMs) {}
 
     public CodexEventReader(Consumer<LLMStreamChunk.ObservedTool> observeConsumer) {
+        this(observeConsumer, Clock.systemDefaultZone());
+    }
+
+    CodexEventReader(Consumer<LLMStreamChunk.ObservedTool> observeConsumer, Clock clock) {
         this.observeConsumer = observeConsumer;
+        this.clock = clock;
     }
 
     @SuppressWarnings("unchecked")
@@ -159,11 +182,44 @@ public final class CodexEventReader {
         }
         // 한도 문구가 표준오류에만 남는 경우가 있어, 본문에 없을 때만 표준오류를 덧붙여 판정한다.
         if (!hasUsageLimit(detail) && hasUsageLimit(stderrTail)) detail += " | stderr: " + stderrTail;
-        return withUsageLimitHead(detail);
+        return withUsageLimitHead(detail, clock);
     }
 
-    static String withUsageLimitHead(String failure) {
-        return hasUsageLimit(failure) ? USAGE_LIMIT_HEAD + failure : failure;
+    static String withUsageLimitHead(String failure, Clock clock) {
+        if (!hasUsageLimit(failure)) return failure;
+        Long resetsAt = retryAtEpochSecond(failure, clock);
+        return usageLimitHead(resetsAt != null ? resetsAt.toString() : "") + failure;
+    }
+
+    private static String usageLimitHead(String resetsAt) {
+        return ClaudeCliWorker.ACCOUNT_LIMITED_PREFIX + "resets_at=" + resetsAt + ":type=usage_limit:";
+    }
+
+    /**
+     * CR-219: 한도 문구의 {@code try again at <시각>} 을 epoch 초로 읽는다. 시각만 있는 형식은 Codex 가 같은 날일 때만
+     * 쓰므로 실행기의 오늘 날짜로 본다. 형식이 다르거나 달 이름을 모르거나 없는 날짜면 null 이다.
+     */
+    static Long retryAtEpochSecond(String text, Clock clock) {
+        if (text == null) return null;
+        Matcher m = RETRY_AT.matcher(text);
+        if (!m.find()) return null;
+        try {
+            LocalDate date;
+            if (m.group(1) != null) {
+                int month = MONTHS.indexOf(m.group(1).toLowerCase(Locale.ROOT)) + 1;
+                if (month == 0) return null;
+                date = LocalDate.of(Integer.parseInt(m.group(3)), month, Integer.parseInt(m.group(2)));
+            } else {
+                date = LocalDate.now(clock);
+            }
+            int hour12 = Integer.parseInt(m.group(4));
+            if (hour12 < 1 || hour12 > 12) return null;
+            int hour = hour12 % 12 + ("pm".equalsIgnoreCase(m.group(6)) ? 12 : 0);
+            LocalTime time = LocalTime.of(hour, Integer.parseInt(m.group(5)));
+            return LocalDateTime.of(date, time).atZone(clock.getZone()).toEpochSecond();
+        } catch (DateTimeException e) {
+            return null;
+        }
     }
 
     static boolean hasUsageLimit(String text) {

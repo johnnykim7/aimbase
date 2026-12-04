@@ -2,6 +2,8 @@ package com.platform.llm.adapter;
 
 import com.platform.llm.ConnectionGroupSelector;
 
+import java.time.DateTimeException;
+import java.time.Instant;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -15,6 +17,20 @@ public class CliAccountLimitedException extends RuntimeException {
 
     private static final Pattern HEAD = Pattern.compile(
             Pattern.quote(ConnectionGroupSelector.ACCOUNT_LIMITED_PREFIX) + "resets_at=\\d*:type=[^:\"\\\\]*:");
+    private static final Pattern RESETS_AT = Pattern.compile(
+            Pattern.quote(ConnectionGroupSelector.ACCOUNT_LIMITED_PREFIX) + "resets_at=(\\d+):");
+
+    /** CR-219: 글 속 한도 머리의 풀리는 시각. 머리가 없거나 시각이 비었거나 시각으로 바꿀 수 없으면 null. */
+    public static Instant resetsAtIn(String text) {
+        if (text == null) return null;
+        Matcher m = RESETS_AT.matcher(text);
+        if (!m.find()) return null;
+        try {
+            return Instant.ofEpochSecond(Long.parseLong(m.group(1)));
+        } catch (NumberFormatException | DateTimeException e) {
+            return null;
+        }
+    }
 
     public CliAccountLimitedException(String message, Throwable cause) {
         super(message, cause);
