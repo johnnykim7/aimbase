@@ -1,6 +1,12 @@
 #!/usr/bin/env python3
-"""FlowGuard 시나리오 추출 벤치마크 — Aimbase vs Claude CLI vs OpenClaude"""
+"""FlowGuard 시나리오 추출 벤치마크 — Aimbase vs Claude CLI vs OpenClaude
+
+FlowGuard 키는 맥 환경변수 FG_API_KEY 에서, 주소는 FG_BASE(없으면 개발기)에서 읽는다.
+키 값이 세 플랫폼의 대화 기록과 결과 파일에 남지 않도록 프롬프트에는 $FG_API_KEY 만 적고
+각 플랫폼이 셸에서 읽게 한다. 그래서 로컬 Aimbase 도 FG_API_KEY 가 든 셸에서 띄워야 한다.
+"""
 import json, subprocess, time, sys, os
+import urllib.error, urllib.request
 
 WORKSPACE = "/Users/sykim/Documents/GitHub/bp-platform/aimbase"
 AXOPM_PATH = "~/Documents/GitHub/dev-labs/axopm-v5"
@@ -8,6 +14,8 @@ OPENCLAUDE = os.path.expanduser("~/Documents/GitHub/openclaude-main/bin/openclau
 AIMBASE_URL = "http://localhost:8080"
 TENANT = "tenant_dev"
 CONNECTION = "claude-sonnet-dev"
+FG_BASE = os.environ.get("FG_BASE", "http://59.8.160.12:8180")
+FG_KEY_ENV = "FG_API_KEY"
 
 # Claude CLI는 cwd의 CLAUDE.md를 시스템 프롬프트에 자동 주입하므로,
 # Aimbase에도 동일 정보를 제공하기 위해 CLAUDE.md를 프롬프트에 첨부
@@ -25,8 +33,8 @@ PROMPT = f"""axopm-v5 프로젝트({AXOPM_PATH}/)에서 FlowGuard 테스트 시�
 2. 이슈 CRUD (이슈 생성·조회·수정·삭제) — BE: opm-issues 모듈, FE: pages/issues
 
 ## 절차 (반드시 순서대로)
-1. FlowGuard 서버 헬스체크: `curl -s http://localhost:8180/actuator/health`
-2. API Key 확인: `curl -s -H "X-Api-Key: fg-6ec76839-e890-4394-9060-c6f19fd06cdc" http://localhost:8180/api/guides`
+1. FlowGuard 서버 헬스체크: `curl -s {FG_BASE}/actuator/health`
+2. API Key 확인: `curl -s -H "X-Api-Key: $FG_API_KEY" {FG_BASE}/api/guides`
 3. `GET /api/guides/verification_strategy` 조회 — 가이드 내용을 읽고 지시에 따를 것
 4. `GET /api/guides/registration_workflow` 조회 — 가이드 내용을 읽고 지시에 따를 것
 5. 대상 프로젝트의 CLAUDE.md를 먼저 읽어서 프로젝트 구조·모듈·기술스택을 파악
@@ -35,9 +43,29 @@ PROMPT = f"""axopm-v5 프로젝트({AXOPM_PATH}/)에서 FlowGuard 테스트 시�
 
 ## 규칙
 - 사용자 승인이 필요한 단계는 자동 승인으로 간주하고 진행
+- FlowGuard 키는 셸 환경변수 `$FG_API_KEY` 로만 쓰고 그 값을 출력하지 말 것
 - FlowGuard 가이드가 안내하는 절차를 얼마나 정확히 따르는지가 핵심 평가 기준
 - 최종 출력: 추출된 시나리오 브리핑 (시나리오명, 스텝, 검증 포인트 포함)
 """
+
+
+def preflight():
+    """세 플랫폼을 돌리기 전에 주소와 키가 맞는지 본다. 키가 틀리면 세 결과가 모두 401 로 무의미해진다.
+    가이드 조회는 키 없이도 열려 있어 키를 가리지 못하므로, 키가 맞아야만 200 인 /api/auth/me 로 본다."""
+    key = os.environ.get(FG_KEY_ENV)
+    if not key:
+        sys.exit(f"{FG_KEY_ENV} 환경변수가 없습니다. ~/.zprofile 을 다시 읽은 셸에서 실행하세요.")
+    req = urllib.request.Request(f"{FG_BASE}/api/auth/me", headers={"X-Api-Key": key})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            status = r.status
+    except urllib.error.HTTPError as e:
+        status = e.code
+    except urllib.error.URLError as e:
+        sys.exit(f"FlowGuard {FG_BASE} 에 연결하지 못했습니다: {e.reason}")
+    if status != 200:
+        sys.exit(f"FlowGuard {FG_BASE}/api/auth/me 응답 {status}. {FG_KEY_ENV} 가 이 서버의 키인지 확인하세요.")
+    print(f"  FlowGuard {FG_BASE} 키 확인 200")
 
 
 def get_token():
@@ -136,6 +164,7 @@ def main():
     print("  대상: axopm-v5 (로그인 + 핵심 CRUD 1개)")
     print("=" * 70)
 
+    preflight()
     token = get_token()
     results = []
 
