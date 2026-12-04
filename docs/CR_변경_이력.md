@@ -162,8 +162,8 @@
 | CR-213 | [59 Claude 모델 교체와 bp-office 계정 정비](CR-213_59_Claude_모델_교체와_bp_office_계정_정비.md) | 변경 | High | 59 설정 | 진행중 |
 | CR-214 | [검사 반복의 검사 지시문이 전달되지 않는 결함](CR-214_검사_반복의_검사_지시문이_전달되지_않는_결함.md) | 변경 | High | 59 반영 예정 | 진행중 |
 | CR-212 | [bp-office GPT 작업용 Codex 연결 마무리](CR-212_bp_office_GPT_작업용_Codex_연결_마무리.md) | 변경 | High | 59 반영 | 완료 |
-| CR-218 | [공용 워크플로우를 하위로 부르면 자식 실행이 저장되지 않는 결함](CR-218_공용_워크플로우를_하위로_부르면_자식_실행이_저장되지_않는_결함.md) | 변경 | Medium | - | 설계중 |
-| CR-217 | [회사 준비 창구와 회사별 AI 연결](CR-217_회사_준비_창구와_회사별_AI_연결.md) | 신규 | High | - | 진행중 |
+| CR-218 | [공용 워크플로우를 하위로 부르면 자식 실행이 저장되지 않는 결함](CR-218_공용_워크플로우를_하위로_부르면_자식_실행이_저장되지_않는_결함.md) | 변경 | Medium | - | 구현중 |
+| CR-217 | [회사 준비 창구와 회사별 AI 연결](CR-217_회사_준비_창구와_회사별_AI_연결.md) | 신규 | High | 59 반영 | 진행중 |
 | CR-216 | [강제 취소 뒤 실행이 이어지고 실행기가 닫힌 CLI 를 기다리는 결함](CR-216_강제_취소_뒤_실행이_이어지고_실행기가_닫힌_CLI_를_기다리는_결함.md) | 변경 | High | 59 반영 예정 | 진행중 |
 | CR-215 | [회사 시스템 연결 등록과 연결 시험](CR-215_회사_시스템_연결_등록과_연결_시험.md) | 신규 | High | 59 4db2a83a | 완료 |
 | CR-209 | [59 LexFlow 허용 주소 등록과 토큰·iframe 확인](CR-209_59_LexFlow_허용_주소_등록과_토큰_iframe_확인.md) | 설정 | Low | 59 설정 | 완료 |
@@ -3367,7 +3367,7 @@ CR-074(NAT 우회) 통합 후 위젯에서 채팅 호출 시 헤더 매번 명�
 - **영향 모듈**: platform-core 인증(`ApiKeyAuthenticationFilter`, `JwtAuthenticationFilter`, `SecurityConfig`), 새 회사 준비와 공용 실행기 컨트롤러, `TenantOnboardingService`, `ClaudeCliAdapter`, `ClaudeCliRunnerClient`, `CliAccountTokenService`, aimbase-agent `RunnerController`, `RunnerAccountTokenService`, cli-runner `ClaudeCliWorker`, `ClaudeCliWorkerPool`, Codex 일꾼
 - **영향도**: High (테넌트 인증과 CLI 실행기 경로가 바뀐다)
 - **영향 범위**: CR-023(소비앱 메타), CR-025(API 키), CR-086(테넌트 머리글), CR-096(임퍼소네이션), CR-103(agent_name 라우팅), CR-156(실행기 등록), CR-196(1년 토큰), CR-210, CR-212(Codex), CR-215(회사 DB 조회 도구)
-- **영향 설계서**: T1-1 v7.35(PRD-675 ~ 677), T1-3 v5.37(BIZ-321 ~ 322), T1-5 v1.6(Tenant 정지 설명, CodexLogin), T1-7 v3.44(CR-217 묶음), T1-10 v1.15(용어 5), T3-1 v4.34(app_shared_runners, global_config 키, tenants 회사 준비 행), T3-2 v7.38(회사 준비 창구, 공용 실행기 지정, 실행기 요청 칸, 도구 토큰, Codex 로그인), T3-5 v4.40(TC-APPT-001 ~ 005 외 8), 시험 영역 39(IT-39-001 ~ 015)
+- **영향 설계서**: T1-1 v7.36(PRD-675 ~ 677), T1-3 v5.39(BIZ-321 ~ 324), T1-5 v1.6(Tenant 정지 설명, CodexLogin), T1-7 v3.46(CR-217 묶음), T1-10 v1.16(용어 5), T3-1 v4.35(app_shared_runners, global_config 키, tenants 회사 준비 행), T3-2 v7.39(회사 준비 창구, 공용 실행기 지정, 실행기 요청 칸, 도구 토큰, Codex 로그인), T3-5 v4.42(TC-APPT-001 ~ 006 외 8), 시험 영역 39(IT-39-001 ~ 015)
 - **영향 없음 확인**: T1-4(정책 없음), T1-6(이벤트 없음, 동기 호출만), T2-1(새 라이브러리 없음, JWT 는 있음), T2-2(구현 규약 그대로), T3-3, T3-4(화면 없음)
 - **상태**: 설계완료 (2026-12-04)
 
