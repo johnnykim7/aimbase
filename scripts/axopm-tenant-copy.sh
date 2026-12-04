@@ -10,7 +10,7 @@
 # 하는 일
 #   1. 59 에서 테넌트 DB(pg_dump), master 의 테넌트, 구독, 로그인 연결, 앱 키와 관리 도구 키 행, 업로드 파일을 받는다
 #   2. AWS 의 실행기, api, 문서 해석기를 멈추고 테넌트 DB 를 지우고 다시 만들어 복원한다
-#   3. master 행을 넣고 CLI 허용 테넌트에 axopm_companyA 를 더한다. 관리자가 없으면 만든다(비밀번호는 서버 secrets/admin-password)
+#   3. master 행을 넣고 CLI 허용 테넌트에 axopm_companyA 를 더하고, 토큰 만료 알림 받는 사람과 알림 열쇠를 59 와 맞춘다. 관리자가 없으면 만든다(비밀번호는 서버 secrets/admin-password)
 #   4. 복사본의 CLI 연결에서 실행기 호출 키와 계정 폴더, 코치 지시문의 MariaDB 주소를 이 서버 것으로 바꾸고 실행기 등록 기록을 비운다
 #   5. 문서 해석기, api 를 다시 띄우고, 실행기 전용 키가 없으면 발급해 agent.env 에 넣은 뒤 실행기를 띄운다
 # 받은 자료는 맥의 작업 폴더(기본 ~/.cache/aimbase-axopm-copy)와 서버의 transfer/ 에 두었다가 끝나면 지운다. 대화 내용이 들어 있다.
@@ -78,6 +78,8 @@ echo "[59] 받기 시작 $STAMP"
 echo "\\copy (select $SUB_COLS from subscriptions where tenant_id = '$TENANT') to stdout with csv" | src_master > "$WORK/subscriptions.csv"
 echo "\\copy (select $MAP_COLS from user_tenant_map where tenant_id = '$TENANT') to stdout with csv" | src_master > "$WORK/user_tenant_map.csv"
 echo "\\copy (select $KEY_COLS from api_keys where id in ($KEY_LIST) and tenant_id = '$TENANT') to stdout with csv" | src_master > "$WORK/api_keys.csv"
+# 실행기 계정 토큰 만료 알림(CR-196)을 받는 사람. 이 서버 실행기의 토큰도 같은 사람이 받는다.
+echo "\\copy (select config_key, config_value from global_config where config_key in ('runner.token_expiry.emails', 'runner.token_expiry.phones')) to stdout with csv" | src_master > "$WORK/global_config.csv"
 [ "$(wc -l < "$WORK/tenants.csv")" -eq 1 ] || { echo "59 에 테넌트 $TENANT 행이 없습니다."; exit 1; }
 [ "$(wc -l < "$WORK/api_keys.csv")" -eq "$(echo $COPY_KEY_IDS | wc -w)" ] || { echo "59 에 옮길 키 행이 모두 있지 않습니다."; exit 1; }
 
@@ -115,13 +117,23 @@ on conflict (config_key) do update
       updated_by = excluded.updated_by, updated_at = now()
   where btrim(global_config.config_value) <> '*'
     and not (excluded.config_value = any (string_to_array(replace(global_config.config_value, ' ', ''), ',')));
+create temp table x_gc (config_key text, config_value text) on commit drop;
+\\copy x_gc from '/tmp/axopm-copy/global_config.csv' with csv
+update global_config g set config_value = x.config_value, updated_by = 'CR-221', updated_at = now()
+  from x_gc x where g.config_key = x.config_key and g.config_value is distinct from x.config_value;
 commit;
 SQL
+
+# 토큰 만료 알림을 보내는 bp-notification 열쇠. 59 와 같은 Aimbase 솔루션 키라 59 .env 의 값을 서버끼리 옮기고 화면에 찍지 않는다.
+if ! dst "grep -Eq '^NOTIFICATION_API_KEY=.+' $DST_DIR/api.env"; then
+  src "grep -E '^NOTIFICATION_API_KEY=.+' $SRC_DIR/.env" | dst "cat >> $DST_DIR/api.env"
+  echo "[AWS] api.env 에 NOTIFICATION_API_KEY 를 넣음"
+fi
 
 echo "[AWS] 자료 보내기"
 dst "rm -rf $DST_DIR/transfer && mkdir -m 700 $DST_DIR/transfer"
 dst_send "$WORK/tenant.dump" "$WORK/storage.tar" "$WORK/tenants.csv" "$WORK/subscriptions.csv" \
-  "$WORK/user_tenant_map.csv" "$WORK/api_keys.csv" "$WORK/master.sql" "$DST:$DST_DIR/transfer/"
+  "$WORK/user_tenant_map.csv" "$WORK/api_keys.csv" "$WORK/global_config.csv" "$WORK/master.sql" "$DST:$DST_DIR/transfer/"
 
 dst "bash -s -- '$ACCOUNT' '$TENANT' '$TENANT_DB' '$OLD_DB_HOST' '$NEW_DB_HOST' '$INFRA_COMPOSE' '$STAMP'" <<'REMOTE'
 set -euo pipefail
@@ -197,7 +209,7 @@ docker run --rm -i -v /opt/axopm/aimbase/aimbase-storage:/s --entrypoint sh pgve
 echo "[AWS] 문서 해석기, api 기동"
 docker compose up -d rag-pipeline
 wait_healthy rag-pipeline 300
-docker compose up -d --no-deps api
+docker compose up -d --no-deps --force-recreate api
 wait_healthy api 300
 
 if ! grep -Eq '^AIMBASE_RUNNER_SERVER_MCP_API_KEY=.+' agent.env; then

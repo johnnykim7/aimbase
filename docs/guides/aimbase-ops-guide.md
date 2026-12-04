@@ -1186,7 +1186,7 @@ AXOPM 상용 서버(13.125.153.225, `/opt/axopm/aimbase`)의 Aimbase 입니다. 
 | 1 | 배포 파일 | `deploy/servers/axopm.sh`, `docker-compose.axopm.yml`. 대상 이름은 `axopm-init`, `axopm-rag-pipeline`, `axopm-be`, `axopm-agent`, `axopm-bootstrap` |
 | 2 | 서비스 | `rag-pipeline`(지식 검색과 색인의 임베딩), `api`, `aimbase-agent`(실행기 `cli-runner-axopm`) |
 | 3 | 앱이 부르는 주소 | `http://host.docker.internal:8280`. api 는 `127.0.0.1:8280`, `172.17.0.1:8280` 에만 열립니다 |
-| 4 | 비밀값 | `api.env`, `rag.env`, `agent.env`. `axopm-init` 이 서버에서 만들고, DB 비밀번호는 `/opt/axopm/infra/.env` 의 `POSTGRES_PASSWORD` 를 읽습니다 |
+| 4 | 비밀값 | `api.env`, `rag.env`, `agent.env`. `axopm-init` 이 서버에서 만들고, DB 비밀번호는 `/opt/axopm/infra/.env` 의 `POSTGRES_PASSWORD` 를 읽습니다. 토큰 만료 알림 열쇠 `NOTIFICATION_API_KEY` 는 이전 스크립트가 59 `.env` 의 값을 넣습니다(알림 서버 `http://59.8.160.12:8185`) |
 | 5 | Redis | AXOPM 앱과 같은 인스턴스라 Aimbase 는 1번 DB 를 씁니다 |
 | 6 | 플랫폼 관리자 | `platform-admin@aimbase.local`. 비밀번호는 서버 `secrets/admin-password` |
 | 7 | 테넌트 자료 | 59.8.160.12 에서 `scripts/axopm-tenant-copy.sh` 로 옮겼습니다. 이력은 서버 `deploy-backup/tenant-copy.log` |
