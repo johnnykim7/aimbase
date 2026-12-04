@@ -37,6 +37,8 @@ services:
       CLAUDE_CODE_WORKING_DIRECTORY: /data/workspace
       AIMBASE_WORKSPACE_BASE: /data/workspace
       AIMBASE_WORKSPACE_WHITELIST: /data/workspace
+      # 실행기 계정 토큰 만료 알림(CR-196)을 보내는 bp-notification. 열쇠는 api.env 의 NOTIFICATION_API_KEY(59 와 같은 값)다.
+      NOTIFICATION_BASE_URL: http://59.8.160.12:8185
     mem_limit: 1536m
     # 같은 서버의 AXOPM 앱 컨테이너가 host.docker.internal:8280 으로 부른다. 밖에는 열지 않는다.
     ports: ["127.0.0.1:8280:8080", "172.17.0.1:8280:8080"]
