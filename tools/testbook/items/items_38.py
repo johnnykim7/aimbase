@@ -38,7 +38,7 @@ dict(id='IT-38-002', flow='실행기의 끝난 CLI', kind='예외', title='턴 �
      req=['BIZ-320'], src=['CR-216', 'CR-109'], pri='High'),
 
 dict(id='IT-38-003', flow='하위 워크플로우 강제 취소', kind='예외', title='하위 워크플로우 안의 LLM_CALL 이 도는 중 부모를 강제 취소하면 자식도 멈춘다',
-     pre=LOCAL + '. 공용 워크플로우 하나는 LLM_CALL 두 단계이고, 시험 워크플로우는 그 공용 워크플로우를 부르는 SUB_WORKFLOW 한 단계다. 테넌트 워크플로우에 같은 번호(platform:<공용 번호>)의 것이 없으면 자식 실행이 저장되지 않으므로(별건 결함, CR-216 7.2) 먼저 만든다',
+     pre=LOCAL + '. 공용 워크플로우 하나는 LLM_CALL 두 단계이고, 시험 워크플로우는 그 공용 워크플로우를 부르는 SUB_WORKFLOW 한 단계다. 테넌트에 platform:<공용 번호> 번호의 워크플로우는 만들지 않는다(CR-218 로 자식 실행이 그대로 저장된다)',
      steps='1. 시험 워크플로우를 실행하고 자식 실행의 첫 LLM_REQUEST 가 기록되면 부모를 강제 취소한다\n'
            '2. 1분 뒤 부모와 자식 실행의 상태와 자식 실행 단계 기록을 본다\n'
            '3. 실행기의 claude 프로세스 수를 센다',
@@ -47,7 +47,7 @@ dict(id='IT-38-003', flow='하위 워크플로우 강제 취소', kind='예외',
             '3. claude 프로세스 수가 시험 전과 같다',
      judge=['서버', '서버', '서버'],
      pair={1: [2], 2: [2], 3: [3]},
-     req=['BIZ-319'], src=['CR-216', 'CR-065'], pri='Medium'),
+     req=['BIZ-319'], src=['CR-216', 'CR-065', 'CR-218'], pri='Medium'),
 
 dict(id='IT-38-004', flow='토큰 스크립트', kind='예외', title='좁은 터미널에서 꺾인 토큰을 화면에서 받고 두 줄로 붙여 넣은 토큰도 받는다',
      pre=('레포의 scripts/cli-token.py 와 빈 계정 폴더 하나가 있다. PATH 맨 앞에 가짜 claude 가 있다. 가짜 claude 는 setup-token 이면 '
