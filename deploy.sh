@@ -21,7 +21,7 @@
 #
 # 개발기 59 는 맥 작업 폴더(dev)를 빌드한다.
 #
-# 소비앱별 운영 서버는 ./deploy.sh <서버>-<대상> 으로 올린다. 서버는 deploy/servers/ 의 파일 하나가 하나다(chaws 운영 3PL, wjbid 우진비드 AWS).
+# 소비앱별 운영 서버는 ./deploy.sh <서버>-<대상> 으로 올린다. 서버는 deploy/servers/ 의 파일 하나가 하나다(chaws 운영 3PL, wjbid 우진비드 AWS, axopm AXOPM AWS).
 # 운영 서버에는 origin/main 에 병합된 커밋만 올리고, 올릴 커밋은 <서버>_COMMIT 으로 준다.
 #         CHAWS_COMMIT=origin/main ./deploy.sh chaws-be   (운영 3PL 서버의 api)
 #         WJBID_COMMIT=origin/main ./deploy.sh wjbid      (우진비드 AWS 서버의 sandbox, be, agent 를 이 순서로)
