@@ -1,5 +1,6 @@
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { AppShell } from "./components/layout/AppShell";
+import { hasLiveAccessToken } from "./lib/auth";
 import Login from "./pages/Login";
 import Dashboard from "./pages/Dashboard";
 import Connections from "./pages/Connections";
@@ -35,11 +36,18 @@ import CliAccountTokens from "./pages/platform/CliAccountTokens";
 import PlatformSettings from "./pages/platform/PlatformSettings";
 import PlatformSkillBundles from "./pages/platform/PlatformSkillBundles";
 
+// 메뉴를 옮길 때마다 다시 확인해야 머무는 동안 만료된 로그인도 걸러진다.
+function RequireLogin() {
+  useLocation();
+  if (!hasLiveAccessToken()) return <Navigate to="/login" replace />;
+  return <AppShell />;
+}
+
 export default function App() {
   return (
     <Routes>
       <Route path="login" element={<Login />} />
-      <Route element={<AppShell />}>
+      <Route element={<RequireLogin />}>
         <Route index element={<Dashboard />} />
         <Route path="connections" element={<Connections />} />
         <Route path="mcp-servers" element={<MCPServers />} />

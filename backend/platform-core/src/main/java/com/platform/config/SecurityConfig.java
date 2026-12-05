@@ -3,6 +3,7 @@ package com.platform.config;
 import com.platform.auth.ApiKeyAuthenticationFilter;
 import com.platform.auth.JwtAuthenticationFilter;
 import com.platform.auth.JwtProvider;
+import com.platform.auth.TokenAwareAuthenticationEntryPoint;
 import com.platform.mcp.admin.AdminMcpTenantGuard;
 import com.platform.repository.master.ApiKeyRepository;
 import com.platform.repository.master.TenantAdminRepository;
@@ -80,6 +81,8 @@ public class SecurityConfig {
             .headers(headers -> headers
                 .frameOptions(frame -> frame.disable())
                 .addHeaderWriter(new WidgetFrameHeaderWriter(settings)))
+            // 기본값은 로그인이 없거나 끝난 요청에도 403 을 돌려줘, 관리 화면이 로그인 화면으로 보내지 못했다.
+            .exceptionHandling(eh -> eh.authenticationEntryPoint(new TokenAwareAuthenticationEntryPoint(jwtProvider)))
             .authorizeHttpRequests(auth -> auth
                 // CR-082 root fix (2026-04-30): ASYNC dispatch (SseEmitter.complete/completeWithError 후의 재진입)
                 // 는 권한 재검사를 건너뛴다. 이미 첫 진입 시 jwtFilter 가 인증 통과한 동일 요청이며,
