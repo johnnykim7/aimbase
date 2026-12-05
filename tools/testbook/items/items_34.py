@@ -270,4 +270,22 @@ dict(id='IT-34-024', flow='계정 사용 막힘', kind='예외', title='묶음�
      pair={1: [1], 2: [2]},
      req=['BIZ-313', 'BIZ-128'], src=['CR-213'], pri='High'),
 
+dict(id='IT-34-025', flow='한도가 풀리는 시각', kind='예외', title='Codex 한도 문구의 시각이 run 실패 결과에 풀리는 시각(resetsAt)으로 실린다',
+     pre=LOCAL + '. 구독 한도는 일부러 걸 수 없어 실행기의 Codex 자리에 가짜 프로그램을 AIMBASE_RUNNER_CODEX_BINARY 로 물린다. '
+                 '가짜 프로그램은 질문을 읽고 turn.failed 사건으로 정해 둔 한도 문구를 낸 뒤 끝난다. 실행기는 UTC 시간대(TZ=UTC)로 띄운다',
+     steps='1. 가짜 문구를 「You\'ve hit your usage limit. Try again at 12:43 PM.」 로 두고 tb-codex-review 를 connection_id tb-codex-001 로 실행해 run 이 끝날 때까지 본다\n'
+           '2. 가짜 문구를 「You\'ve hit your usage limit. Try again at Dec 5th, 2026 1:33 AM.」 로 바꿔 1과 같이 실행한다\n'
+           '3. 가짜 문구를 「You\'ve hit your usage limit. Try again later.」 로 바꿔 1과 같이 실행한다\n'
+           '4. 실행기를 서울 시간대(TZ=Asia/Seoul)로 다시 띄우고 1의 문구로 1과 같이 실행한다',
+     expect='1. 1의 run error.kind 가 USAGE_LIMIT 이다\n'
+            '2. 1의 run error.resetsAt 이 실행한 날(UTC) 12시 43분 UTC 의 ISO-8601 값이다(예 2026-12-04T12:43:00Z)\n'
+            '3. 2의 run error.resetsAt 이 2026-12-05T01:33:00Z 이다\n'
+            '4. 3의 run error.kind 가 USAGE_LIMIT 이다\n'
+            '5. 3의 run error 에 resetsAt 칸이 없다\n'
+            '6. 4의 run error.resetsAt 이 실행한 날(서울) 12시 43분 서울 시각을 UTC 로 바꾼 값이다(예 2026-12-04T03:43:00Z)\n'
+            '7. 1의 run error.message 에 「You\'ve hit your usage limit」 가 있다',
+     judge=['서버', '서버', '서버', '서버', '서버', '서버', '서버'],
+     pair={1: [1], 2: [1], 3: [2], 4: [3], 5: [3], 6: [4], 7: [1]},
+     req=['BIZ-309', 'BIZ-128'], src=['CR-219', 'CR-210'], pri='High'),
+
 ]
