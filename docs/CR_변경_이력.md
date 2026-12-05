@@ -180,7 +180,7 @@
 | CR-221 | [AXOPM AWS 서버에 Aimbase 설치와 axopm 테넌트 이전](CR-221_AXOPM_AWS_서버에_Aimbase_설치와_axopm_테넌트_이전.md) | 변경 | Medium | AXOPM AWS | 완료 |
 | CR-222 | [코치 지시문 DB 비밀번호 기록 노출](CR-222_코치_지시문_DB_비밀번호_기록_노출.md) | 결함 수정 | High | AXOPM AWS, 59 | 완료 |
 | CR-223 | [합동시험 이관 전 시험항목 6건 정리와 벤치마크 키](CR-223_합동시험_이관_전_시험항목_6건_정리와_벤치마크_키.md) | 변경 | Medium | - | 완료 보고 |
-| CR-225 | [개발기 대화창 허용 주소 FlowGuard https 추가와 이관 표지 파일](CR-225_개발기_대화창_허용_주소_FlowGuard_https_추가와_이관_표지_.md) | 변경 | Low | 59 | 완료 보고 |
+| CR-225 | [개발기 대화창 허용 주소 FlowGuard https 추가와 이관 표지 파일](CR-225_개발기_대화창_허용_주소_FlowGuard_https_추가와_이관_표지_.md) | 변경 | Low | 59 | 완료 |
 
 ---
 
