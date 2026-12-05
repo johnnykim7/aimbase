@@ -1,6 +1,6 @@
 # Aimbase REST API 통합 가이드
 
-> **v3.52.0** | 2026-12-05 | Aimbase v8.18.0 기준
+> **v3.52.1** | 2026-12-05 | Aimbase v8.18.0 기준
 
 Swagger만으로는 알 수 없는 시나리오별 흐름, 파라미터 조합, 주의사항을 다룹니다.
 
@@ -531,7 +531,9 @@ curl -X POST "/api/v1/workflows/{id}/run?session_id=bp-office-work-7" \
 ```
 
 - 실행 세션이 올린 첨부만 읽는다. `session_id` 없이 실행하면 세션이 `workflow-run-{uuid}` 라 첨부를 못 읽고 단계가 실패한다
-- 사진은 긴 변 1568px 보다 크면 줄여 보낸다(`aimbase.workflow.attachment.image-max-edge`). PDF 는 3MB 이하면 통째, 넘으면 앞 20쪽을 쪽 그림으로 보낸다
+- 사진은 긴 변 1568px 보다 크면 줄여 보낸다(`aimbase.workflow.attachment.image-max-edge`)
+- PDF 는 문서 전체를 싣는다(CR-226). PDF 를 받는 연결(Claude CLI 등)은 크기와 관계없이 통째, Codex CLI 연결은 모든 쪽 그림과 자르지 않은 추출 글이다
+- PDF 가 한 번에 실을 수 있는 상한(원본 20MB, 100쪽, 추출 글 150,000자 중 글자 수는 글을 싣는 연결만)을 넘으면 모델을 부르지 않고 단계가 실패한다. 실패 문구에 `attachment_too_large:measure=<bytes, pages, chars>:value=<값>:limit=<상한>:file=<파일 이름>` 가 들어간다. run `error` 는 `Step '<단계>' failed after <N> attempt(s): LLM_CALL step '<단계>': attachment_too_large:...` 이고 `kind` 는 없다. 소비앱은 머리가 들어 있는지로 판정한다
 - 연결이 그림을 받지 않거나, PDF 를 그림으로도 글로도 읽지 못하면 단계가 실패한다
 - 재실행(`/runs/{runId}/rerun`)은 새 세션으로 돌아 첨부를 쓴 실행에는 쓸 수 없다. 새로 실행한다
 
@@ -3892,6 +3894,7 @@ curl -X POST /api/v1/connections \
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.52.1 | 2026-12-05 | **CR-226 워크플로우 단계 첨부 PDF 전체 전달** (§ 4-4). LLM_CALL 첨부 PDF 를 앞 20쪽, 32,000자로 자르지 않고 문서 전체를 싣는다. 상한(20MB, 100쪽, 150,000자)을 넘으면 `attachment_too_large:` 실패 |
 | v3.52.0 | 2026-12-05 | **CR-199 스킬 스크립트 단계** (§ 24-7). 새 단계 종류 `SKILL_SCRIPT`. 스킬 묶음 스크립트의 stdout JSON 객체를 `{{단계.output.칸}}` 으로 다음 단계에 넘긴다 |
 | v3.51.2 | 2026-12-04 | **CR-219 한도가 풀리는 시각** (§ 4-6, § 25-3). run 실패 결과 `error` 에 `resetsAt`(`kind` 가 `USAGE_LIMIT` 이고 시각을 알 때, ISO-8601 UTC)을 싣는다. Codex 한도 머리의 `resets_at` 을 문구의 시각으로 채운다. 경로와 다른 칸은 그대로 |
 | v3.51.1 | 2026-12-04 | **CR-218 공용 워크플로우 하위 실행 기록** (§ 워크플로우 만들기). 번호가 `platform:` 으로 시작하는 워크플로우 만들기는 400. 공용 워크플로우를 SUB_WORKFLOW 로 부르면 자식 실행이 저장되고 부모가 이어진다. 경로, 칸, 응답 모양은 그대로 |
