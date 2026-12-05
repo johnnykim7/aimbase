@@ -61,6 +61,7 @@ bp-office 계약서 교차 검토(CR-064)는 같은 계약서 PDF 를 LLM_CALL �
 | 12 | 다시 시도 | 워크플로우 다시 시도 규칙(`errorHandling.retryMaxAttempts`)은 그대로다. 상한 실패도 다시 시도하고 같은 사유로 끝난다. 모델 호출은 어느 시도에서도 없다 | 단계 실패 종류마다 다시 시도를 나누는 규칙은 지금 없다 |
 | 13 | 대화 첨부 | 바꾸지 않는다. 대화 첨부는 지금처럼 3MB 이하 PDF 통째, 넘으면 앞 20쪽 그림(안내 한 줄), 뽑은 글 32,000자다 | 대화 첨부는 위젯과 API 연결 모든 테넌트가 쓰고, 긴 PDF 를 받던 대화가 실패로 바뀐다. 사용자 결정(3절)은 워크플로우 단계 첨부에 대한 것이다. 바꾸려면 따로 CR 로 정한다 |
 | 14 | 실행 기록 | 실행 상세 LLM 요청 본문 끝 `[첨부]` 줄에 쪽 수를 더한다. 예 `PDF 통째 34쪽`, `쪽 그림 34장과 추출한 글 41,250자` | 문서 전체를 실었는지 기록으로 본다 |
+| 15 | 쪽 그림 나눠 받기 | 쪽 그림은 `aimbase.pdf.max-pages-per-read`(기본 20)쪽씩 나눠 사이드카에서 받아 이어 붙인다. 한 묶음이라도 실패하면 그림을 싣지 않고 4 의 글 대체로 간다 | 서버 api 가 사이드카 SSE 응답 하나를 받는 시간이 응답 크기의 제곱으로 는다. 로컬 실측(96쪽 PDF, 100dpi) 10쪽 1.5MB 2.3초, 20쪽 3.1MB 10.7초, 34쪽 5.2MB 30.2초. 96쪽 14.7MB 를 한 번에 받으면 180초 요청 시한을 두 번 넘기고 글만 실렸다(같은 요청을 파이썬 MCP 클라이언트로 받으면 1.8초). 일부 쪽 그림만 실으면 모델이 안 본 쪽을 모른 채 답한다 |
 
 ## 5. 설계
 
@@ -69,7 +70,7 @@ bp-office 계약서 교차 검토(CR-064)는 같은 계약서 PDF 를 LLM_CALL �
 | 순번 | 파일 | 바꾸는 것 |
 |---|---|---|
 | 1 | `workflow/step/StepAttachmentResolver.java` | 설정 세 개를 받는다. `addPdf` 는 크기 검사, PDFBox 쪽 수 검사 뒤 연결 능력에 따라 4절 2~4 대로 싣는다. 글을 싣는 경로는 글자 수를 쪽 그림 만들기 전에 본다. 쪽 그림 수가 쪽 수보다 적으면 단계 실패. 상한 실패는 `attachment_too_large:` 문구로 던진다 |
-| 2 | `attachment/PdfVisionResolver.java` | 쪽 수만큼 모두 그림으로 바꾸는 `renderAllPages(byte[], int)` 를 더한다. 그림 바꾸기 실패는 지금처럼 글 대체 신호(`TEXT_FALLBACK`)다. 지금 `resolve` 는 그대로다 |
+| 2 | `attachment/PdfVisionResolver.java` | 쪽 수만큼 모두 그림으로 바꾸는 `renderAllPages(byte[], int)` 를 더한다. `max-pages-per-read` 쪽씩 나눠 부르고 이어 붙인다(4절 15). 한 묶음이라도 실패하면 글 대체 신호(`TEXT_FALLBACK`)이고 그림을 싣지 않는다. 지금 `resolve` 는 그대로다 |
 | 3 | `attachment/PdfTextExtractor.java` | 자르지 않고 문서 전체 글을 돌려주는 `extractWhole(byte[], int ocrMaxPages)` 를 더한다. OCR 은 받은 쪽 수까지 읽는다. 지금 `extract` 는 그대로(32,000자)다 |
 | 4 | `resources/application.yml` | `aimbase.workflow.attachment.pdf.max-bytes`, `max-pages`, `max-text-chars` 와 환경변수 이름 |
 
@@ -91,6 +92,7 @@ bp-office 계약서 교차 검토(CR-064)는 같은 계약서 PDF 를 LLM_CALL �
 | TC-ATT-PDFWHOLE-004 | 크기, 쪽 수, 글자 수 상한 초과 | 각각 `attachment_too_large:measure=bytes`, `pages`, `chars` 문구와 값, 상한, 파일 이름. 크기, 쪽 수 실패는 그림 만들기와 글 뽑기를 부르지 않고, 글자 수 실패는 그림 만들기를 부르지 않음 |
 | TC-ATT-PDFWHOLE-005 | 열지 못하는 PDF | 쪽 수를 세지 못한 사유로 단계 실패 |
 | TC-PDFTXT-WHOLE-001 | 문서 전체 글 뽑기 | 32,000자를 넘는 글을 자르지 않음. OCR 로 넘어가면 받은 쪽 수로 부름 |
+| TC-PDFVIS-WHOLE-001 | 모든 쪽 그림 만들기, 34쪽 | 사이드카를 `1-20`, `21-34` 두 번 불러 1~34쪽 그림 34장. 둘째 묶음이 실패하면 그림 없이 `TEXT_FALLBACK` |
 
 ### 6.2 로컬 확인 (브리핑 확인)
 
@@ -115,3 +117,17 @@ bp-office 계약서 교차 검토(CR-064)는 같은 계약서 PDF 를 LLM_CALL �
 | 일시 | 내용 |
 |---|---|
 | 2026-12-05 | 발번 뒤 설계. 작업 폴더 `_worktrees/aimbase-cr226`(origin/dev 8b01e6fb, 가지 `cr226-pdf-full`). 메인 폴더는 다른 일의 변경이 있어 쓰지 않는다(컨타 지시) |
+| 2026-12-05 11:30 | 구현 커밋 28c1730d. 단위시험 StepAttachmentResolverTest 16, PdfTextExtractorTest 12, PdfVisionResolverTest 15 통과 |
+| 2026-12-05 12:03 ~ 12:17 | 로컬 확인 1차(아래 표 1 ~ 5). 96쪽 PDF 를 Codex 연결로 돌리면 쪽 그림 받기가 180초 시한을 두 번 넘겨 글만 실렸다(실행기 기록 `images=0`, 400초). 원인은 4절 15 |
+| 2026-12-05 12:24 | 쪽 그림 나눠 받기 커밋 51ef3865. PdfVisionResolverTest 16 통과. 96쪽을 다시 돌려 `images=96`, 80초(표 6) |
+
+로컬 확인 환경: 작업 폴더 jar(local, 18226), 맥 PG 테넌트 `cr219_local`, 사이드카(18227), 실행기 jar(17226, 이름 `cr226-runner`). 연결 `cr226-claude`(anthropic-cli, claude-sonnet-5-5), `cr226-codex`(codex-cli, gpt-6-astra), 각 연결 묶음에 단계 하나(LLM_CALL, `attachments: {{input.files}}`, 마지막 조항 조 번호와 본문, 확인 표지, 읽은 마지막 쪽을 답하게 함)인 워크플로우. 시험 PDF 는 한글 계약서 꼴로 만들고 마지막 조항에만 확인 표지를 넣었다.
+
+| 순번 | PDF | 연결 | 결과 |
+|---|---|---|---|
+| 1 | 101쪽 | Claude | 실패 `LLM_CALL step 'read': attachment_too_large:measure=pages:value=101:limit=100:file=over101pages.pdf`. 실행기 기록에 이 실행 요청 없음 |
+| 2 | 34쪽, 글 50,154자, 94,763B | Codex | 완료 50초. `제142조`, 표지 `은하수-7319`, 읽은 쪽 34. 실행기 `images=34` |
+| 3 | 32쪽, 6,170,076B | Codex | 완료 40초. `제134조`, 표지 `목성-4826`, 읽은 쪽 32. 실행기 `images=32` |
+| 4 | 99쪽, 글 186,021자 | Codex | 실패 `attachment_too_large:measure=chars:value=186021:limit=150000:file=overchars99.pdf`. 실행기 기록에 이 실행 요청 없음 |
+| 5 | 96쪽, 글 147,079자 | Codex | 완료 400초이나 쪽 그림 없이 글만 실림(4절 15 이전) |
+| 6 | 96쪽, 글 147,079자 | Codex | 완료 80초(서버 준비 59초, Codex 17.6초). `제414조`, 표지 `토성-5531`, 읽은 쪽 96. 실행기 `images=96`, 입력 208,470 토큰 |
