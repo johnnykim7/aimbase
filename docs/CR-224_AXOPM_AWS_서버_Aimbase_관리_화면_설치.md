@@ -3,7 +3,7 @@
 - 발번: 2026-12-05
 - 요청: axopm-v5 CR-181 창(AWS 상용 이전)
 - 규모: 소. 배포 틀(deploy/release.sh)에 관리 화면 대상 하나를 더하고 AXOPM api compose 에 전달 머리글 설정 한 줄을 넣는다. 새 API, 화면, 테이블 없음
-- 상태: 진행중
+- 상태: 완료 보고(완료 승인 대기)
 - 변경 이력 등록: CR_변경_이력.md (2026-12-05)
 - 결정: 2026-12-05 10:22:24 사용자 「1」(CR-181 창). AWS Aimbase 접속 주소를 aimbase.axopm.com 으로 만들고 사무실 IP(110.11.139.2)에서만 연다
 - 화면 컨셉: 묻지 않음. 기존 관리 화면을 그대로 설치하고 화면 설계를 바꾸지 않는다(CR-181 창 지시 2026-12-05 10:24)
@@ -68,3 +68,8 @@ CR-221 은 AWS(13.125.153.225) /opt/axopm/aimbase 에 api, rag-pipeline, aimbase
 | 2026-12-05 10:29 | CR-181 창에 § 4 전달. 10:31 CR-181 창이 nginx 에 반영(사무실 IP 만, health 200, admin-mcp initialize 200). 기록본 axopm-v5 docs/기록/운영설정_nginx_aimbase_axopm_aws.conf |
 | 2026-12-05 10:33 | 로컬 확인. 고른 커밋 worktree 에서 Node 20 으로 빌드(Node 18 은 tailwind 가 지원하지 않는다고 경고해 nvm 의 .nvmrc 판을 쓰게 함). vite preview 로 index 200, 새로고침 경로 /platform/tenants 가 index.html, 해시 붙은 js 200, /api/v1/auth/login 이 로컬 api 까지 가서 401 |
 | 2026-12-05 10:36 | 구현 커밋 2e559dc2(release.sh fe 대상, axopm.sh FE_DIR 와 GROUP, compose 전달 머리글, 운용 가이드 § 2-25 v3.54.0). PR #13. AWS api 는 57a43c64 판이고 그 뒤 main 의 api 소스 변경이 없어 axopm-be 는 compose 설정만 바뀐다 |
+| 2026-12-05 11:36 | 배포 승인(사용자 11:36 「1=1」, CR-181 창 전달). PR #13 을 main 에 병합(1fa4c753). GitHub 점검의 빌드 실패는 main 에서 #9 부터 계속 나던 것이다(리눅스 실행기에서 맥 전용 tailwind 패키지 설치 오류) |
+| 2026-12-05 11:37 | `AXOPM_COMMIT=1fa4c753 ./deploy.sh axopm-be`. api 다시 생성, healthy. 되돌리기 이미지 aimbase-api:pre-20261205-113747. 실행기는 재기동 중 상태 알림 한 번 실패한 뒤 11:40 다시 ACTIVE |
+| 2026-12-05 11:38 | 관리 화면용 수퍼 계정 admin@axopm.com(super_admin) 생성(사용자 11:35 지시). 플랫폼 관리자를 만드는 API 는 없어 처음 세울 때 쓰는 도구(scripts/axopm-tenant-copy.sh)와 같은 방법(pgcrypto bcrypt, tenant_admins 한 행)으로 만들었다. 비밀번호는 무작위이고 AWS secrets/axopm-super-admin(600)에만 있다. 같은 이메일의 테넌트 사용자, 테넌트 연결은 없음을 먼저 확인했다 |
+| 2026-12-05 11:40 | `AXOPM_COMMIT=1fa4c753 ./deploy.sh axopm-fe`. Node 20 으로 빌드해 /opt/axopm/aimbase/frontend 에 첫 설치. deployed.log 에 api, fe 둘 다 1fa4c753 |
+| 2026-12-05 11:40 | 확인. AWS api 에 X-Forwarded-Proto https 를 붙인 https 출처 POST 가 "Invalid CORS request" 대신 인증 403. 사무실 IP 에서 https://aimbase.axopm.com 의 / 와 /platform/tenants 가 200(관리 화면 index), 출처를 붙인 POST /api/v1/workflows 가 인증 403, 로그인 경로가 api 까지 가서 401. 수퍼 계정으로 api 로그인 성공(super_admin, 플랫폼 관리자). 서버 자체 주소에서는 nginx 가 403 으로 막는다(사무실 IP 만) |
