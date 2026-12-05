@@ -1,6 +1,6 @@
 # Aimbase 운용 가이드
 
-> **v3.53.1** | 2026-12-05 | Aimbase v8.18.0 기준
+> **v3.54.0** | 2026-12-05 | Aimbase v8.18.0 기준
 
 Aimbase 플랫폼을 운영하기 위한 관리자 가이드입니다.
 소비앱 연동은 [aimbase-api-guide.md](aimbase-api-guide.md)를 참조하세요.
@@ -1538,6 +1538,33 @@ AGENT_CALL이 Claude CLI 경로(`adapter=anthropic-cli`)를 쓰면 run마다 CLI
 - 실행 상세 반복 이력에서 회차마다 「코드 대조 통과, 위반, 오류」와 지적, 오류 문구를 본다
 - 실행 환경은 `skill_run` 과 같은 실행 컨테이너다(Python 3.12, Node.js, bash, 인터넷 없음). 시간 한도는 `timeout_seconds`, 없으면 운영 설정 `skills.script-timeout-seconds`
 
+**스킬 스크립트 단계 (SKILL_SCRIPT)** [CR-199]
+
+바깥 API 로 보내기 전에 개인정보가 든 검색어를 버리거나, 받은 결과 목록을 작성 모델이 읽을 글로 바꾸는 일처럼 코드로 정해야 하는 가공은 모델에 맡기지 않는다. 스킬 묶음에 스크립트를 올리고 워크플로우에 「스킬 스크립트」 단계를 넣는다.
+
+```json
+{
+  "id": "query",
+  "type": "SKILL_SCRIPT",
+  "depends_on": ["plan"],
+  "config": {
+    "skill": "lexflow-law-research",
+    "script": "scripts/filter_queries.py",
+    "timeout_seconds": 30,
+    "input": { "plan": "{{plan.structured_data}}", "parties": "{{input.case.parties}}" }
+  }
+}
+```
+
+- 칸과 `input` 푸는 규칙은 코드 대조(`code_check`)와 같다. `{{참조}}` 하나뿐인 글은 참조한 값을 객체나 목록 그대로 넘긴다
+- 스크립트는 입력 파일 경로 하나(`sys.argv[1]`)를 받는다. 파일은 JSON `{step_id, input}` 이다
+- stdout 에 JSON 객체 하나를 내고 종료 코드 0 으로 끝낸다. 칸은 워크플로우를 짜는 쪽이 정한다
+- 그 객체가 단계 결과 `output` 이 된다. 다음 단계에서 `{{query.output.laws}}` 는 목록 그대로 FOREACH `items` 에, `{{query.output.summary}}` 는 글로 LLM 요청문에 넣는다
+- 0 이 아닌 종료 코드, 시간 초과, JSON 객체가 아닌 출력은 단계 실패다. 실패 문구에 까닭과 stderr 앞 1000자가 남고, 워크플로우 오류 처리(재시도, `on_failure`)를 탄다
+- 없는 스킬이나 판, 없는 스크립트는 단계를 시작할 때 실패한다. 저장 때는 칸 형식만 본다
+- 실행 상세에서 도구 이름 `skill_script` 의 도구 사용과 결과로 넘긴 값, 받은 값, 걸린 시간을 본다
+- 편집 화면 단계 목록의 「스킬 스크립트」 로 넣는다. 속성 칸은 스킬, 판, 스크립트, 시간 한도(초), 입력(JSON)이다
+
 ### 3-6. 지식소스 (Knowledge Source) 관리
 
 RAG를 위한 지식소스를 등록하고 인제스션합니다.
@@ -2509,6 +2536,7 @@ psql -U platform -h localhost -p 5432 aimbase_master \
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.54.0 | 2026-12-05 | **CR-199 스킬 스크립트 단계** (§ 3-5). 워크플로우 단계 「스킬 스크립트」 로 스킬 묶음 스크립트를 돌려 값을 거르고 정리한다. stdout JSON 객체를 다음 단계가 `{{단계.output.칸}}` 으로 쓴다 |
 | v3.53.1 | 2026-12-05 | **CR-222 코치 DB 접속값** (§ 2-25). 코치 연결 지시문의 DB 비밀번호를 실행기 환경변수 `AXOPM_DB_*` 로 옮김, 처음 세우는 순서와 증상 표 보완. 실행기 기록은 지시문을 글자 수로만 남김 |
 | v3.53.0 | 2026-12-04 | **CR-221 AXOPM AWS 서버** (§ 2-25). 서버 정의와 compose, 처음 세우는 순서, 59 에서 `axopm_companyA` 를 옮기는 스크립트와 다시 맞추기, 관리 API 터널 |
 | v3.52.1 | 2026-12-04 | **CR-219 Codex 한도가 풀리는 시각** (Codex CLI 연결). 한도 실패 run 의 `error.resetsAt` 과 실행기 시간대 |

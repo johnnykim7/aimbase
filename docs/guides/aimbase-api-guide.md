@@ -1,6 +1,6 @@
 # Aimbase REST API 통합 가이드
 
-> **v3.51.2** | 2026-12-04 | Aimbase v8.18.0 기준
+> **v3.52.0** | 2026-12-05 | Aimbase v8.18.0 기준
 
 Swagger만으로는 알 수 없는 시나리오별 흐름, 파라미터 조합, 주의사항을 다룹니다.
 
@@ -353,6 +353,7 @@ curl -X POST /api/v1/workflows \
 | `HUMAN_INPUT` | `message` | 사람 승인 대기 |
 | `EVALUATOR_LOOP` | `generator`, `evaluator`, `pass_criteria`, `max_iterations` | 생성→평가 반복 (CR-055) |
 | `FOREACH` | `items`, `body`, `item_var`, `mode`, `max_concurrency`, `max_items`, `collect`, `on_item_error` | 동적 컬렉션 fan-out (CR-087). 런타임 컬렉션의 각 원소에 body step 적용 (map) |
+| `SKILL_SCRIPT` | `skill`, `version`, `script`, `timeout_seconds`, `input` | 스킬 묶음 스크립트로 값 가공 (CR-199, § 24-7). stdout JSON 객체가 `{{단계.output.칸}}` 으로 다음 단계에 객체 그대로 간다 |
 
 > **주의**: 스텝 타입은 `TOOL_CALL`입니다 (`TOOL_USE` 아님). config에서 도구 이름은 `tool` (`tool_name` 아님), 입력은 `input` (`arguments` 아님).
 
@@ -2369,6 +2370,68 @@ LLM_CALL, AGENT_CALL 단계 config 에 `skills` 를 적습니다. 워크플로�
 | 404 | 묶음 또는 판이 없음 |
 | 403 | 테넌트 경로로 플랫폼 경로를 부름, 또는 Super Admin 이 아님 |
 
+### 24-7. 워크플로우 단계에서 스크립트 돌리기 (`SKILL_SCRIPT`) [CR-199]
+
+모델을 거치지 않고 스킬 묶음 스크립트로 값을 거르거나 정리하는 단계입니다. 개인정보가 든 검색어를 바깥 API 로 보내기 전에 버리거나, 받은 결과 목록을 작성 모델이 읽을 글로 바꾸는 것처럼 코드로 정해야 하는 일에 씁니다.
+
+```json
+{
+  "id": "query",
+  "type": "SKILL_SCRIPT",
+  "depends_on": ["plan"],
+  "config": {
+    "skill": "lexflow-law-research",
+    "version": 1,
+    "script": "scripts/filter_queries.py",
+    "timeout_seconds": 30,
+    "input": {
+      "plan": "{{plan.structured_data}}",
+      "parties": "{{input.case.parties}}",
+      "note": "사건 {{input.docType}}"
+    }
+  }
+}
+```
+
+| 칸 | 필수 | 설명 |
+|---|---|---|
+| skill | 예 | 스킬 묶음 이름. 테넌트 전용이 먼저다 |
+| version | 아니오 | 1 이상 정수. 없으면 단계 시작 때의 최신 판 |
+| script | 예 | 묶음 안 경로. 확장자는 실행 가능한 것(`.py`, `.js` 등 운영 설정) |
+| timeout_seconds | 아니오 | 1 이상 정수. 없으면 `skills.script-timeout-seconds`, 상한은 `skills.script-timeout-max-seconds` |
+| input | 아니오 | 객체. `{{참조}}` 하나뿐인 글은 참조한 값을 객체나 목록 그대로, 그 밖의 글은 글로 푼다. 안쪽 객체와 배열의 글도 같다 |
+
+**스크립트 규약**
+
+- 작업 폴더는 run 작업장이다. 인자는 입력 파일의 작업장 기준 상대 경로 하나다
+- 입력 파일은 UTF-8 JSON `{"step_id": "query", "input": {...}}` 이다. 실행이 끝나면 지워진다
+- stdout 전체가 JSON 객체 하나여야 하고 종료 코드는 0 이어야 한다. 칸은 쓰는 쪽이 정한다
+- 실행 컨테이너에는 비밀값과 바깥 인터넷, 표준 입력이 없다(BIZ-122). 출력 상한은 skill_run 과 같다
+
+**단계 결과와 참조**
+
+```json
+{
+  "output": { "laws": [ { "law": "민법", "article": "059800" } ], "precs": ["대여금"], "summary": "..." },
+  "skill": "lexflow-law-research",
+  "version": 1,
+  "script": "scripts/filter_queries.py",
+  "exit_code": 0,
+  "duration_ms": 412
+}
+```
+
+- 다음 단계는 `{{query.output.laws}}` 로 목록을 FOREACH `items` 에 객체 그대로 넘기고, `{{query.output.summary}}` 로 글을 LLM_CALL `prompt` 에 싣는다
+- stderr 가 비지 않았으면 `stderr` 칸이 붙는다
+- 실행 내역에 도구 이름 `skill_script` 로 도구 사용, 도구 결과 사건이 남는다
+
+**실패**
+
+- 저장 때 400: `config` 없음, `skill` 이나 `script` 가 빈 값, `version` 이나 `timeout_seconds` 가 1 이상 정수가 아님, `input` 이 객체가 아님. 문구는 `step '<id>': config.<칸> ...`. FOREACH `body` 도 같게 본다
+- 단계 실패(워크플로우 재시도, `on_failure` 를 탄다): 없는 스킬이나 판, 없는 스크립트, 실행할 수 없는 확장자, 작업장 없음은 단계 시작 때. 0 이 아닌 종료 코드, 시간 초과, 잘린 stdout, JSON 객체가 아닌 stdout 은 실행 뒤
+- 실패 문구 꼴은 `SKILL_SCRIPT step 'query': exit code 2: <stderr 앞 1000자>` 이다
+- 에이전트 도구 skill_run 의 입력과 결과는 바뀌지 않는다
+
 ## 25. 연결 묶음 (`connection_group_id`) [CR-161]
 
 같은 종류의 커넥션 여러 개를 묶은 커넥션 그룹(CR-015, `/api/v1/connection-groups`)을 채팅과 워크플로우 단계에서 씁니다. 묶음 안의 커넥션 하나가 CLI 계정 한도에 걸리거나 실행기에 닿지 못하면 다음 커넥션이 이어받습니다.
@@ -3829,6 +3892,7 @@ curl -X POST /api/v1/connections \
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.52.0 | 2026-12-05 | **CR-199 스킬 스크립트 단계** (§ 24-7). 새 단계 종류 `SKILL_SCRIPT`. 스킬 묶음 스크립트의 stdout JSON 객체를 `{{단계.output.칸}}` 으로 다음 단계에 넘긴다 |
 | v3.51.2 | 2026-12-04 | **CR-219 한도가 풀리는 시각** (§ 4-6, § 25-3). run 실패 결과 `error` 에 `resetsAt`(`kind` 가 `USAGE_LIMIT` 이고 시각을 알 때, ISO-8601 UTC)을 싣는다. Codex 한도 머리의 `resets_at` 을 문구의 시각으로 채운다. 경로와 다른 칸은 그대로 |
 | v3.51.1 | 2026-12-04 | **CR-218 공용 워크플로우 하위 실행 기록** (§ 워크플로우 만들기). 번호가 `platform:` 으로 시작하는 워크플로우 만들기는 400. 공용 워크플로우를 SUB_WORKFLOW 로 부르면 자식 실행이 저장되고 부모가 이어진다. 경로, 칸, 응답 모양은 그대로 |
 | v3.51.0 | 2026-12-04 | **CR-217 회사 준비 창구와 회사별 AI 연결** (§ 43). 회사 준비 키로 회사 테넌트 만들기, 정지, 삭제, 키 발급, 사용량. 회사 키의 테넌트 고정과 정지 거절. 소비앱 공용 실행기에서 회사별 Claude 1년 토큰과 Codex 기기 코드 로그인 |

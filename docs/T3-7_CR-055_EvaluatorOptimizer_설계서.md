@@ -1,9 +1,9 @@
 # T3-7 | CR-055 Evaluator-Optimizer 워크플로우 노드 상세 설계서
 
-> 설계 버전: 1.2 | 최종 수정: 2026-12-04 | 관련 CR: CR-055, CR-193, CR-214
+> 설계 버전: 1.3 | 최종 수정: 2026-12-05 | 관련 CR: CR-055, CR-193, CR-214, CR-199
 
 **문서 번호**: T3-7
-**관련 CR**: CR-055, CR-193(16절 코드 대조)
+**관련 CR**: CR-055, CR-193(16절 코드 대조), CR-214(17절 작성과 검사의 대화 분리), CR-199(18절 스킬 스크립트 단계)
 **작성일**: 2026-04-23
 **상태**: 작성 완료 — 구현 착수 대기
 **원본 요구사항**: [docs/origins/원본_요구사항_CR055_EvaluatorOptimizer_20260423.md](origins/원본_요구사항_CR055_EvaluatorOptimizer_20260423.md)
@@ -759,3 +759,131 @@ Claude CLI, Codex CLI 연결에서 작성과 검사가 실행 번호 하나의 �
 - `{{input.case}}` 같은 객체 값은 JSON 으로 들어간다(BIZ-315)
 - 회차 기록(`iterations`), 결과 자리, 최대 반복 횟수, 코드 대조(16절)는 바뀌지 않는다
 - 시험: T3-5 TC-LLMCONV-005, 시험항목 IT-36-001
+
+## 18. 스킬 스크립트 단계 (SKILL_SCRIPT) [CR-199, 2026-11-16]
+
+### 18.1 목적과 범위
+
+워크플로우 단계 하나로 스킬 묶음의 스크립트를 돌려 앞 단계 값을 가공하고, 그 결과를 다음 단계가 객체로 참조하게 한다. 개인정보 거르기처럼 AI 지시로 대신하면 안 되는 일을 코드로 한다. 요청과 결정은 [CR-199](CR-199_워크플로우_단계에서_스킬_스크립트로_값_가공.md), 규칙은 BIZ-285, 기능은 PRD-642.
+
+포함: 단계 종류 `SKILL_SCRIPT`, 설정, 스크립트 입출력 규약, 단계 결과와 참조, 실패, 실행 기록, 저장 검증, 편집 화면, 코드 대조(16절)와 나눠 쓰는 공통 부품.
+제외: 스크립트 자체(쓰는 쪽 몫), 글 자리에 든 객체 값의 JSON 직렬화, TOOL_CALL 입력의 목록 치환, FOREACH 몸통 편집 칸.
+
+### 18.2 설정
+
+```json
+{
+  "id": "query",
+  "type": "SKILL_SCRIPT",
+  "config": {
+    "skill": "lexflow-law-research",
+    "version": 1,
+    "script": "scripts/filter_queries.py",
+    "timeout_seconds": 30,
+    "input": { "plan": "{{plan.structured_data}}", "note": "사건 {{input.docType}}" }
+  }
+}
+```
+
+칸의 형식과 뜻은 16.2 의 `code_check` 와 같다(`skill`, `version`, `script`, `timeout_seconds`, `input`). `{{loop.*}}` 는 없다. 단계 하나라 회차가 없다.
+
+### 18.3 실행 흐름
+
+```
+단계 시작
+  1) 칸 읽기(형식이 틀리면 단계 실패)
+  2) 작업장: StepContext.workspacePath 가 없으면 실패(BIZ-122)
+  3) 스킬 해석과 묶음 풀기, 스크립트 파일과 확장자 확인, 시간 한도 결정(16.3 과 같다)
+  4) input 풀기(16.2 규칙)
+  5) 도구 사용 사건 TOOL_USE(skill_script)
+  6) 입력 파일을 쓰고 실행 컨테이너로 스크립트를 돌린 뒤 입력 파일을 지운다
+  7) 결과 해석(18.4). 성공이면 도구 결과 사건 TOOL_RESULT(성공, 본문 stdout) 뒤 단계 결과(18.5)
+     실패면 도구 결과 사건 TOOL_RESULT(실패, 본문 실패 문구와 stderr) 뒤 예외
+```
+
+### 18.4 스크립트 입출력 규약
+
+| 항목 | 규약 |
+|---|---|
+| 작업 폴더 | run 작업장 |
+| 인자 | 입력 파일의 작업장 기준 상대 경로 하나. 파일은 `.skill-script/` 아래 실행마다 새 이름으로 쓰고, 끝나면 지운다 |
+| 입력 파일 | UTF-8 JSON `{"step_id", "input"}`. `input` 은 18.2 의 `input` 을 푼 값(없으면 빈 객체) |
+| 출력 | stdout 전체가 JSON 객체 하나. 뒤에 다른 글이 붙으면 규약 밖이다. 칸은 쓰는 쪽이 정한다 |
+| 종료 코드 | 0 |
+| 시간, 출력 상한, 환경 | 16.4 와 같다 |
+
+성공은 종료 코드 0, 시간 안, stdout 이 잘리지 않음, stdout 전체가 JSON 객체 하나일 때뿐이다(BIZ-285).
+
+### 18.5 단계 결과와 참조
+
+```json
+{
+  "output": { "laws": [ { "law": "민법", "article": "059800" } ], "summary": "..." },
+  "skill": "lexflow-law-research",
+  "version": 1,
+  "script": "scripts/filter_queries.py",
+  "exit_code": 0,
+  "duration_ms": 412,
+  "stderr": "..."
+}
+```
+
+| 참조 | 값 | 쓰는 자리 |
+|---|---|---|
+| `{{query.output.laws}}` | 목록 그대로(`StepContext.resolveObject`) | FOREACH `items`, 다른 스크립트 단계나 코드 대조의 `input` |
+| `{{query.output.summary}}` | 글 | LLM 요청문, 도구 입력의 글 자리 |
+
+- `stderr` 는 비지 않았을 때만 둔다. `version` 은 실제로 돈 판이다
+- 엔진이 붙이는 `_durationMs` 는 단계 전체 시간이다
+- 글 자리에 객체(`{{query.output}}` 등)를 넣으면 지금처럼 Java 문자열 꼴이다. 글이 필요하면 스크립트가 글 칸을 만든다
+
+### 18.6 실패
+
+| 상황 | 언제 | 처리 |
+|---|---|---|
+| 칸 누락, 칸 형식 | 저장 | 400 (18.8) |
+| 없는 스킬이나 판, 묶음 밖이거나 없는 스크립트, 실행할 수 없는 확장자, 작업장 없음 | 단계 시작 | 단계 실패. 실행 컨테이너 호출 없음, 사건 없음 |
+| 종료 코드 0 아님, 시간 초과, 잘린 stdout, JSON 객체 아닌 stdout, 실행 컨테이너 오류 | 실행 뒤 | 단계 실패 |
+
+- 문구: `SKILL_SCRIPT step '<id>': <까닭>`. 까닭은 `exit code N`, `timed out after Ns`, `stdout is not a JSON object`, `stdout is not a JSON object (truncated at N bytes)`, 실행 컨테이너 문구다. stderr 가 있으면 `: ` 뒤에 앞 1000자를 붙인다
+- 실패는 다른 단계와 같이 워크플로우 오류 처리(재시도, `on_failure`)를 탄다
+
+### 18.7 실행 기록
+
+| 사건 | 도구 이름 | 내용 |
+|---|---|---|
+| TOOL_USE | `skill_script` | 입력 `{skill, version, script, input}`(푼 값, 실제 판) |
+| TOOL_RESULT | `skill_script` | 시간(ms), 성공 여부, 실패 문구, 본문(성공이면 stdout, 실패면 실패 문구 다음 줄에 stderr) |
+
+### 18.8 저장 검증 (WorkflowValidator)
+
+`type` 이 `SKILL_SCRIPT` 면 `config` 가 객체이고, `skill`, `script` 는 비지 않은 글, `version`, `timeout_seconds` 는 있으면 1 이상 정수, `input` 은 있으면 객체다. FOREACH `body` 가 이 종류여도 같게 본다. 스킬, 판, 확장자는 16.7 과 같은 까닭으로 단계 시작 때 본다. 문구는 `step '<id>': config.<칸> ...`, 몸통이면 `step '<id>' body: config.<칸> ...`.
+
+### 18.9 구성 요소
+
+| 부품 | 변경 | 내용 |
+|---|---|---|
+| `workflow/step/SkillScriptSupport` | 신규 | 16절과 17절이 같이 쓰는 것. 칸 읽기, 스킬 해석과 묶음 풀기, 스크립트 파일과 확장자 확인, 시간 한도, 입력 파일 쓰기와 실행과 지우기, stdout JSON 객체 읽기, input 풀기 |
+| `workflow/step/CodeCheckRunner` | 수정 | 위 부품을 쓴다. 동작과 문구는 그대로 |
+| `workflow/step/SkillScriptStepExecutor` | 신규 | 18.3 |
+| `workflow/model/WorkflowStep.StepType` | 수정 | `SKILL_SCRIPT` |
+| `workflow/WorkflowValidator` | 수정 | 18.8. 16.7 과 칸 검사를 나눠 쓴다 |
+
+### 18.10 화면
+
+| 화면 | 변경 |
+|---|---|
+| 워크플로우 편집 단계 목록(`NodePalette`), 노드(`WorkflowNode`), 종류 맞춤(`flowToWorkflow`, `workflowToFlow`) | 「스킬 스크립트」(`skill_script` 와 `SKILL_SCRIPT`) |
+| 편집 속성 패널(`ConfigPanel`) | 스킬, 판(숫자), 스크립트, 시간 한도 초(숫자), 입력(JSON). 입력은 `JSON_CONFIG_KEYS` 의 `input` 으로 객체 저장, 숫자 칸은 숫자로 저장 |
+| 실행 상세 | 바꾸지 않는다. 단계 결과와 도구 사건을 지금 꼴로 보여 준다 |
+
+### 18.11 호환과 영향 없음
+
+- 새 단계 종류라 기존 워크플로우의 동작과 결과는 같다. `skill_run` 도구와 TOOL_CALL 은 바뀌지 않는다
+- 테이블, API 꼴은 바뀌지 않는다. 단계 결과는 `workflow_runs.step_results` JSONB 에 실린다
+- 실행 컨테이너 동시 실행 수를 `skill_run`, 코드 대조와 나눠 쓴다(16.10)
+
+### 18.12 시험
+
+- 단위: T3-5 「스킬 스크립트 단계 (CR-199)」 TC-SKS-001 ~ 012
+- 통합: 시험항목 IT-25-001 ~ 004

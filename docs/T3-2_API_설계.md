@@ -1,6 +1,6 @@
 # T3-2. API 설계서
 
-> 설계 버전: 7.42 | 최종 수정: 2026-12-04 | 관련 CR: CR-009, CR-010, CR-011, CR-012, CR-014, CR-015, CR-016, CR-017, CR-018, CR-019, CR-021, CR-025, CR-029, CR-031, CR-032, CR-033, CR-035, CR-036, CR-038, CR-147, CR-149, CR-150, CR-154, CR-156, CR-161, CR-164, CR-165, CR-166, CR-167, CR-168, CR-169, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-194, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192, CR-210, CR-212, CR-213, CR-215, CR-217, CR-218, CR-220, CR-219
+> 설계 버전: 7.43 | 최종 수정: 2026-12-05 | 관련 CR: CR-009, CR-010, CR-011, CR-012, CR-014, CR-015, CR-016, CR-017, CR-018, CR-019, CR-021, CR-025, CR-029, CR-031, CR-032, CR-033, CR-035, CR-036, CR-038, CR-147, CR-149, CR-150, CR-154, CR-156, CR-161, CR-164, CR-165, CR-166, CR-167, CR-168, CR-169, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-194, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192, CR-210, CR-212, CR-213, CR-215, CR-217, CR-218, CR-220, CR-219, CR-199
 > DEF-001 반영: 모든 POST/PUT 엔드포인트에 요청 스키마(필수/선택 필드, 타입, 예시) 명시
 
 > **프로젝트**: Aimbase
@@ -759,6 +759,29 @@ CLI 연결(Claude CLI, Codex CLI)이면 실행기 요청에 `data_session_id`(ru
   "total_output_tokens": 652
 }
 ```
+
+### SKILL_SCRIPT 스텝 예시 (v7.43, CR-199)
+
+스킬 묶음의 스크립트로 앞 단계 값을 가공해 객체로 넘기는 스텝 타입. 상세는 T3-7 18절, 규칙은 BIZ-285.
+
+```json
+{
+  "id": "query",
+  "type": "SKILL_SCRIPT",
+  "dependsOn": ["plan"],
+  "config": {
+    "skill": "lexflow-law-research",
+    "version": 1,
+    "script": "scripts/filter_queries.py",
+    "timeout_seconds": 30,
+    "input": { "plan": "{{plan.structured_data}}" }
+  }
+}
+```
+
+- 스크립트는 입력 파일 경로 하나를 인자로 받는다(`{"step_id", "input"}`). stdout 전체가 JSON 객체 하나여야 성공이다
+- 단계 결과 `{output, skill, version, script, exit_code, duration_ms, stderr}`. `output` 은 stdout 을 읽은 객체라 `{{query.output.laws}}` 를 FOREACH `items` 로 쓸 수 있다
+- 저장 검증: `config.skill`, `config.script` 필수, `version`, `timeout_seconds` 는 1 이상 정수, `input` 은 객체. 어기면 400
 
 ### 워크플로우 승인 요청
 
