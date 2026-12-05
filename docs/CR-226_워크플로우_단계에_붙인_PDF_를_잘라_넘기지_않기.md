@@ -120,6 +120,7 @@ bp-office 계약서 교차 검토(CR-064)는 같은 계약서 PDF 를 LLM_CALL �
 | 2026-12-05 11:54 | 구현 커밋 28c1730d. 단위시험 StepAttachmentResolverTest 16, PdfTextExtractorTest 12, PdfVisionResolverTest 15 통과 |
 | 2026-12-05 12:03 ~ 12:17 | 로컬 확인 1차(아래 표 1 ~ 5). 96쪽 PDF 를 Codex 연결로 돌리면 쪽 그림 받기가 180초 시한을 두 번 넘겨 글만 실렸다(실행기 기록 `images=0`, 400초). 원인은 4절 15 |
 | 2026-12-05 12:26 | 쪽 그림 나눠 받기 커밋 51ef3865. PdfVisionResolverTest 16 통과. 96쪽을 다시 돌려 `images=96`, 80초(표 6) |
+| 2026-12-05 15:32 | Claude 연결 4건(34쪽, 6MB, 96쪽, 101쪽)은 로컬 시험용 계정 폴더의 주간 한도(`cli_account_limited`, 12/07 14:00 해제)에 걸렸다. 사용자 결정으로 다른 계정 토큰을 발급하지 않고 12/07(월) 14:00 이후 같은 연결로 진행한다. 13:07 의 work01 토큰 발급 승인은 이 결정으로 바뀌었다 |
 
 로컬 확인 환경: 작업 폴더 jar(local, 18226), 맥 PG 테넌트 `cr219_local`, 사이드카(18227), 실행기 jar(17226, 이름 `cr226-runner`). 연결 `cr226-claude`(anthropic-cli, claude-sonnet-5-5), `cr226-codex`(codex-cli, gpt-6-astra), 각 연결 묶음에 단계 하나(LLM_CALL, `attachments: {{input.files}}`, 마지막 조항 조 번호와 본문, 확인 표지, 읽은 마지막 쪽을 답하게 함)인 워크플로우. 시험 PDF 는 한글 계약서 꼴로 만들고 마지막 조항에만 확인 표지를 넣었다.
 
