@@ -2,7 +2,8 @@
 # 서버에서 고치지 않는다. 고칠 일이 있으면 이 파일을 고쳐 main 에 병합한 뒤 배포한다.
 # DB(pgvector)와 Redis 는 AXOPM 앱과 같이 쓰는 /opt/axopm/infra 의 것이다. 컨테이너에서 host.docker.internal(172.17.0.1)로 닿는다.
 # 비밀값은 서버의 api.env, rag.env, agent.env 에 있고 저장소에는 없다. ./deploy.sh axopm-init 이 서버에서 만든다.
-# 관리 화면과 스킬 실행 컨테이너는 두지 않는다. AXOPM 이 쓰지 않고, 관리 화면을 밖에 열지 않는다.
+# 스킬 실행 컨테이너는 두지 않는다. AXOPM 이 쓰지 않는다.
+# 관리 화면은 컨테이너가 아니다. ./deploy.sh axopm-fe 가 /opt/axopm/aimbase/frontend 에 두고 서버 nginx 가 사무실 IP 에만 연다(CR-224).
 # 이미지는 서버의 build/ 아래로 보낸 jar, Dockerfile, 소스로 만든다(59.8.160.12 와 같은 Dockerfile).
 name: aimbase
 services:
@@ -17,6 +18,9 @@ services:
     environment:
       SPRING_PROFILES_ACTIVE: prod
       SERVER_PORT: "8080"
+      # nginx 가 https 를 받아 http 로 넘긴다. X-Forwarded-Proto 를 읽지 않으면 관리 화면 요청을 교차 출처로 보고
+      # 워크플로우 저장, 지식 소스 올리기, 대화 시험을 "Invalid CORS request" 로 막는다(CR-224). 머리글은 내부 주소에서 온 요청만 믿는다.
+      SERVER_FORWARD_HEADERS_STRATEGY: native
       MASTER_DB_URL: jdbc:postgresql://host.docker.internal:5432/aimbase_master
       TENANT_DB_HOST: host.docker.internal
       TENANT_DB_PORT: "5432"

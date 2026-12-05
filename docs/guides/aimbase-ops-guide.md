@@ -1,6 +1,6 @@
 # Aimbase 운용 가이드
 
-> **v3.53.0** | 2026-12-04 | Aimbase v8.18.0 기준
+> **v3.54.0** | 2026-12-05 | Aimbase v8.18.0 기준
 
 Aimbase 플랫폼을 운영하기 위한 관리자 가이드입니다.
 소비앱 연동은 [aimbase-api-guide.md](aimbase-api-guide.md)를 참조하세요.
@@ -1179,17 +1179,19 @@ curl -X PUT /api/v1/platform/app-shared-runners/bp_office/cli-runner-bp-office \
 
 ### 2-25. AXOPM AWS 서버 [CR-221]
 
-AXOPM 상용 서버(13.125.153.225, `/opt/axopm/aimbase`)의 Aimbase 입니다. AXOPM 앱과 같은 서버에서 돌고, DB(pgvector)와 Redis 는 AXOPM 쪽 `/opt/axopm/infra` 의 것을 같이 씁니다. 테넌트는 `axopm_companyA` 하나이고, 관리 화면과 스킬 실행 컨테이너는 두지 않습니다. ssh 는 사무실 IP 에서만 열립니다.
+AXOPM 상용 서버(13.125.153.225, `/opt/axopm/aimbase`)의 Aimbase 입니다. AXOPM 앱과 같은 서버에서 돌고, DB(pgvector)와 Redis 는 AXOPM 쪽 `/opt/axopm/infra` 의 것을 같이 씁니다. 테넌트는 `axopm_companyA` 하나이고, 스킬 실행 컨테이너는 두지 않습니다. 관리 화면(`https://aimbase.axopm.com`)과 ssh 는 사무실 IP 에서만 열립니다.
 
 | 순번 | 항목 | 내용 |
 |---|---|---|
-| 1 | 배포 파일 | `deploy/servers/axopm.sh`, `docker-compose.axopm.yml`. 대상 이름은 `axopm-init`, `axopm-rag-pipeline`, `axopm-be`, `axopm-agent`, `axopm-bootstrap` |
+| 1 | 배포 파일 | `deploy/servers/axopm.sh`, `docker-compose.axopm.yml`. 대상 이름은 `axopm-init`, `axopm-rag-pipeline`, `axopm-be`, `axopm-agent`, `axopm-fe`, `axopm-bootstrap` |
 | 2 | 서비스 | `rag-pipeline`(지식 검색과 색인의 임베딩), `api`, `aimbase-agent`(실행기 `cli-runner-axopm`) |
 | 3 | 앱이 부르는 주소 | `http://host.docker.internal:8280`. api 는 `127.0.0.1:8280`, `172.17.0.1:8280` 에만 열립니다 |
 | 4 | 비밀값 | `api.env`, `rag.env`, `agent.env`. `axopm-init` 이 서버에서 만들고, DB 비밀번호는 `/opt/axopm/infra/.env` 의 `POSTGRES_PASSWORD` 를 읽습니다. 토큰 만료 알림 열쇠 `NOTIFICATION_API_KEY` 는 이전 스크립트가 59 `.env` 의 값을 넣습니다(알림 서버 `http://59.8.160.12:8185`) |
 | 5 | Redis | AXOPM 앱과 같은 인스턴스라 Aimbase 는 1번 DB 를 씁니다 |
 | 6 | 플랫폼 관리자 | `platform-admin@aimbase.local`. 비밀번호는 서버 `secrets/admin-password` |
 | 7 | 테넌트 자료 | 59.8.160.12 에서 `scripts/axopm-tenant-copy.sh` 로 옮겼습니다. 이력은 서버 `deploy-backup/tenant-copy.log` |
+| 8 | 관리 화면 [CR-224] | `https://aimbase.axopm.com`, 사무실 IP 에서만 열립니다. 서버 nginx 가 정적 파일 `/opt/axopm/aimbase/frontend` 를 열고 `/api/`, `/admin-mcp`, `/widget/`, `/actuator/` 를 `127.0.0.1:8280` 으로 넘깁니다. nginx 와 인증서는 AXOPM 쪽이 관리합니다 |
+| 9 | 전달 머리글 [CR-224] | api 는 `SERVER_FORWARD_HEADERS_STRATEGY=native` 로 nginx 의 `X-Forwarded-Proto` 를 읽어 관리 화면 요청을 같은 출처로 봅니다. 관리 화면 주소를 `widget.allowed-origins` 에 넣지 않습니다 |
 
 **처음 세우는 순서**:
 
@@ -1202,16 +1204,19 @@ AXOPM 상용 서버(13.125.153.225, `/opt/axopm/aimbase`)의 Aimbase 입니다. 
    ssh -t -i ~/.ssh/axopm-prod.pem ubuntu@13.125.153.225 'cd /opt/axopm/aimbase && bash build/chaws-bootstrap.sh token aimbase-agent <계정>'
    ```
 6. 앱 정식 연동키로 CLI 연결(형식답) 대화를 한 번 불러 답이 오는지 봅니다.
+7. `AXOPM_COMMIT=origin/main ./deploy.sh axopm-fe` 로 관리 화면을 올립니다. 그 커밋의 `frontend` 를 맥에서 빌드하고(nvm 이 있으면 `frontend/.nvmrc` 의 Node 판), 서버에 옆 폴더로 받은 뒤 바꿔 넣습니다. 앞 판은 `deploy-backup/frontend.<시각>` 에 남고 되돌리기 명령이 찍힙니다.
 
 **테넌트 다시 맞추기**: `scripts/axopm-tenant-copy.sh` 는 다시 돌릴 수 있습니다. AXOPM 앱이 아직 59 Aimbase 를 부르는 동안 59 에 쌓인 대화, 실행 기록, 색인을 맞출 때 씁니다. 앱이 이 서버를 부르기 시작한 뒤에는 이 서버가 원본이므로 돌리지 않습니다. 돌리면 그 사이 이 서버에 쌓인 자료가 59 것으로 덮입니다.
 
-**관리 API**: 관리 화면이 없으므로 ssh 터널로 부릅니다. `ssh -L 18280:127.0.0.1:8280 -i ~/.ssh/axopm-prod.pem ubuntu@13.125.153.225` 뒤 `http://127.0.0.1:18280/api/v1/...`.
+**관리 화면과 관리 API**: 사무실에서 `https://aimbase.axopm.com` 에 플랫폼 관리자로 들어갑니다. 관리 도구 MCP 는 `https://aimbase.axopm.com/admin-mcp` 입니다. 사무실 밖에서는 ssh 터널로 API 를 부릅니다. `ssh -L 18280:127.0.0.1:8280 -i ~/.ssh/axopm-prod.pem ubuntu@13.125.153.225` 뒤 `http://127.0.0.1:18280/api/v1/...`.
 
 | 증상 | 확인 |
 |---|---|
 | CLI 연결이 「실행기를 찾지 못함」 | 실행기 기록의 `Aimbase registration` 줄. 403 이면 `agent.env` 의 실행기 전용 키가 이 서버 master 에 없는 것 |
 | 코치 답이 AXOPM 자료를 못 읽음 | 코치 연결 지시문의 주소가 `host.docker.internal` 인지, AXOPM MariaDB 에 읽기 전용 계정이 있는지 |
 | 지식 검색이 비어 있음 | `rag-pipeline` 이 healthy 인지. 처음 검색 때 임베딩 모델을 받습니다(볼륨 `hf-cache`) |
+| 관리 화면에서 워크플로우 저장, 지식 소스 올리기, 대화 시험이 403 「Invalid CORS request」 | nginx 가 `X-Forwarded-Proto $scheme` 를 넘기는지, api 컨테이너에 `SERVER_FORWARD_HEADERS_STRATEGY=native` 가 있는지 |
+| 관리 화면에서 새로고침하면 404 | nginx `location /` 에 `try_files $uri $uri/ /index.html` 가 있는지 |
 
 ---
 
@@ -2507,6 +2512,7 @@ psql -U platform -h localhost -p 5432 aimbase_master \
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.54.0 | 2026-12-05 | **CR-224 AXOPM AWS 관리 화면** (§ 2-25). 배포 대상 `axopm-fe`, 관리 화면 주소 `https://aimbase.axopm.com`(사무실 IP 만), api 전달 머리글 설정, 403 「Invalid CORS request」 확인 |
 | v3.53.0 | 2026-12-04 | **CR-221 AXOPM AWS 서버** (§ 2-25). 서버 정의와 compose, 처음 세우는 순서, 59 에서 `axopm_companyA` 를 옮기는 스크립트와 다시 맞추기, 관리 API 터널 |
 | v3.52.1 | 2026-12-04 | **CR-219 Codex 한도가 풀리는 시각** (Codex CLI 연결). 한도 실패 run 의 `error.resetsAt` 과 실행기 시간대 |
 | v3.52.0 | 2026-12-04 | **CR-217 소비앱 회사 준비 키와 공용 실행기** (§ 2-24). 회사 준비 키 발급, 공용 실행기 지정, bp-office 실행기의 회사 계정 폴더 볼륨, `cli.shared-runner.mcp-token-ttl-hours`, CLI 사용 테넌트 설정 |
