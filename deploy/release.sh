@@ -11,6 +11,7 @@
 #   tts         tts-sidecar
 #   sandbox     skill-sandbox
 #   bootstrap   SEND_FILES 만 서버 build/ 에 둔다. 다른 서비스는 다시 올리지 않는다
+#   fe          관리 화면. 서버 파일에 FE_DIR 이 있을 때만 있다. 그 커밋의 frontend 를 빌드해 서버 FE_DIR 에 바꿔 넣는다
 #   init        서버 파일의 server_init. 처음 한 번 폴더와 비밀값 파일을 만든다
 #   그 밖       compose 서비스 이름 그대로
 #
@@ -63,7 +64,7 @@ release_match() {
 
 release_load() {
   local v
-  LABEL= HOST= HOST_KEY= HOST_DIR= COMPOSE= GROUP= BASE_SERVICES= SEND_FILES=
+  LABEL= HOST= HOST_KEY= HOST_DIR= COMPOSE= GROUP= BASE_SERVICES= SEND_FILES= FE_DIR=
   unset -f server_check server_init server_before_up
   . "$DEPLOY_ROOT/deploy/servers/$1.sh"
   for v in LABEL HOST HOST_KEY HOST_DIR COMPOSE GROUP; do
@@ -301,6 +302,48 @@ srv_deploy_service() {
   SRV_DONE="$SRV_DONE $svc"
 }
 
+# 관리 화면. 컨테이너가 아니라 서버 nginx 가 FE_DIR 를 바로 읽는 정적 파일이다.
+# 새 판은 옆 폴더(FE_DIR.new)에 다 받은 뒤 이름만 바꿔 넣어 반쯤 바뀐 화면이 보이지 않게 하고, 앞 판은 deploy-backup 에 둔다.
+srv_deploy_fe() {
+  local dir="$SRV_WORKTREE/frontend" built=0 backup="deploy-backup/frontend.$RELEASE_STAMP" keep_from
+  if [ -z "$FE_DIR" ]; then
+    echo "[$LABEL] 이 서버에는 관리 화면(FE_DIR)이 없습니다."
+    exit 1
+  fi
+  srv_check fe
+  srv_checkout
+  echo "[$SRV_NAME fe] 빌드"
+  # 화면 빌드 도구(tailwind)가 Node 20 이상을 요구한다. 맥 기본 node 가 그보다 낮을 수 있어 nvm 이 있으면 frontend/.nvmrc 판으로 빌드한다.
+  (cd "$dir" \
+    && { [ ! -s "$HOME/.nvm/nvm.sh" ] || { . "$HOME/.nvm/nvm.sh" && nvm use >/dev/null; }; } \
+    && echo "[$SRV_NAME fe] node $(node -v)" \
+    && npm ci --no-audit --no-fund && npm run build) || built=1
+  # tsc -b 가 추적 파일 tsconfig.tsbuildinfo 를 고친다. 남겨 두면 다음 배포가 worktree 에 고친 파일이 있다며 멈추므로 커밋 것으로 되돌린다.
+  git -C "$SRV_WORKTREE" checkout -q -- frontend
+  if [ "$built" -ne 0 ] || [ ! -f "$dir/dist/index.html" ]; then
+    echo "[$SRV_NAME fe] 빌드에 실패했습니다. 서버는 바꾸지 않았습니다."
+    exit 1
+  fi
+  echo "[$SRV_NAME fe] 전송"
+  srv_run "rm -rf $FE_DIR.new && mkdir -p $FE_DIR.new"
+  srv_send -r "$dir/dist/." "$HOST:$FE_DIR.new/"
+  # nginx 실행 계정이 읽을 수 있어야 한다.
+  srv_run "chmod -R a+rX $FE_DIR.new && [ -f $FE_DIR.new/index.html ]"
+  srv_run "set -e; cd $HOST_DIR && mkdir -p deploy-backup
+    if [ -d $FE_DIR ]; then mv $FE_DIR $backup; fi
+    mv $FE_DIR.new $FE_DIR"
+  if srv_run "[ -d $HOST_DIR/$backup ]"; then
+    echo "[$SRV_NAME] 되돌리기: cd $HOST_DIR && mv $FE_DIR deploy-backup/frontend.bad-$RELEASE_STAMP && mv $backup $FE_DIR"
+  fi
+  srv_record fe
+  # 앞 판 사본은 이미지 pre- 태그와 같은 개수만 남긴다.
+  keep_from=$((PRE_IMAGE_KEEP + 1))
+  srv_run "cd $HOST_DIR/deploy-backup && ls -1d frontend.[0-9]* 2>/dev/null | sort -r | tail -n +$keep_from | xargs -r rm -rf --" \
+    || echo "[$SRV_NAME] 옛 관리 화면 사본을 정리하지 못했습니다. 배포는 끝났습니다"
+  echo "[$SRV_NAME fe] $FE_DIR 에 커밋 ${SRV_SHA:0:9} 판"
+  SRV_DONE="$SRV_DONE fe"
+}
+
 # deploy.sh 가 release_match 로 서버를 찾은 뒤 부른다. && 로 이으면 함수 안에서 set -e 가 꺼지므로 한 줄씩 부른다.
 release_run() {
   local part
@@ -327,7 +370,10 @@ release_run() {
       ;;
   esac
   for part in ${SRV_PART:-$GROUP}; do
-    srv_deploy_service "$(srv_service_of "$part")"
+    case "$part" in
+      fe) srv_deploy_fe ;;
+      *) srv_deploy_service "$(srv_service_of "$part")" ;;
+    esac
   done
   echo "배포 완료: $LABEL $HOST$SRV_DONE"
 }

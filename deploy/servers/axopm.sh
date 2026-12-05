@@ -1,6 +1,7 @@
 # AXOPM AWS 서버(CR-221). AXOPM 앱과 같은 서버이고 DB(pgvector)와 Redis 는 AXOPM 이 띄운 /opt/axopm/infra 의 것을 같이 쓴다.
-# 화면과 스킬 실행 컨테이너는 없다. 값의 뜻은 deploy/servers/chaws.sh 를 본다.
-# 대상 이름은 axopm-init, axopm-rag-pipeline, axopm-be, axopm-agent, axopm-bootstrap 이고 axopm 만 주면 GROUP 을 차례로 올린다.
+# 스킬 실행 컨테이너는 없다. 관리 화면은 정적 파일이고 서버 nginx(aimbase.axopm.com, 사무실 IP 만)가 연다(CR-224).
+# 값의 뜻은 deploy/servers/chaws.sh 를 본다.
+# 대상 이름은 axopm-init, axopm-rag-pipeline, axopm-be, axopm-agent, axopm-fe, axopm-bootstrap 이고 axopm 만 주면 GROUP 을 차례로 올린다.
 # 테넌트 자료는 scripts/axopm-tenant-copy.sh 가 59 에서 옮긴다. 처음 세우는 순서는 운용 가이드 § 2-25 에 있다.
 
 LABEL="AXOPM AWS 서버"
@@ -8,7 +9,9 @@ HOST="ubuntu@13.125.153.225"
 HOST_KEY="$HOME/.ssh/axopm-prod.pem"
 HOST_DIR="/opt/axopm/aimbase"
 COMPOSE="docker-compose.axopm.yml"
-GROUP="rag-pipeline be agent"
+GROUP="rag-pipeline be agent fe"
+# 관리 화면 폴더. 서버 nginx 의 root 와 같아야 한다.
+FE_DIR="/opt/axopm/aimbase/frontend"
 # api 는 기동 때 한 번만 문서 해석기의 도구 목록을 받아 두므로 해석기가 먼저 떠 있어야 한다.
 BASE_SERVICES="rag-pipeline"
 # 실행기 계정에 1년 토큰을 넣는 token 단계(chaws-bootstrap.sh)와 그 재료.
