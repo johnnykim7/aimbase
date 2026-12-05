@@ -139,10 +139,25 @@ public class PdfVisionResolver {
 
     /**
      * CR-226: 워크플로우 단계 첨부용. 앞 몇 쪽이 아니라 받은 쪽 수만큼 모두 그림으로 바꾼다.
-     * 크기와 쪽 수 상한은 호출부가 먼저 본다. 그림으로 바꾸지 못하면 TEXT_FALLBACK 이다.
+     * 크기와 쪽 수 상한은 호출부가 먼저 본다. 한 묶음이라도 그림으로 바꾸지 못하면 TEXT_FALLBACK 이다.
+     *
+     * <p>maxPagesPerRead 쪽씩 나눠 부른다. 사이드카 SSE 응답 하나를 받는 시간이 응답 크기의 제곱으로 늘어
+     * 96쪽(그림 14.7MB)을 한 번에 받으면 180초 요청 시한을 넘겼다(10쪽 2.3초, 20쪽 10.7초, 34쪽 30.2초 실측).
      */
     public PdfVisionResult renderAllPages(byte[] pdfBytes, int pageCount) {
-        return render(Base64.getEncoder().encodeToString(pdfBytes), "", Math.max(1, pageCount), false);
+        String base64 = Base64.getEncoder().encodeToString(pdfBytes);
+        int total = Math.max(1, pageCount);
+        int perCall = Math.max(1, maxPagesPerRead);
+        List<PageImage> images = new ArrayList<>(total);
+        for (int first = 1; first <= total; first += perCall) {
+            int last = Math.min(total, first + perCall - 1);
+            PdfVisionResult part = render(base64, first + "-" + last, perCall, false);
+            if (part.mode() != Mode.PAGE_IMAGES) {
+                return part;
+            }
+            images.addAll(part.images());
+        }
+        return new PdfVisionResult(Mode.PAGE_IMAGES, null, images, null, total);
     }
 
     private PdfVisionResult render(String base64, String pages, int maxPages, boolean allowSplitGuard) {

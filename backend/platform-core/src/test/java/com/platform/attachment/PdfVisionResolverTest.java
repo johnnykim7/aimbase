@@ -16,6 +16,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -243,16 +244,43 @@ class PdfVisionResolverTest {
     @Test
     void renderAllPages_rendersGivenPageCount_evenIfSmallAndPdfCapable() {
         // CR-226: 단계 첨부는 앞 20쪽(max-pages-per-read)이 아니라 받은 쪽 수만큼 모두 그림으로 바꾼다
+        // 한 번에 받는 응답이 커지면 느려져 max-pages-per-read(20)쪽씩 나눠 부르고 이어 붙인다
         byte[] small = bytesOf(1024);
-        when(ragClient.pdfToImages(anyString(), eq(""), eq(100), eq(34)))
-                .thenReturn(Map.of("success", true, "total_pages", 34, "truncated", false,
-                        "images", List.of(Map.of("page_number", 1, "media_type", "image/jpeg", "data", "AAA"))));
+        when(ragClient.pdfToImages(anyString(), eq("1-20"), eq(100), eq(20))).thenReturn(pages(1, 20));
+        when(ragClient.pdfToImages(anyString(), eq("21-34"), eq(100), eq(20))).thenReturn(pages(21, 34));
 
         var r = resolver.renderAllPages(small, 34);
 
         assertThat(r.mode()).isEqualTo(PdfVisionResolver.Mode.PAGE_IMAGES);
         assertThat(r.note()).isNull();
-        verify(ragClient).pdfToImages(anyString(), eq(""), eq(100), eq(34));
+        assertThat(r.totalPages()).isEqualTo(34);
+        assertThat(r.images()).extracting(PdfVisionResolver.PageImage::pageNumber)
+                .containsExactlyElementsOf(java.util.stream.IntStream.rangeClosed(1, 34).boxed().toList());
+        verify(ragClient).pdfToImages(anyString(), eq("1-20"), eq(100), eq(20));
+        verify(ragClient).pdfToImages(anyString(), eq("21-34"), eq(100), eq(20));
+        verifyNoMoreInteractions(ragClient);
+    }
+
+    @Test
+    void renderAllPages_secondBatchFails_isTextFallbackWithoutPartialImages() {
+        // 일부 쪽만 실으면 모델이 안 본 쪽을 모른 채 답하므로 한 묶음이라도 실패하면 그림을 싣지 않는다
+        when(ragClient.pdfToImages(anyString(), eq("1-20"), eq(100), eq(20))).thenReturn(pages(1, 20));
+        when(ragClient.pdfToImages(anyString(), eq("21-25"), eq(100), eq(20)))
+                .thenThrow(new RuntimeException("timeout"));
+
+        var r = resolver.renderAllPages(bytesOf(1024), 25);
+
+        assertThat(r.mode()).isEqualTo(PdfVisionResolver.Mode.TEXT_FALLBACK);
+        assertThat(r.images()).isEmpty();
+        assertThat(r.note()).contains("page rendering failed: timeout");
+    }
+
+    private static Map<String, Object> pages(int first, int last) {
+        List<Map<String, Object>> images = new java.util.ArrayList<>();
+        for (int p = first; p <= last; p++) {
+            images.add(Map.of("page_number", p, "media_type", "image/jpeg", "data", "AAA"));
+        }
+        return Map.of("success", true, "total_pages", 34, "truncated", false, "images", images);
     }
 
     @Test

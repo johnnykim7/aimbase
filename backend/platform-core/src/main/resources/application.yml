@@ -259,7 +259,7 @@ aimbase:
     inline-max-bytes: ${AIMBASE_PDF_INLINE_MAX_BYTES:3145728}      # 3 MB
     # document block 으로 보낼 수 있는 최대 원본 크기 (API 32MB 한계 + base64 33% 여유)
     target-raw-max-bytes: ${AIMBASE_PDF_TARGET_RAW_MAX_BYTES:20971520}  # 20 MB
-    # 페이지 이미지화 시 한 번에 변환할 최대 페이지 수
+    # 페이지 이미지화 시 한 번에 변환할 최대 페이지 수. 워크플로우 단계 첨부는 이 쪽 수씩 나눠 문서 전체를 변환한다(CR-226)
     max-pages-per-read: ${AIMBASE_PDF_MAX_PAGES_PER_READ:20}
     # 페이지 이미지 렌더 해상도 (openclaude pdftoppm -r 100 동일)
     image-dpi: ${AIMBASE_PDF_IMAGE_DPI:100}
