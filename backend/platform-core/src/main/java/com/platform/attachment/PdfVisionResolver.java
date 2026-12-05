@@ -134,9 +134,21 @@ public class PdfVisionResolver {
             }
         }
 
+        return render(base64, hasPages ? pages : "", maxPagesPerRead, allowSplitGuard);
+    }
+
+    /**
+     * CR-226: 워크플로우 단계 첨부용. 앞 몇 쪽이 아니라 받은 쪽 수만큼 모두 그림으로 바꾼다.
+     * 크기와 쪽 수 상한은 호출부가 먼저 본다. 그림으로 바꾸지 못하면 TEXT_FALLBACK 이다.
+     */
+    public PdfVisionResult renderAllPages(byte[] pdfBytes, int pageCount) {
+        return render(Base64.getEncoder().encodeToString(pdfBytes), "", Math.max(1, pageCount), false);
+    }
+
+    private PdfVisionResult render(String base64, String pages, int maxPages, boolean allowSplitGuard) {
         Map<String, Object> result;
         try {
-            result = ragClient.pdfToImages(base64, hasPages ? pages : "", imageDpi, maxPagesPerRead);
+            result = ragClient.pdfToImages(base64, pages, imageDpi, maxPages);
         } catch (Exception e) {
             log.warn("CR-095: pdf_to_images sidecar call failed — falling back to text: {}", e.getMessage());
             return new PdfVisionResult(Mode.TEXT_FALLBACK, null, List.of(),

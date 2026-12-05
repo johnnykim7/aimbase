@@ -7,6 +7,8 @@ import com.platform.domain.ChatAttachmentEntity;
 import com.platform.llm.adapter.AdapterCapability;
 import com.platform.llm.model.ContentBlock;
 import com.platform.workflow.StepContext;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -16,6 +18,7 @@ import java.awt.Color;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
@@ -23,9 +26,6 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 /** CR-159: LLM 단계 attachments 를 그림, 문서 블록으로 바꾸는 규칙. */
@@ -43,7 +43,8 @@ class StepAttachmentResolverTest {
         attachmentService = mock(AttachmentService.class);
         pdfVisionResolver = mock(PdfVisionResolver.class);
         pdfTextExtractor = mock(PdfTextExtractor.class);
-        resolver = new StepAttachmentResolver(attachmentService, pdfVisionResolver, pdfTextExtractor, 1568);
+        resolver = new StepAttachmentResolver(attachmentService, pdfVisionResolver, pdfTextExtractor, 1568,
+                20_971_520L, 100, 150_000);
     }
 
     private StepContext context(Map<String, Object> input) {
@@ -191,115 +192,159 @@ class StepAttachmentResolverTest {
         assertThat(decode(img).getWidth()).isEqualTo(1568);
     }
 
-    @Test
-    @DisplayName("TC-CR159-007: PDF 를 연결이 받고 작으면 문서 블록 통째")
-    void smallPdfInline() {
-        byte[] pdf = "%PDF-1.4 scan".getBytes();
-        UUID id = stored("계약서.pdf", "application/pdf", pdf);
-        when(pdfVisionResolver.resolve(pdf, true, true)).thenReturn(new PdfVisionResolver.PdfVisionResult(
-                PdfVisionResolver.Mode.INLINE_PDF, "UERG", List.of(), null, null));
+    private static byte[] pdf(int pages) throws Exception {
+        try (PDDocument doc = new PDDocument(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            for (int i = 0; i < pages; i++) doc.addPage(new PDPage());
+            doc.save(out);
+            return out.toByteArray();
+        }
+    }
 
-        StepAttachmentResolver.Resolved r = resolver.resolve("extract", List.of(id.toString()),
-                context(Map.of()), AdapterCapability.IMAGE_AND_PDF);
+    private static List<PdfVisionResolver.PageImage> pageImages(int count) {
+        List<PdfVisionResolver.PageImage> images = new ArrayList<>();
+        for (int i = 1; i <= count; i++) images.add(new PdfVisionResolver.PageImage(i, "image/jpeg", "P" + i));
+        return images;
+    }
 
-        assertThat(r.blocks().get(1)).isEqualTo(ContentBlock.Document.ofBase64("application/pdf", "UERG", "계약서.pdf"));
-        assertThat(r.summary()).contains("PDF 통째");
+    private static PdfVisionResolver.PdfVisionResult rendered(int count) {
+        return new PdfVisionResolver.PdfVisionResult(PdfVisionResolver.Mode.PAGE_IMAGES, null, pageImages(count), null, count);
     }
 
     @Test
-    @DisplayName("TC-CR159-008: 큰 PDF 는 쪽 그림 블록과 잘림 안내")
-    void largePdfPageImages() {
-        byte[] pdf = "%PDF-1.4 big".getBytes();
-        UUID id = stored("견적서.pdf", "application/pdf", pdf);
-        when(pdfVisionResolver.resolve(pdf, true, true)).thenReturn(new PdfVisionResolver.PdfVisionResult(
-                PdfVisionResolver.Mode.PAGE_IMAGES, null,
-                List.of(new PdfVisionResolver.PageImage(1, "image/jpeg", "AAA"),
-                        new PdfVisionResolver.PageImage(2, "image/jpeg", "BBB")),
-                "Showing first 2 page(s) of 30", 30));
-
-        StepAttachmentResolver.Resolved r = resolver.resolve("extract", List.of(id.toString()),
-                context(Map.of()), AdapterCapability.IMAGE_AND_PDF);
-
-        assertThat(r.blocks()).containsExactly(
-                new ContentBlock.Text("[첨부: 견적서.pdf]"),
-                new ContentBlock.Text("[첨부 PDF: 견적서.pdf, Showing first 2 page(s) of 30]"),
-                ContentBlock.Image.ofBase64("image/jpeg", "AAA"),
-                ContentBlock.Image.ofBase64("image/jpeg", "BBB"));
-        assertThat(r.summary()).contains("쪽 그림 2장");
-    }
-
-    @Test
-    @DisplayName("TC-ATT-PDFTXT-001: 쪽 그림과 글을 함께 받는 연결은 추출한 글을 그림 앞에 싣는다. 글이 비면 그림만")
-    void pageImagesWithExtractedText() {
-        byte[] pdf = "%PDF-1.4 contract".getBytes();
+    @DisplayName("TC-ATT-PDFWHOLE-001: PDF 를 받는 연결은 크기와 쪽 수에 관계없이 문서 블록 통째")
+    void wholePdfInline() throws Exception {
+        byte[] pdf = pdf(30);
         UUID id = stored("계약서.pdf", "application/pdf", pdf);
-        when(pdfVisionResolver.resolve(pdf, false, true)).thenReturn(new PdfVisionResolver.PdfVisionResult(
-                PdfVisionResolver.Mode.PAGE_IMAGES, null,
-                List.of(new PdfVisionResolver.PageImage(1, "image/jpeg", "AAA"),
-                        new PdfVisionResolver.PageImage(2, "image/jpeg", "BBB")), null, 2));
-        when(pdfTextExtractor.extract(pdf)).thenReturn(new PdfTextExtractor.ExtractResult("계약 금액 3,400만 원", 2));
 
-        StepAttachmentResolver.Resolved r = resolver.resolve("judge", List.of(id.toString()),
-                context(Map.of()), AdapterCapability.IMAGE_AND_PDF_TEXT);
+        StepAttachmentResolver.Resolved r = resolver.resolve("review", List.of(id.toString()),
+                context(Map.of()), AdapterCapability.IMAGE_AND_PDF);
 
         assertThat(r.blocks()).containsExactly(
                 new ContentBlock.Text("[첨부: 계약서.pdf]"),
-                new ContentBlock.Text("계약 금액 3,400만 원"),
-                ContentBlock.Image.ofBase64("image/jpeg", "AAA"),
-                ContentBlock.Image.ofBase64("image/jpeg", "BBB"));
-        assertThat(r.summary()).contains("쪽 그림 2장과 추출한 글");
-
-        when(pdfTextExtractor.extract(pdf)).thenReturn(new PdfTextExtractor.ExtractResult("", 2));
-        StepAttachmentResolver.Resolved scan = resolver.resolve("judge", List.of(id.toString()),
-                context(Map.of()), AdapterCapability.IMAGE_AND_PDF_TEXT);
-        assertThat(scan.blocks()).hasSize(3);
-        assertThat(scan.summary()).contains("쪽 그림 2장").doesNotContain("추출한 글");
+                ContentBlock.Document.ofBase64("application/pdf", Base64.getEncoder().encodeToString(pdf), "계약서.pdf"));
+        assertThat(r.summary()).contains("PDF 통째 30쪽");
+        verifyNoInteractions(pdfVisionResolver, pdfTextExtractor);
     }
 
     @Test
-    @DisplayName("TC-ATT-PDFTXT-001: 그림만 받는 연결은 지금처럼 쪽 그림만 싣고 글을 추출하지 않는다")
-    void pageImagesOnlyForImageOnlyAdapter() {
-        byte[] pdf = "%PDF-1.4 contract".getBytes();
+    @DisplayName("TC-ATT-PDFWHOLE-002: 쪽 그림과 글을 받는 연결은 모든 쪽 그림과 자르지 않은 글. 글이 비면 그림만")
+    void allPagesWithWholeText() throws Exception {
+        byte[] pdf = pdf(30);
         UUID id = stored("계약서.pdf", "application/pdf", pdf);
-        when(pdfVisionResolver.resolve(pdf, false, true)).thenReturn(new PdfVisionResolver.PdfVisionResult(
-                PdfVisionResolver.Mode.PAGE_IMAGES, null,
-                List.of(new PdfVisionResolver.PageImage(1, "image/jpeg", "AAA")), null, 1));
+        String text = "조".repeat(41_000);
+        when(pdfTextExtractor.extractWhole(pdf, 30)).thenReturn(new PdfTextExtractor.ExtractResult(text, 30));
+        when(pdfVisionResolver.renderAllPages(pdf, 30)).thenReturn(rendered(30));
 
-        StepAttachmentResolver.Resolved r = resolver.resolve("judge", List.of(id.toString()),
+        StepAttachmentResolver.Resolved r = resolver.resolve("review", List.of(id.toString()),
+                context(Map.of()), AdapterCapability.IMAGE_AND_PDF_TEXT);
+
+        assertThat(r.blocks()).hasSize(32);
+        assertThat(r.blocks().get(1)).isEqualTo(new ContentBlock.Text(text));
+        assertThat(r.blocks().get(2)).isEqualTo(ContentBlock.Image.ofBase64("image/jpeg", "P1"));
+        assertThat(r.blocks().get(31)).isEqualTo(ContentBlock.Image.ofBase64("image/jpeg", "P30"));
+        assertThat(r.summary()).contains("쪽 그림 30장과 추출한 글 41000자");
+
+        when(pdfTextExtractor.extractWhole(pdf, 30)).thenReturn(new PdfTextExtractor.ExtractResult("", 30));
+        StepAttachmentResolver.Resolved scan = resolver.resolve("review", List.of(id.toString()),
+                context(Map.of()), AdapterCapability.IMAGE_AND_PDF_TEXT);
+        assertThat(scan.blocks()).hasSize(31);
+        assertThat(scan.summary()).contains("쪽 그림 30장").doesNotContain("추출한 글");
+    }
+
+    @Test
+    @DisplayName("TC-ATT-PDFWHOLE-002: 그림만 받는 연결은 모든 쪽 그림만 싣고 글을 추출하지 않는다")
+    void allPagesForImageOnlyAdapter() throws Exception {
+        byte[] pdf = pdf(3);
+        UUID id = stored("계약서.pdf", "application/pdf", pdf);
+        when(pdfVisionResolver.renderAllPages(pdf, 3)).thenReturn(rendered(3));
+
+        StepAttachmentResolver.Resolved r = resolver.resolve("review", List.of(id.toString()),
                 context(Map.of()), AdapterCapability.IMAGE_ONLY);
 
-        assertThat(r.blocks()).hasSize(2);
+        assertThat(r.blocks()).hasSize(4);
         verifyNoInteractions(pdfTextExtractor);
     }
 
     @Test
-    @DisplayName("TC-CR159-009: 쪽 그림을 못 만들고 글도 비면(스캔 PDF) 빈 원문으로 넘어가지 않고 실패")
-    void unreadableScanPdfFails() {
-        byte[] pdf = "%PDF-1.4 scan".getBytes();
-        UUID id = stored("스캔.pdf", "application/pdf", pdf);
-        when(pdfVisionResolver.resolve(any(), anyBoolean(), anyBoolean())).thenReturn(new PdfVisionResolver.PdfVisionResult(
-                PdfVisionResolver.Mode.TEXT_FALLBACK, null, List.of(), "page rendering failed: timeout", null));
-        when(pdfTextExtractor.extract(pdf)).thenReturn(new PdfTextExtractor.ExtractResult("", 3));
+    @DisplayName("TC-ATT-PDFWHOLE-003: 쪽 그림이 쪽 수보다 적게 오면 앞 쪽만 싣지 않고 실패")
+    void fewerRenderedPagesFails() throws Exception {
+        byte[] pdf = pdf(3);
+        UUID id = stored("계약서.pdf", "application/pdf", pdf);
+        when(pdfTextExtractor.extractWhole(pdf, 3)).thenReturn(new PdfTextExtractor.ExtractResult("본문", 3));
+        when(pdfVisionResolver.renderAllPages(pdf, 3)).thenReturn(rendered(2));
 
-        assertThatThrownBy(() -> resolver.resolve("extract", List.of(id.toString()),
-                context(Map.of()), AdapterCapability.IMAGE_AND_PDF))
+        assertThatThrownBy(() -> resolver.resolve("review", List.of(id.toString()),
+                context(Map.of()), AdapterCapability.IMAGE_AND_PDF_TEXT))
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("스캔.pdf")
-                .hasMessageContaining("page rendering failed");
+                .hasMessageContaining("rendered 2 of 3 PDF pages (계약서.pdf)");
     }
 
     @Test
-    @DisplayName("TC-CR159-010: PDF 를 못 받는 연결은 판정기에 그 사실을 전한다")
-    void pdfCapabilityPassedToResolver() {
-        byte[] pdf = "%PDF-1.4".getBytes();
-        UUID id = stored("a.pdf", "application/pdf", pdf);
-        when(pdfVisionResolver.resolve(pdf, false, true)).thenReturn(new PdfVisionResolver.PdfVisionResult(
-                PdfVisionResolver.Mode.PAGE_IMAGES, null,
-                List.of(new PdfVisionResolver.PageImage(1, "image/jpeg", "AAA")), null, 1));
+    @DisplayName("TC-ATT-PDFWHOLE-004: 크기, 쪽 수, 글자 수 상한을 넘으면 정한 머리로 실패하고 그 뒤 작업을 하지 않는다")
+    void overLimitsFailWithHead() throws Exception {
+        byte[] pdf = pdf(3);
+        UUID id = stored("공급:계약서.pdf", "application/pdf", pdf);
 
-        resolver.resolve("extract", List.of(id.toString()), context(Map.of()), AdapterCapability.IMAGE_ONLY);
+        StepAttachmentResolver bytesLimited = new StepAttachmentResolver(attachmentService, pdfVisionResolver,
+                pdfTextExtractor, 1568, pdf.length - 1, 100, 150_000);
+        assertThatThrownBy(() -> bytesLimited.resolve("review", List.of(id.toString()),
+                context(Map.of()), AdapterCapability.IMAGE_AND_PDF))
+                .hasMessage("LLM_CALL step 'review': attachment_too_large:measure=bytes:value=" + pdf.length
+                        + ":limit=" + (pdf.length - 1) + ":file=공급:계약서.pdf");
 
-        verify(pdfVisionResolver).resolve(eq(pdf), eq(false), eq(true));
+        StepAttachmentResolver pagesLimited = new StepAttachmentResolver(attachmentService, pdfVisionResolver,
+                pdfTextExtractor, 1568, 20_971_520L, 2, 150_000);
+        assertThatThrownBy(() -> pagesLimited.resolve("review", List.of(id.toString()),
+                context(Map.of()), AdapterCapability.IMAGE_AND_PDF_TEXT))
+                .hasMessage("LLM_CALL step 'review': attachment_too_large:measure=pages:value=3:limit=2:file=공급:계약서.pdf");
+        verifyNoInteractions(pdfVisionResolver, pdfTextExtractor);
+
+        StepAttachmentResolver charsLimited = new StepAttachmentResolver(attachmentService, pdfVisionResolver,
+                pdfTextExtractor, 1568, 20_971_520L, 100, 10);
+        when(pdfTextExtractor.extractWhole(pdf, 3)).thenReturn(new PdfTextExtractor.ExtractResult("가".repeat(11), 3));
+        assertThatThrownBy(() -> charsLimited.resolve("review", List.of(id.toString()),
+                context(Map.of()), AdapterCapability.IMAGE_AND_PDF_TEXT))
+                .hasMessageContaining(StepAttachmentResolver.TOO_LARGE_HEAD + "measure=chars:value=11:limit=10:file=");
+        verifyNoInteractions(pdfVisionResolver);
+
+        // 글자 수는 글을 싣는 연결만 본다
+        StepAttachmentResolver.Resolved inline = charsLimited.resolve("review", List.of(id.toString()),
+                context(Map.of()), AdapterCapability.IMAGE_AND_PDF);
+        assertThat(inline.summary()).contains("PDF 통째 3쪽");
+    }
+
+    @Test
+    @DisplayName("TC-ATT-PDFWHOLE-005: 열지 못하는 PDF 는 쪽 수를 세지 못한 사유로 실패")
+    void unreadablePdfFails() {
+        UUID id = stored("깨짐.pdf", "application/pdf", "%PDF-1.4 broken".getBytes());
+
+        assertThatThrownBy(() -> resolver.resolve("review", List.of(id.toString()),
+                context(Map.of()), AdapterCapability.IMAGE_AND_PDF))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("cannot open PDF to count pages (깨짐.pdf)");
+        verifyNoInteractions(pdfVisionResolver, pdfTextExtractor);
+    }
+
+    @Test
+    @DisplayName("TC-CR159-009: 쪽 그림을 못 만들면 문서 전체 글로 대신하고, 글도 비면(스캔 PDF) 실패")
+    void renderFailureFallsBackToWholeText() throws Exception {
+        byte[] pdf = pdf(3);
+        UUID id = stored("스캔.pdf", "application/pdf", pdf);
+        when(pdfVisionResolver.renderAllPages(pdf, 3)).thenReturn(new PdfVisionResolver.PdfVisionResult(
+                PdfVisionResolver.Mode.TEXT_FALLBACK, null, List.of(), "page rendering failed: timeout", null));
+        when(pdfTextExtractor.extractWhole(pdf, 3)).thenReturn(new PdfTextExtractor.ExtractResult("제1조 목적", 3));
+
+        StepAttachmentResolver.Resolved r = resolver.resolve("extract", List.of(id.toString()),
+                context(Map.of()), AdapterCapability.IMAGE_ONLY);
+        assertThat(r.blocks().get(1)).isEqualTo(new ContentBlock.Text("제1조 목적"));
+        assertThat(r.summary()).contains("추출한 글 6자(page rendering failed: timeout)");
+
+        when(pdfTextExtractor.extractWhole(pdf, 3)).thenReturn(new PdfTextExtractor.ExtractResult("", 3));
+        assertThatThrownBy(() -> resolver.resolve("extract", List.of(id.toString()),
+                context(Map.of()), AdapterCapability.IMAGE_ONLY))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("스캔.pdf")
+                .hasMessageContaining("page rendering failed");
     }
 
     @Test
@@ -325,7 +370,8 @@ class StepAttachmentResolverTest {
     @Test
     @DisplayName("TC-CR159-013: 상한 0 이면 큰 사진도 줄이지 않는다")
     void zeroMaxEdgeDisablesDownscale() throws Exception {
-        resolver = new StepAttachmentResolver(attachmentService, pdfVisionResolver, pdfTextExtractor, 0);
+        resolver = new StepAttachmentResolver(attachmentService, pdfVisionResolver, pdfTextExtractor, 0,
+                20_971_520L, 100, 150_000);
         byte[] jpg = image(2000, 100, "jpg", false);
         UUID id = stored("긴.jpg", "image/jpeg", jpg);
 

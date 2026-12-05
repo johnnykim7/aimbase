@@ -239,4 +239,30 @@ class PdfVisionResolverTest {
         assertThat(r.mode()).isEqualTo(PdfVisionResolver.Mode.PAGE_IMAGES);
         verify(ragClient, never()).pdfPageCount(anyString());
     }
+
+    @Test
+    void renderAllPages_rendersGivenPageCount_evenIfSmallAndPdfCapable() {
+        // CR-226: 단계 첨부는 앞 20쪽(max-pages-per-read)이 아니라 받은 쪽 수만큼 모두 그림으로 바꾼다
+        byte[] small = bytesOf(1024);
+        when(ragClient.pdfToImages(anyString(), eq(""), eq(100), eq(34)))
+                .thenReturn(Map.of("success", true, "total_pages", 34, "truncated", false,
+                        "images", List.of(Map.of("page_number", 1, "media_type", "image/jpeg", "data", "AAA"))));
+
+        var r = resolver.renderAllPages(small, 34);
+
+        assertThat(r.mode()).isEqualTo(PdfVisionResolver.Mode.PAGE_IMAGES);
+        assertThat(r.note()).isNull();
+        verify(ragClient).pdfToImages(anyString(), eq(""), eq(100), eq(34));
+    }
+
+    @Test
+    void renderAllPages_sidecarFailure_isTextFallback() {
+        when(ragClient.pdfToImages(anyString(), anyString(), anyInt(), anyInt()))
+                .thenThrow(new RuntimeException("timeout"));
+
+        var r = resolver.renderAllPages(bytesOf(1024), 5);
+
+        assertThat(r.mode()).isEqualTo(PdfVisionResolver.Mode.TEXT_FALLBACK);
+        assertThat(r.note()).contains("page rendering failed: timeout");
+    }
 }

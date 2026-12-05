@@ -15,6 +15,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -198,5 +199,30 @@ class PdfTextExtractorTest {
 
         assertThat(r.text().length()).isLessThanOrEqualTo(PdfTextExtractor.MAX_TEXT_LENGTH + 32);
         assertThat(r.text()).endsWith("[... truncated ...]");
+    }
+
+    @Test
+    void extractWhole_doesNotTruncate_andOcrReadsGivenPages() {
+        // CR-226 TC-PDFTXT-WHOLE-001: 단계 첨부는 32,000자에서 자르지 않는다
+        String huge = "x".repeat(40_000);
+        when(client.parseDocument(anyString(), anyString()))
+                .thenReturn(Map.of("text", huge, "metadata", Map.of("pages", 30)));
+
+        PdfTextExtractor.ExtractResult r = extractor.extractWhole(fakePdf(), 30);
+
+        assertThat(r.text()).isEqualTo(huge);
+        verify(client, never()).readPdf(anyString(), anyBoolean(), anyBoolean(), anyString(), anyInt());
+
+        // 글이 없으면 OCR 이 설정 50쪽이 아니라 받은 쪽 수까지 읽는다
+        when(client.parseDocument(anyString(), anyString()))
+                .thenReturn(Map.of("text", "", "metadata", Map.of()));
+        when(client.readPdf(anyString(), eq(false), eq(true), eq("kor+eng"), eq(80)))
+                .thenReturn(Map.of("success", true, "page_count", 80,
+                        "pages", List.of(Map.of("text", "y".repeat(40_000)))));
+
+        PdfTextExtractor.ExtractResult scan = extractor.extractWhole(fakePdf(), 80);
+
+        assertThat(scan.text()).hasSize(40_000);
+        verify(client).readPdf(anyString(), eq(false), eq(true), eq("kor+eng"), eq(80));
     }
 }
