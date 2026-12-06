@@ -2,6 +2,8 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   LABEL_MAX_CHARS,
+  NOTICE_MAX_CHARS,
+  NOTICE_WATCH_MS,
   SETTLE_MAX_MS,
   SETTLE_QUIET_MS,
   ScreenAgent,
@@ -306,6 +308,92 @@ describe("TC-CHT-200 누르기, 입력, 키", () => {
     seen.length = 0;
     await settled(agent.run(req("press", { ref, key: "Escape" })));
     expect(seen).toEqual(["keydown:Escape", "keypress:Escape", "keyup:Escape"]);
+  });
+});
+
+describe("TC-CHT-198 알림", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  function stateOf(out: ScreenOutcome): ScreenState {
+    if (out.status !== "done") throw new Error(`not done ${out.status}`);
+    return out.result as unknown as ScreenState;
+  }
+
+  /** 백오피스2 토스트처럼 누르고 delay 뒤에 떴다가 stay 뒤 사라진다 */
+  function toastOnClick(label: string, text: string, delay: number, stay: number): void {
+    const btn = Array.from(document.querySelectorAll("main button")).find((b) => b.textContent === label)!;
+    btn.addEventListener("click", () => {
+      setTimeout(() => {
+        const li = document.createElement("li");
+        li.textContent = text;
+        document.querySelector("section[aria-live] ol")!.append(li);
+        setTimeout(() => li.remove(), stay);
+      }, delay);
+    });
+  }
+
+  it("지금 떠 있는 알림 영역의 글을 싣고 빈 영역, 꺼 둔 영역, 가린 곳, 위젯, 안쪽 영역 겹침은 뺀다", () => {
+    widgetHost.insertAdjacentHTML("beforeend", `<p role="status">위젯 안내</p>`);
+    page(`
+      <p role="status">조회 결과 2건입니다.</p>
+      <div role="alert"></div>
+      <section aria-live="polite"><ol><li>저장되었습니다.</li></ol></section>
+      <div aria-live="off">꺼 둔 영역</div>
+      <div data-aimbase-hidden><p role="status">고객 안내</p></div>
+      <div role="status"><span role="alert">주문번호를</span> 입력해 주세요</div>
+      <p role="alert">${"가".repeat(200)}</p>`);
+    expect(read().notices).toEqual([
+      "조회 결과 2건입니다.",
+      "저장되었습니다.",
+      "주문번호를 입력해 주세요",
+      "가".repeat(NOTICE_MAX_CHARS),
+    ]);
+  });
+
+  it("누른 결과보다 늦게 떴다가 사라진 알림을 다음 화면 상태에 한 번 싣는다", async () => {
+    page(`<button>저장</button><section aria-live="polite"><ol></ol></section>`);
+    toastOnClick("저장", "저장되었습니다.", 800, 3_000);
+    const out = await settled(agent.run(req("click", { ref: refOf("저장") })));
+    expect(stateOf(out).notices).toEqual([]);
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(document.querySelector("section li")).toBeNull();
+    expect(read().notices).toEqual(["저장되었습니다."]);
+    expect(read().notices).toEqual([]);
+  });
+
+  it("누르기 전에 떠 있다가 사라진 글은 새 알림으로 치지 않는다", async () => {
+    page(`<button>조회</button><p role="status">조회 결과 2건입니다.</p>`);
+    document.querySelector("main button")!.addEventListener("click", () => {
+      setTimeout(() => {
+        document.querySelector("main [role=status]")!.textContent = "";
+      }, 100);
+    });
+    expect(read().notices).toEqual(["조회 결과 2건입니다."]);
+    const out = await settled(agent.run(req("click", { ref: refOf("조회") })));
+    expect(stateOf(out).notices).toEqual([]);
+  });
+
+  it("알림이 여럿 뜨면 늦게 뜬 5개만 싣는다", async () => {
+    page(`<button>조회</button><p role="status"></p>`);
+    document.querySelector("main button")!.addEventListener("click", () => {
+      let n = 0;
+      const timer = setInterval(() => {
+        document.querySelector("main [role=status]")!.textContent = `알림 ${++n}`;
+        if (n === 7) clearInterval(timer);
+      }, 100);
+    });
+    const out = await settled(agent.run(req("click", { ref: refOf("조회") })));
+    expect(stateOf(out).notices).toEqual(["알림 3", "알림 4", "알림 5", "알림 6", "알림 7"]);
+  });
+
+  it("마지막 동작 60초 뒤에 뜬 알림은 모으지 않는다", async () => {
+    page(`<button>저장</button><section aria-live="polite"><ol></ol></section>`);
+    toastOnClick("저장", "저장되었습니다.", NOTICE_WATCH_MS + 1_000, 1_000);
+    await settled(agent.run(req("click", { ref: refOf("저장") })));
+    await vi.advanceTimersByTimeAsync(NOTICE_WATCH_MS + 3_000);
+    expect(read().notices).toEqual([]);
   });
 });
 

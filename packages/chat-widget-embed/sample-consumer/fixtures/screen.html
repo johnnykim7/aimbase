@@ -79,6 +79,20 @@
         color: #065f46;
         min-height: 20px;
       }
+      #toasts ol {
+        position: fixed;
+        left: 16px;
+        bottom: 16px;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      #toasts li {
+        background: #111827;
+        color: #fff;
+        padding: 10px 14px;
+        border-radius: 8px;
+      }
       .icon {
         display: inline-flex;
         align-items: center;
@@ -171,6 +185,9 @@
       </section>
     </main>
 
+    <!-- 백오피스2 토스트(sonner)처럼 서버 응답 뒤에 떴다가 몇 초 뒤 사라지는 알림 영역 -->
+    <section id="toasts" aria-live="polite"><ol></ol></section>
+
     <button class="edge-right" id="edge-right">오른쪽 끝 단추</button>
     <button class="edge-bottom" id="edge-bottom">아래 끝 단추</button>
 
@@ -248,7 +265,14 @@
         render();
         say("검색 조건을 지웠습니다.");
       });
-      document.getElementById("save").addEventListener("click", () => say("저장했습니다."));
+      function toast(text) {
+        const li = document.createElement("li");
+        li.textContent = text;
+        document.querySelector("#toasts ol").append(li);
+        setTimeout(() => li.remove(), 3000);
+      }
+
+      document.getElementById("save").addEventListener("click", () => setTimeout(() => toast("저장되었습니다."), 800));
       document.getElementById("delete").addEventListener("click", () => {
         if (shown.length === 0) return say("삭제할 주문이 없습니다.");
         const removed = shown.shift();

@@ -37,6 +37,8 @@ export interface ScreenState {
   url: string;
   title: string;
   dialogs: string[];
+  /** 지난 화면 상태 뒤에 떴던 알림과 지금 떠 있는 알림 */
+  notices: string[];
   items: ScreenItem[];
   truncated: boolean;
 }
@@ -66,6 +68,16 @@ const LAYER_ATTR = "data-aimbase-screen-layer";
 export const LABEL_MAX_CHARS = 80;
 export const VALUE_MAX_CHARS = 40;
 export const DIALOG_MAX_CHARS = 80;
+export const NOTICE_MAX_CHARS = 120;
+/** 화면 상태 하나에 싣는 알림 최대 개수. 넘으면 늦게 뜬 것을 남긴다 */
+export const NOTICE_MAX = 5;
+/**
+ * 마지막 누르기, 입력, 키 뒤 이만큼 알림 영역을 지켜본다. 저장 알림처럼 서버 응답 뒤에 떠서 동작 결과보다 늦고,
+ * 몇 초 뒤 사라져 AI 가 다시 읽을 때는 없을 수 있다
+ */
+export const NOTICE_WATCH_MS = 60_000;
+/** 화면 읽기 프로그램이 읽어 주는 알림 영역. 백오피스2 토스트(sonner)는 aria-live 영역이다 */
+const NOTICE_SELECTOR = "[role=status],[role=alert],[aria-live]:not([aria-live=off])";
 /** 동작 뒤 문서 변화가 이만큼 없으면 화면이 멈춘 것으로 본다 */
 export const SETTLE_QUIET_MS = 300;
 /** 화면이 계속 바뀌어도 이만큼 지나면 그때 상태를 읽는다 */
@@ -127,6 +139,8 @@ export class ScreenAgent {
   private seq = 0;
   private labels = new Map<string, string>();
   private highlight: { layer: HTMLElement; target: Element; frame: number; onPress: (e: Event) => void } | null = null;
+  /** shown 은 마지막으로 본 알림 글, heard 는 그 뒤 새로 떠서 아직 화면 상태에 싣지 않은 알림 */
+  private noticeWatch: { observer: MutationObserver; shown: Set<string>; heard: string[]; stop: number } | null = null;
 
   constructor(private readonly opts: ScreenAgentOptions) {}
 
@@ -189,9 +203,67 @@ export class ScreenAgent {
       .filter((el) => !this.excluded(el) && this.visible(el))
       .map((el) => cut(flat((el as HTMLElement).innerText ?? el.textContent), DIALOG_MAX_CHARS))
       .filter((t) => t.length > 0);
+    const notices = this.takeNotices();
     const loc = this.opts.win.location;
     // # 뒤 부분으로 화면을 바꾸는 앱도 있어 함께 싣는다
-    return { url: `${loc.pathname}${loc.search}${loc.hash}`, title: doc.title, dialogs, items, truncated };
+    return { url: `${loc.pathname}${loc.search}${loc.hash}`, title: doc.title, dialogs, notices, items, truncated };
+  }
+
+  // ── 알림 ──
+
+  /** 지금 떠 있는 알림 글. 알림 영역 안의 알림 영역은 바깥 것 하나로 본다 */
+  private noticeTexts(): string[] {
+    const texts: string[] = [];
+    for (const el of Array.from(this.doc.querySelectorAll(NOTICE_SELECTOR))) {
+      if (this.excluded(el) || el.parentElement?.closest(NOTICE_SELECTOR)) continue;
+      // display none 인 영역은 innerText 가 숨은 글까지 돌려주므로 먼저 거른다. 크기 0 인 영역은 거르지 않는다(토스트 목록 바깥 틀)
+      if ((el as Element & { checkVisibility?: () => boolean }).checkVisibility?.() === false) continue;
+      const text = cut(flat((el as HTMLElement).innerText ?? el.textContent), NOTICE_MAX_CHARS);
+      if (text && !texts.includes(text)) texts.push(text);
+    }
+    return texts;
+  }
+
+  /** 동작 전에 건다. 그때 이미 떠 있던 글은 새로 뜬 알림으로 치지 않는다 */
+  private watchNotices(): void {
+    const win = this.opts.win;
+    if (this.noticeWatch) {
+      win.clearTimeout(this.noticeWatch.stop);
+    } else {
+      const Observer = (win as unknown as { MutationObserver: typeof MutationObserver }).MutationObserver;
+      const observer = new Observer(() => this.hearNotices());
+      observer.observe(win.document, { subtree: true, childList: true, characterData: true });
+      this.noticeWatch = { observer, shown: new Set(this.noticeTexts()), heard: [], stop: 0 };
+    }
+    this.noticeWatch.stop = win.setTimeout(() => this.stopNotices(), NOTICE_WATCH_MS);
+  }
+
+  private hearNotices(): void {
+    const watch = this.noticeWatch;
+    if (!watch) return;
+    const now = this.noticeTexts();
+    for (const text of now) {
+      if (!watch.shown.has(text) && !watch.heard.includes(text)) watch.heard.push(text);
+    }
+    if (watch.heard.length > NOTICE_MAX) watch.heard.splice(0, watch.heard.length - NOTICE_MAX);
+    watch.shown = new Set(now);
+  }
+
+  /** 모아 둔 알림을 넘기고 비운다. 지금 떠 있는 글은 본 것으로 적어 다음 화면 상태에 새 알림으로 다시 싣지 않는다 */
+  private takeNotices(): string[] {
+    const notices = this.noticeWatch ? this.noticeWatch.heard.splice(0) : [];
+    const now = this.noticeTexts();
+    if (this.noticeWatch) this.noticeWatch.shown = new Set(now);
+    for (const text of now) if (!notices.includes(text)) notices.push(text);
+    return notices.slice(-NOTICE_MAX);
+  }
+
+  private stopNotices(): void {
+    const watch = this.noticeWatch;
+    if (!watch) return;
+    watch.observer.disconnect();
+    this.opts.win.clearTimeout(watch.stop);
+    this.noticeWatch = null;
   }
 
   private isTableCell(el: Element): boolean {
@@ -439,6 +511,7 @@ export class ScreenAgent {
 
   /** 동작 뒤 화면이 멈추길 기다렸다가 그때 화면 상태를 결과로 준다 */
   private async afterSettle(req: ScreenRequest, act: () => void): Promise<ScreenOutcome> {
+    this.watchNotices();
     const settled = this.settle();
     act();
     await settled.done;
@@ -571,6 +644,7 @@ export class ScreenAgent {
 
   destroy(): void {
     this.clearHighlight();
+    this.stopNotices();
   }
 }
 

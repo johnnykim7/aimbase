@@ -17,7 +17,9 @@ public class ScreenClickTool extends ScreenTool {
         return "Click an element on the user's screen by ref and return the screen state after the click. "
                 + "Set confirm=true before clicking anything that saves, submits, confirms, deletes, sends or cannot "
                 + "be undone; the user is asked to approve first. Elements the app marks as needing approval are "
-                + "confirmed with the user automatically. If the user rejects, do not reach the same result another way.";
+                + "confirmed with the user automatically. If the user rejects, do not reach the same result another way. "
+                + "After saving or submitting, tell the user it succeeded only when the notices or the screen show it; "
+                + "the app may answer a moment later, so if the returned state shows neither, call screen_read once more.";
     }
 
     @Override
