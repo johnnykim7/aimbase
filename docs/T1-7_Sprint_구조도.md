@@ -1096,7 +1096,7 @@ flowchart LR
 | 기능ID | 작업내용 | 의존관계 | 검증기준 | 담당 | 상태 |
 |--------|---------|---------|---------|------|------|
 | BIZ-328 | api: 단계 첨부 PDF 문서 전체 싣기(통째, 모든 쪽 그림, 자르지 않은 글), 상한 세 개와 `attachment_too_large:` 실패 | - | 단위시험 TC-ATT-PDFWHOLE-001 ~ 005, TC-CR159-009, TC-PDFTXT-WHOLE-001, TC-PDFVIS-WHOLE-001 | BE | 구현완료 |
-| (확인) | 로컬 api 와 실행기로 30쪽 넘는 PDF, 3MB 넘는 PDF, 상한 근처 PDF, 상한 초과 PDF 를 Claude CLI, Codex CLI 연결로 실행 | 위 | CR 문서 8절 | BE | 진행중 |
+| (확인) | 로컬 api 와 실행기로 30쪽 넘는 PDF, 3MB 넘는 PDF, 상한 근처 PDF, 상한 초과 PDF 를 Claude CLI, Codex CLI 연결로 실행 | 위 | CR 문서 8절 | BE | 완료 |
 | (배포) | 59 api | 사용자 승인 | 59 jar 대조, bp_office 계약서 검토 실행 | 인프라 | 대기 |
 | (레포 간) | bp-office CR-064: 실패 머리로 「계약서가 너무 길어 검토할 수 없습니다」 안내 | 반영 뒤 | bp-office 창 | bp-office | 진행중 |
 
