@@ -1,0 +1,579 @@
+/**
+ * CR-230: 붙이는 앱 화면에서 AI 의 화면 지시를 실행한다(PRD-680, PRD-681). 위젯이 붙은 문서에서 돈다.
+ * iframe 방식에서는 붙이는 쪽 스크립트(frame-host)가 같은 코드를 쓴다. 위젯 본체를 끌어오지 않는다.
+ *
+ * 조작은 프로그램 이벤트(포인터, 마우스, 키, input, change)로만 한다. 12/06 시험에서 백오피스2 주문 관리 화면의
+ * 입력, 선택 목록, 달력, 탭, 조회, 팝업, 메뉴 이동이 이 방식으로 사람이 한 것처럼 동작했다.
+ */
+
+export type ScreenActionName = "read" | "click" | "type" | "press" | "highlight";
+
+export const SCREEN_ACTIONS: readonly ScreenActionName[] = ["read", "click", "type", "press", "highlight"];
+
+export const SCREEN_KEYS = ["Enter", "Escape", "Tab", "ArrowUp", "ArrowDown"] as const;
+
+export type ScreenErrorCode = "not_found" | "disabled" | "not_allowed" | "no_option" | "failed";
+
+export interface ScreenRequest {
+  action: ScreenActionName;
+  args: Record<string, unknown>;
+  /** 승인을 받은 뒤 다시 보낸 누르기면 참. 승인 표시 요소도 누른다 */
+  approved: boolean;
+  /** 화면 상태 하나에 싣는 요소 최대 개수 */
+  maxItems: number;
+}
+
+export interface ScreenItem {
+  ref: string;
+  role: string;
+  label: string;
+  value?: string;
+  state?: string;
+  disabled?: boolean;
+  confirm?: boolean;
+}
+
+export interface ScreenState {
+  url: string;
+  title: string;
+  dialogs: string[];
+  items: ScreenItem[];
+  truncated: boolean;
+}
+
+export type ScreenOutcome =
+  | { status: "done"; result: Record<string, unknown> }
+  | { status: "failed"; code: ScreenErrorCode; message?: string }
+  | { status: "needs_approval"; label: string };
+
+export interface ScreenAgentOptions {
+  win: Window;
+  /** 위젯 자신의 요소인지. 위젯은 읽지도 만지지도 않는다(BIZ-335) */
+  isOwn(el: Element): boolean;
+  /** 말풍선이 가리지 않을 자리(열린 위젯 창). 없으면 null */
+  avoid?(): DOMRect | null;
+  /** 말풍선 닫기 단추 이름 */
+  closeLabel(): string;
+  /** 위치 안내가 사라졌을 때(닫기, 그 요소 누름, 요소 사라짐) */
+  onHighlightCleared?(): void;
+}
+
+export const REF_ATTR = "data-aimbase-ref";
+export const HIDDEN_ATTR = "data-aimbase-hidden";
+export const CONFIRM_ATTR = "data-aimbase-confirm";
+const LAYER_ATTR = "data-aimbase-screen-layer";
+
+export const LABEL_MAX_CHARS = 80;
+export const VALUE_MAX_CHARS = 40;
+export const DIALOG_MAX_CHARS = 80;
+/** 동작 뒤 문서 변화가 이만큼 없으면 화면이 멈춘 것으로 본다 */
+export const SETTLE_QUIET_MS = 300;
+/** 화면이 계속 바뀌어도 이만큼 지나면 그때 상태를 읽는다 */
+export const SETTLE_MAX_MS = 3_000;
+
+const SELECTOR = [
+  "a[href]",
+  "button",
+  "input:not([type=hidden])",
+  "textarea",
+  "select",
+  '[contenteditable="true"]',
+  "[role=button]",
+  "[role=link]",
+  "[role=combobox]",
+  "[role=tab]",
+  "[role=checkbox]",
+  "[role=option]",
+  "[role=menuitem]",
+  "[role=menuitemcheckbox]",
+  "[role=menuitemradio]",
+  "[role=switch]",
+  "[role=radio]",
+  "[role=gridcell]",
+].join(",");
+
+const KEY_CODES: Record<string, number> = { Enter: 13, Escape: 27, Tab: 9, ArrowUp: 38, ArrowDown: 40 };
+
+const HIGHLIGHT_GAP = 6;
+const BUBBLE_GAP = 12;
+const BUBBLE_MARGIN = 8;
+const BUBBLE_WIDTH = 280;
+
+function flat(text: string | null | undefined): string {
+  return (text ?? "").replace(/\s+/g, " ").trim();
+}
+
+function cut(text: string, max: number): string {
+  return text.length > max ? text.slice(0, max) : text;
+}
+
+function isPassword(el: Element): boolean {
+  return el.tagName === "INPUT" && (el as HTMLInputElement).type === "password";
+}
+
+function isFileInput(el: Element): boolean {
+  return el.tagName === "INPUT" && (el as HTMLInputElement).type === "file";
+}
+
+export class ScreenAgent {
+  private seq = 0;
+  private labels = new Map<string, string>();
+  private highlight: { layer: HTMLElement; target: Element; frame: number; onPress: (e: Event) => void } | null = null;
+
+  constructor(private readonly opts: ScreenAgentOptions) {}
+
+  private get doc(): Document {
+    return this.opts.win.document;
+  }
+
+  /** 마지막으로 읽은 화면 상태에서 그 번호의 요소 이름 */
+  label(ref: string): string | undefined {
+    return this.labels.get(ref);
+  }
+
+  async run(req: ScreenRequest): Promise<ScreenOutcome> {
+    // 위치 안내는 한 번에 하나다. 다음 화면 조작이 오면 지운다(BIZ-337).
+    this.clearHighlight();
+    try {
+      switch (req.action) {
+        case "read":
+          return this.done(this.read(req.maxItems));
+        case "click":
+          return await this.click(req);
+        case "type":
+          return await this.type(req);
+        case "press":
+          return await this.press(req);
+        case "highlight":
+          return this.showHighlight(req);
+        default:
+          return { status: "failed", code: "failed", message: `unknown action ${String(req.action)}` };
+      }
+    } catch (e) {
+      return { status: "failed", code: "failed", message: e instanceof Error ? e.message : String(e) };
+    }
+  }
+
+  // ── 읽기 ──
+
+  read(maxItems: number): ScreenState {
+    const doc = this.doc;
+    const items: ScreenItem[] = [];
+    const labels = new Map<string, string>();
+    let truncated = false;
+    for (const el of Array.from(doc.querySelectorAll(SELECTOR))) {
+      if (this.excluded(el) || !this.visible(el)) continue;
+      if (items.length >= maxItems) {
+        truncated = true;
+        break;
+      }
+      const item = this.describe(el);
+      labels.set(item.ref, item.label);
+      items.push(item);
+    }
+    this.labels = labels;
+    const dialogs = Array.from(doc.querySelectorAll("[role=dialog],[role=alertdialog]"))
+      .filter((el) => !this.excluded(el) && this.visible(el))
+      .map((el) => cut(flat((el as HTMLElement).innerText ?? el.textContent), DIALOG_MAX_CHARS))
+      .filter((t) => t.length > 0);
+    const loc = this.opts.win.location;
+    return { url: `${loc.pathname}${loc.search}`, title: doc.title, dialogs, items, truncated };
+  }
+
+  private describe(el: Element): ScreenItem {
+    let ref = el.getAttribute(REF_ATTR);
+    if (!ref) {
+      ref = `e${++this.seq}`;
+      while (this.doc.querySelector(`[${REF_ATTR}="${ref}"]`)) ref = `e${++this.seq}`;
+      el.setAttribute(REF_ATTR, ref);
+    }
+    const item: ScreenItem = { ref, role: this.roleOf(el), label: cut(this.labelOf(el), LABEL_MAX_CHARS) };
+    const value = this.valueOf(el);
+    if (value) item.value = cut(value, VALUE_MAX_CHARS);
+    const state = el.getAttribute("aria-expanded") ?? el.getAttribute("aria-selected") ?? el.getAttribute("aria-checked")
+      ?? this.checkedState(el);
+    if (state) item.state = state;
+    if (this.isDisabled(el)) item.disabled = true;
+    if (el.closest(`[${CONFIRM_ATTR}]`)) item.confirm = true;
+    return item;
+  }
+
+  private roleOf(el: Element): string {
+    const role = el.getAttribute("role");
+    if (role) return role;
+    switch (el.tagName) {
+      case "A":
+        return "link";
+      case "BUTTON":
+        return "button";
+      case "TEXTAREA":
+        return "textbox";
+      case "SELECT":
+        return "combobox";
+      case "INPUT": {
+        const type = (el as HTMLInputElement).type;
+        if (type === "checkbox" || type === "radio") return type;
+        if (type === "button" || type === "submit" || type === "reset") return "button";
+        return "textbox";
+      }
+      default:
+        return (el as HTMLElement).isContentEditable ? "textbox" : el.tagName.toLowerCase();
+    }
+  }
+
+  private labelOf(el: Element): string {
+    const aria = flat(el.getAttribute("aria-label"));
+    if (aria) return aria;
+    const by = el.getAttribute("aria-labelledby");
+    if (by) {
+      const text = by.split(/\s+/)
+        .map((id) => this.doc.getElementById(id))
+        .filter((n): n is HTMLElement => n !== null)
+        .map((n) => flat(n.textContent))
+        .join(" ")
+        .trim();
+      if (text) return text;
+    }
+    const labelled = (el as HTMLInputElement).labels;
+    if (labelled && labelled.length > 0) {
+      const text = flat(labelled[0].textContent);
+      if (text) return text;
+    }
+    const placeholder = flat(el.getAttribute("placeholder"));
+    if (placeholder) return `[${placeholder}]`;
+    if (el.tagName === "INPUT" && ["button", "submit", "reset"].includes((el as HTMLInputElement).type)) {
+      return flat((el as HTMLInputElement).value);
+    }
+    if (el.tagName === "SELECT" || el.tagName === "INPUT" || el.tagName === "TEXTAREA") return flat(el.getAttribute("title"));
+    return flat((el as HTMLElement).innerText ?? el.textContent) || flat(el.getAttribute("title"));
+  }
+
+  private valueOf(el: Element): string {
+    if (isPassword(el) || isFileInput(el)) return "";
+    if (el.tagName === "SELECT") {
+      const select = el as HTMLSelectElement;
+      return flat(select.selectedOptions[0]?.textContent);
+    }
+    if (el.tagName === "TEXTAREA") return flat((el as HTMLTextAreaElement).value);
+    if (el.tagName === "INPUT") {
+      const input = el as HTMLInputElement;
+      if (["checkbox", "radio", "button", "submit", "reset"].includes(input.type)) return "";
+      return flat(input.value);
+    }
+    return "";
+  }
+
+  private checkedState(el: Element): string | null {
+    if (el.tagName !== "INPUT") return null;
+    const input = el as HTMLInputElement;
+    return input.type === "checkbox" || input.type === "radio" ? String(input.checked) : null;
+  }
+
+  private isDisabled(el: Element): boolean {
+    return (el as HTMLButtonElement).disabled === true || el.getAttribute("aria-disabled") === "true";
+  }
+
+  private visible(el: Element): boolean {
+    const rect = el.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return false;
+    const style = this.opts.win.getComputedStyle(el);
+    // 값이 비면(계산하지 않는 환경) 투명으로 보지 않는다
+    return style.visibility !== "hidden" && style.display !== "none" && parseFloat(style.opacity) !== 0;
+  }
+
+  /** 위젯, 위치 안내 층, 가린 영역(BIZ-335) */
+  private excluded(el: Element): boolean {
+    if (this.opts.isOwn(el)) return true;
+    return el.closest(`[${HIDDEN_ATTR}],[${LAYER_ATTR}]`) !== null;
+  }
+
+  // ── 조작 ──
+
+  private find(ref: unknown): Element | ScreenOutcome {
+    if (typeof ref !== "string" || !ref) return { status: "failed", code: "not_found" };
+    // 번호는 AI 가 준 글이라 선택자에 넣지 않고 값으로 견준다
+    const el = Array.from(this.doc.querySelectorAll(`[${REF_ATTR}]`)).find((n) => n.getAttribute(REF_ATTR) === ref);
+    if (!el || !el.isConnected) return { status: "failed", code: "not_found" };
+    if (this.excluded(el)) return { status: "failed", code: "not_allowed" };
+    return el;
+  }
+
+  private async click(req: ScreenRequest): Promise<ScreenOutcome> {
+    const found = this.find(req.args.ref);
+    if (!(found instanceof Element)) return found;
+    const el = found;
+    if (isFileInput(el)) return { status: "failed", code: "not_allowed" };
+    if (this.isDisabled(el)) return { status: "failed", code: "disabled" };
+    if (el.closest(`[${CONFIRM_ATTR}]`) && !req.approved) {
+      return { status: "needs_approval", label: cut(this.labelOf(el), LABEL_MAX_CHARS) };
+    }
+    return this.afterSettle(req, () => this.pointerClick(el));
+  }
+
+  private pointerClick(el: Element): void {
+    (el as HTMLElement).scrollIntoView?.({ block: "center", inline: "nearest" });
+    const rect = el.getBoundingClientRect();
+    const base = {
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+      view: this.opts.win,
+      clientX: rect.left + rect.width / 2,
+      clientY: rect.top + rect.height / 2,
+      button: 0,
+    };
+    const down = { ...base, buttons: 1 };
+    const up = { ...base, buttons: 0 };
+    const Pointer = (this.opts.win as unknown as { PointerEvent?: typeof PointerEvent }).PointerEvent;
+    const Mouse = (this.opts.win as unknown as { MouseEvent: typeof MouseEvent }).MouseEvent;
+    const pointer = (type: string, init: MouseEventInit) =>
+      el.dispatchEvent(Pointer
+        ? new Pointer(type, { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true })
+        : new Mouse(type, init));
+    pointer("pointerover", down);
+    el.dispatchEvent(new Mouse("mouseover", down));
+    pointer("pointermove", down);
+    pointer("pointerdown", down);
+    el.dispatchEvent(new Mouse("mousedown", down));
+    (el as HTMLElement).focus?.();
+    pointer("pointerup", up);
+    el.dispatchEvent(new Mouse("mouseup", up));
+    el.dispatchEvent(new Mouse("click", up));
+  }
+
+  private async type(req: ScreenRequest): Promise<ScreenOutcome> {
+    const found = this.find(req.args.ref);
+    if (!(found instanceof Element)) return found;
+    const el = found;
+    if (isPassword(el) || isFileInput(el)) return { status: "failed", code: "not_allowed" };
+    if (this.isDisabled(el)) return { status: "failed", code: "disabled" };
+    const text = typeof req.args.text === "string" ? req.args.text : "";
+    const win = this.opts.win as unknown as typeof globalThis;
+    if (el.tagName === "SELECT") {
+      const select = el as HTMLSelectElement;
+      const option = Array.from(select.options).find((o) => flat(o.textContent) === flat(text));
+      if (!option) return { status: "failed", code: "no_option" };
+      return this.afterSettle(req, () => {
+        select.focus();
+        this.setValue(select, option.value);
+        select.dispatchEvent(new win.Event("input", { bubbles: true }));
+        select.dispatchEvent(new win.Event("change", { bubbles: true }));
+        if (req.args.submit === true) this.keys(select, "Enter");
+      });
+    }
+    if (el.tagName !== "INPUT" && el.tagName !== "TEXTAREA" && !(el as HTMLElement).isContentEditable) {
+      return { status: "failed", code: "not_allowed" };
+    }
+    return this.afterSettle(req, () => {
+      (el as HTMLElement).focus();
+      if ((el as HTMLElement).isContentEditable && el.tagName !== "INPUT" && el.tagName !== "TEXTAREA") {
+        el.textContent = text;
+      } else {
+        this.setValue(el as HTMLInputElement, text);
+      }
+      el.dispatchEvent(new win.Event("input", { bubbles: true }));
+      el.dispatchEvent(new win.Event("change", { bubbles: true }));
+      if (req.args.submit === true) this.keys(el, "Enter");
+    });
+  }
+
+  /** React 같은 제어 입력칸도 값이 바뀐 것을 알도록 원래 setter 로 넣는다 */
+  private setValue(el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement, value: string): void {
+    const win = this.opts.win as unknown as typeof globalThis;
+    const proto = el.tagName === "TEXTAREA" ? win.HTMLTextAreaElement.prototype
+      : el.tagName === "SELECT" ? win.HTMLSelectElement.prototype : win.HTMLInputElement.prototype;
+    const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+    if (setter) setter.call(el, value);
+    else el.value = value;
+  }
+
+  private async press(req: ScreenRequest): Promise<ScreenOutcome> {
+    const key = req.args.key;
+    if (typeof key !== "string" || !(SCREEN_KEYS as readonly string[]).includes(key)) {
+      return { status: "failed", code: "failed", message: `unsupported key ${String(key)}` };
+    }
+    let el: Element | null;
+    if (req.args.ref !== undefined && req.args.ref !== null && req.args.ref !== "") {
+      const found = this.find(req.args.ref);
+      if (!(found instanceof Element)) return found;
+      el = found;
+    } else {
+      el = this.doc.activeElement ?? this.doc.body;
+      if (el && this.excluded(el)) return { status: "failed", code: "not_allowed" };
+    }
+    if (!el) return { status: "failed", code: "not_found" };
+    const target = el;
+    return this.afterSettle(req, () => this.keys(target, key));
+  }
+
+  private keys(el: Element, key: string): void {
+    const win = this.opts.win as unknown as typeof globalThis;
+    const code = KEY_CODES[key] ?? 0;
+    const init = { key, code: key, keyCode: code, which: code, bubbles: true, cancelable: true, composed: true };
+    el.dispatchEvent(new win.KeyboardEvent("keydown", init));
+    el.dispatchEvent(new win.KeyboardEvent("keypress", init));
+    el.dispatchEvent(new win.KeyboardEvent("keyup", init));
+  }
+
+  /** 동작 뒤 화면이 멈추길 기다렸다가 그때 화면 상태를 결과로 준다 */
+  private async afterSettle(req: ScreenRequest, act: () => void): Promise<ScreenOutcome> {
+    const settled = this.settle();
+    act();
+    await settled.done;
+    return this.done(this.read(req.maxItems));
+  }
+
+  /** 문서 변화가 SETTLE_QUIET_MS 동안 없거나 SETTLE_MAX_MS 가 지나면 끝난다. 관찰은 동작 전에 건다 */
+  private settle(): { done: Promise<void> } {
+    const win = this.opts.win;
+    const done = new Promise<void>((resolve) => {
+      let quiet = 0;
+      const finish = () => {
+        win.clearTimeout(quiet);
+        win.clearTimeout(cap);
+        observer.disconnect();
+        resolve();
+      };
+      const Observer = (win as unknown as { MutationObserver: typeof MutationObserver }).MutationObserver;
+      const observer = new Observer(() => {
+        win.clearTimeout(quiet);
+        quiet = win.setTimeout(finish, SETTLE_QUIET_MS);
+      });
+      observer.observe(win.document, { subtree: true, childList: true, attributes: true, characterData: true });
+      quiet = win.setTimeout(finish, SETTLE_QUIET_MS);
+      const cap = win.setTimeout(finish, SETTLE_MAX_MS);
+    });
+    return { done };
+  }
+
+  private done(state: ScreenState): ScreenOutcome {
+    return { status: "done", result: state as unknown as Record<string, unknown> };
+  }
+
+  // ── 위치 안내 ──
+
+  private showHighlight(req: ScreenRequest): ScreenOutcome {
+    const found = this.find(req.args.ref);
+    if (!(found instanceof Element)) return found;
+    const message = typeof req.args.message === "string" ? req.args.message : "";
+    const target = found;
+    (target as HTMLElement).scrollIntoView?.({ block: "center", inline: "nearest" });
+
+    const doc = this.doc;
+    const layer = doc.createElement("div");
+    layer.setAttribute(LAYER_ATTR, "");
+    layer.setAttribute("aria-live", "polite");
+    layer.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:2147483646";
+    const shades = Array.from({ length: 4 }, () => {
+      const s = doc.createElement("div");
+      s.style.cssText = "position:fixed;background:rgba(15,23,42,.32);pointer-events:none";
+      return s;
+    });
+    const box = doc.createElement("div");
+    box.style.cssText = "position:fixed;border:3px solid #2563eb;border-radius:8px;pointer-events:none;box-sizing:border-box";
+    const bubble = doc.createElement("div");
+    bubble.setAttribute("role", "status");
+    bubble.style.cssText = `position:fixed;max-width:${BUBBLE_WIDTH}px;box-sizing:border-box;background:#1e3a8a;color:#fff;`
+      + "padding:8px 30px 8px 12px;border-radius:8px;font:13px/1.45 system-ui,sans-serif;"
+      + "box-shadow:0 4px 14px rgba(0,0,0,.25);pointer-events:none;white-space:pre-wrap";
+    bubble.textContent = message;
+    const close = doc.createElement("button");
+    close.type = "button";
+    close.setAttribute("aria-label", this.opts.closeLabel());
+    close.textContent = "×";
+    close.style.cssText = "position:absolute;top:2px;right:4px;border:0;background:transparent;color:#fff;"
+      + "font:16px/1 system-ui,sans-serif;cursor:pointer;padding:4px;pointer-events:auto";
+    close.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.clearHighlight(true);
+    });
+    bubble.append(close);
+    // 붙이는 앱 CSS 가 닿지 않게 그림자 안에 그린다(T3-3)
+    layer.attachShadow({ mode: "open" }).append(...shades, box, bubble);
+    doc.body.append(layer);
+
+    // 안내한 요소를 사용자가 누르면 안내를 지운다. 누름은 그대로 요소에 간다(BIZ-337).
+    const onPress = () => this.clearHighlight(true);
+    target.addEventListener("pointerdown", onPress, { capture: true });
+
+    const win = this.opts.win;
+    const draw = () => {
+      const h = this.highlight;
+      if (!h) return;
+      if (!target.isConnected) {
+        this.clearHighlight(true);
+        return;
+      }
+      this.place(target.getBoundingClientRect(), shades, box, bubble);
+      h.frame = win.requestAnimationFrame(draw);
+    };
+    this.highlight = { layer, target, frame: 0, onPress };
+    draw();
+    return { status: "done", result: { shown: true } };
+  }
+
+  private place(r: DOMRect, shades: HTMLElement[], box: HTMLElement, bubble: HTMLElement): void {
+    const win = this.opts.win;
+    const vw = win.innerWidth;
+    const vh = win.innerHeight;
+    const left = r.left - HIGHLIGHT_GAP;
+    const top = r.top - HIGHLIGHT_GAP;
+    const right = r.right + HIGHLIGHT_GAP;
+    const bottom = r.bottom + HIGHLIGHT_GAP;
+    const px = (n: number) => `${Math.max(0, n)}px`;
+    Object.assign(shades[0].style, { left: "0px", top: "0px", width: px(vw), height: px(top) });
+    Object.assign(shades[1].style, { left: "0px", top: px(bottom), width: px(vw), height: px(vh - bottom) });
+    Object.assign(shades[2].style, { left: "0px", top: px(top), width: px(left), height: px(bottom - top) });
+    Object.assign(shades[3].style, { left: px(right), top: px(top), width: px(vw - right), height: px(bottom - top) });
+    Object.assign(box.style, { left: `${left}px`, top: `${top}px`, width: px(right - left), height: px(bottom - top) });
+
+    const b = bubbleSpot(r, { width: bubble.offsetWidth || BUBBLE_WIDTH, height: bubble.offsetHeight || 40 },
+      { width: vw, height: vh }, this.opts.avoid?.() ?? null);
+    Object.assign(bubble.style, { left: `${b.left}px`, top: `${b.top}px` });
+  }
+
+  /** 위치 안내를 지운다. 사용자가 닫았거나 요소를 눌렀거나 요소가 사라졌으면 알린다 */
+  clearHighlight(byPage = false): void {
+    const h = this.highlight;
+    if (!h) return;
+    this.highlight = null;
+    this.opts.win.cancelAnimationFrame(h.frame);
+    h.target.removeEventListener("pointerdown", h.onPress, { capture: true });
+    h.layer.remove();
+    if (byPage) this.opts.onHighlightCleared?.();
+  }
+
+  hasHighlight(): boolean {
+    return this.highlight !== null;
+  }
+
+  destroy(): void {
+    this.clearHighlight();
+  }
+}
+
+/**
+ * 말풍선 자리. 요소 아래가 기본이고 아래가 모자라면 위로 올린다. 오른쪽으로 넘치거나 열린 위젯 창에 가리면 그 왼쪽 안쪽으로
+ * 당긴다(T3-3).
+ */
+export function bubbleSpot(
+  target: { left: number; top: number; right: number; bottom: number },
+  bubble: { width: number; height: number },
+  viewport: { width: number; height: number },
+  avoid: { left: number; top: number; right: number; bottom: number } | null,
+): { left: number; top: number } {
+  let top = target.bottom + BUBBLE_GAP;
+  if (top + bubble.height > viewport.height - BUBBLE_MARGIN) {
+    top = Math.max(BUBBLE_MARGIN, target.top - BUBBLE_GAP - bubble.height);
+  }
+  let left = Math.max(BUBBLE_MARGIN, target.left);
+  if (left + bubble.width > viewport.width - BUBBLE_MARGIN) {
+    left = Math.max(BUBBLE_MARGIN, viewport.width - BUBBLE_MARGIN - bubble.width);
+  }
+  if (avoid) {
+    const overlaps = left < avoid.right && left + bubble.width > avoid.left
+      && top < avoid.bottom && top + bubble.height > avoid.top;
+    if (overlaps) left = Math.max(BUBBLE_MARGIN, avoid.left - BUBBLE_MARGIN - bubble.width);
+  }
+  return { left, top };
+}

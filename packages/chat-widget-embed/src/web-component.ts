@@ -1,5 +1,5 @@
 import { createWidget } from "./widget";
-import { CHAT_ATTRIBUTE_NAMES } from "./frame/frame-protocol";
+import { CHAT_ATTRIBUTE_NAMES, SCREEN_ACTIONS_ON } from "./frame/frame-protocol";
 import { fetchWidgetToken } from "./frame/token-endpoint";
 import { LOCALES, type Locale, type LocalizedList, type LocalizedText } from "./frame/i18n";
 import { bubbleOffsetPx } from "./frame/widget-look";
@@ -87,11 +87,14 @@ export class AimbaseChatElement extends HTMLElement {
    * 토큰과 대화로 위젯을 다시 띄운다(응답 멈춤, 토큰 다시 받기, 위젯 설정 다시 읽기). 열려 있던 창은 연 채로 둔다.
    * 연결, 계정 묶음, 대화 목록 끄기, 첫 화면 안내 줄은 그 자리에서 바꾼다. 그 밖의 속성은 지금처럼 붙을 때만 읽는다.
    * CR-202: 머리 안내 문구와 말풍선 숨김도 그 자리에서 바꾼다. 말풍선 여백과 주 색은 붙을 때만 읽는다.
+   * CR-230: AI 가 화면을 옮기는 중에 바뀐 화면 키는 위젯을 다시 띄우지 않고 지금 대화를 이어 간다(BIZ-336).
+   * 화면 조작 켜기도 그 자리에서 바꾼다.
    */
   attributeChangedCallback(name: string, oldValue: string | null, newValue: string | null): void {
     if (!this.handle || oldValue === newValue) return;
     switch (name) {
       case "screen-key": {
+        if (this.handle.keepScreenKey(newValue)) break;
         const wasOpen = this.handle.isOpen();
         this.handle.destroy();
         this.handle = null;
@@ -117,6 +120,9 @@ export class AimbaseChatElement extends HTMLElement {
         break;
       case "bubble-button":
         this.handle.update({ bubbleButton: newValue !== "off" });
+        break;
+      case "screen-actions":
+        this.handle.update({ screenActions: newValue === SCREEN_ACTIONS_ON });
         break;
     }
   }
@@ -172,6 +178,7 @@ export class AimbaseChatElement extends HTMLElement {
       primaryColor: this.getAttribute("primary-color") || undefined,
       headerNotice: parseLocalizedText(this.getAttribute("header-notice")),
       bubbleButton: this.getAttribute("bubble-button") === "off" ? false : undefined,
+      screenActions: this.getAttribute("screen-actions") === SCREEN_ACTIONS_ON ? true : undefined,
       on: {
         // 붙이는 앱이 새 대화 번호를 따라가도록 엘리먼트 이벤트로 알린다.
         onNewConversation: (detail) =>

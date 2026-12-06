@@ -80,10 +80,15 @@ export class TokenStore {
     }, delayMs);
   }
 
-  destroy(): void {
+  /** 받아 둔 토큰을 버린다. 다음 getToken() 이 새로 받는다(CR-230 BIZ-336: 화면이 바뀐 뒤 그 화면의 토큰) */
+  reset(): void {
     if (this.refreshTimer) clearTimeout(this.refreshTimer);
     this.refreshTimer = null;
     this.token = null;
+  }
+
+  destroy(): void {
+    this.reset();
   }
 }
 

@@ -2,6 +2,7 @@
  * Aimbase Chat Widget — 공개 타입
  */
 import type { LocalizedList, LocalizedText } from "./frame/i18n";
+import type { ScreenOutcome, ScreenRequest } from "./frame/screen-agent";
 
 export interface TokenResponse {
   token: string;
@@ -46,6 +47,14 @@ export interface FrameBridge {
    * 부모 화면 크기가 바뀌면 왼쪽 칸을 붙일지 다시 본다
    */
   attach?(controls: { setExpanded(v: boolean): void; viewportChanged(): void }): void;
+  /**
+   * CR-230: 부모 화면에서 화면 조작을 실행하는 길. 부모 화면의 붙이는 쪽 스크립트가 화면 조작을 받을 수 있을 때만
+   * 있다(init 의 screen). 없으면 속성 screen-actions 를 켜도 화면 조작은 꺼진 채다
+   */
+  screen?: {
+    run(req: ScreenRequest): Promise<ScreenOutcome>;
+    clearHighlight(): void;
+  };
 }
 
 export interface Citation {
@@ -172,6 +181,11 @@ export interface WidgetOptions {
   bubbleButton?: boolean;
   /** 위젯 안에서 승인과 거절 단추를 둘지. 기본 true(CR-185). false 면 붙이는 앱이 onApprovalRequired 로 자기 결재 화면을 쓴다 */
   allowApproval?: boolean;
+  /**
+   * CR-230: AI 가 이 화면을 읽고 누르고 입력하고 위치를 안내한다(PRD-680). 기본 false. 요소에 data-aimbase-hidden 을
+   * 달면 그 안은 읽지도 만지지도 않고, data-aimbase-confirm 을 달면 누르기 전에 승인 요청 카드로 묻는다
+   */
+  screenActions?: boolean;
   theme?: {
     mode?: "light" | "dark" | "auto";
     cssVars?: Record<string, string>;
@@ -215,6 +229,8 @@ export interface WidgetUpdate {
   headerNotice?: LocalizedText | null;
   /** CR-202 */
   bubbleButton?: boolean;
+  /** CR-230 */
+  screenActions?: boolean;
 }
 
 export interface WidgetHandle {
@@ -224,6 +240,11 @@ export interface WidgetHandle {
   isOpen(): boolean;
   /** CR-194: 다음 질문부터 바뀐 옵션을 쓴다 */
   update(patch: WidgetUpdate): void;
+  /**
+   * CR-230 BIZ-336: 화면 키가 바뀌었을 때 위젯을 다시 띄우지 않고 지금 대화를 이어 갈지. AI 가 화면을 옮기는 중이면
+   * 화면 키만 바꾸고 참을 돌려준다. 거짓이면 붙이는 쪽이 CR-194 계약 6-1 대로 다시 띄운다
+   */
+  keepScreenKey(next: string | null): boolean;
   sendMessage(text: string): Promise<void>;
   abort(): Promise<void>;
   subscribeWorkflow(runId: string): () => void; // unsubscribe fn

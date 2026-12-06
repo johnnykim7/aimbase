@@ -8,6 +8,7 @@ import type { FrameBridge, TokenResponse } from "../types";
 import {
   CONTEXT_REPLY_TIMEOUT_MS,
   INIT_TIMEOUT_MS,
+  SCREEN_REPLY_TIMEOUT_MS,
   TOKEN_REPLY_TIMEOUT_MS,
   isChatAttribute,
   receive,
@@ -18,9 +19,12 @@ import {
 } from "../frame/frame-protocol";
 import { FRAME_TEXT } from "../frame/frame-strings";
 import { DEFAULT_LOCALE, normalizeLocale, type Locale } from "../frame/i18n";
+import type { ScreenOutcome, ScreenRequest } from "../frame/screen-agent";
 
 /** 부모 화면이 주어도 전용 페이지가 정하는 속성. 토큰은 부모가 받고, 서버는 이 페이지와 같은 출처다(BIZ-302) */
 const FRAME_OWNED_ATTRIBUTES = new Set(["token-endpoint", "base-url"]);
+/** CR-230: 부모 화면의 붙이는 쪽 스크립트가 화면 조작을 받을 수 있다고 알렸을 때만 넘기는 속성 */
+const SCREEN_ATTRIBUTE = "screen-actions";
 
 type Pending = (m: FrameMessage | null) => void;
 
@@ -63,6 +67,8 @@ export function startFramePage(win: Window = window): void {
   let controls: { setExpanded(v: boolean): void; viewportChanged(): void } | null = null;
   let parentWidth = 0;
   let refused = false;
+  /** CR-230: init 의 screen. 거짓이면 화면 조작 속성을 넘기지 않는다 */
+  let screenCapable = false;
   let seq = 0;
   const pending = new Map<string, Pending>();
 
@@ -109,6 +115,25 @@ export function startFramePage(win: Window = window): void {
     return reply.token;
   }
 
+  /** CR-230: 부모 화면에 화면 조작을 시키고 결과를 기다린다. 답이 없으면 실패로 본다 */
+  function runScreen(req: ScreenRequest): Promise<ScreenOutcome> {
+    const id = `screen:request:${++seq}`;
+    return new Promise((resolve) => {
+      const timer = win.setTimeout(() => settle(null), SCREEN_REPLY_TIMEOUT_MS);
+      const settle: Pending = (m) => {
+        win.clearTimeout(timer);
+        pending.delete(id);
+        resolve(m?.type === "screen:reply" ? m.result : { status: "failed", code: "failed", message: "no reply from the page" });
+      };
+      pending.set(id, settle);
+      post({ type: "screen:request", id, action: req.action, args: req.args, approved: req.approved, maxItems: req.maxItems });
+    });
+  }
+
+  function passes(name: string): boolean {
+    return !FRAME_OWNED_ATTRIBUTES.has(name) && (name !== SCREEN_ATTRIBUTE || screenCapable);
+  }
+
   async function resolveContext(): Promise<Record<string, unknown> | undefined> {
     const reply = await ask("context:request", CONTEXT_REPLY_TIMEOUT_MS);
     return reply?.type === "context:reply" ? reply.context : undefined;
@@ -127,12 +152,19 @@ export function startFramePage(win: Window = window): void {
 
   async function mount(init: InitMessage): Promise<void> {
     locale = pageLocale(win, init.attrs);
+    screenCapable = init.screen === true;
+    if (screenCapable) {
+      bridge.screen = {
+        run: (req) => runScreen(req),
+        clearHighlight: () => post({ type: "screen:clear" }),
+      };
+    }
     const { defineAimbaseChat } = await import("../web-component");
     if (refused) return;
     defineAimbaseChat();
     const el = doc.createElement("aimbase-chat") as AimbaseChatElement;
     for (const [name, value] of Object.entries(init.attrs)) {
-      if (isChatAttribute(name) && !FRAME_OWNED_ATTRIBUTES.has(name)) el.setAttribute(name, value);
+      if (isChatAttribute(name) && passes(name)) el.setAttribute(name, value);
     }
     el.setAttribute("base-url", serverBase(win, init.attrs["base-url"]));
     el.authResolver = resolveToken;
@@ -149,10 +181,11 @@ export function startFramePage(win: Window = window): void {
     switch (m.type) {
       case "token:reply":
       case "context:reply":
+      case "screen:reply":
         pending.get(m.id)?.(m);
         break;
       case "attr":
-        if (!chat || !isChatAttribute(m.name) || FRAME_OWNED_ATTRIBUTES.has(m.name)) break;
+        if (!chat || !isChatAttribute(m.name) || !passes(m.name)) break;
         if (m.value === null) chat.removeAttribute(m.name);
         else chat.setAttribute(m.name, m.value);
         break;

@@ -5,6 +5,7 @@
 import type { TokenizerAndRendererExtension } from "marked";
 import type { Attachment, ChatArtifact, Citation, FeedbackRating, FontSize, WidgetSettings } from "../types";
 import type { LocalizedList, LocalizedText, Locale, StringPack } from "./i18n";
+import type { ScreenOutcome, ScreenRequest } from "./screen-agent";
 
 export interface WidgetFeature {
   id: string;
@@ -154,6 +155,20 @@ export interface MarkdownExtensionSpec {
   extension: TokenizerAndRendererExtension;
 }
 
+/**
+ * CR-230: 응답 안 도구 줄의 이름과 입력 요약. 도구 이름(접두어 붙은 이름 그대로)과 입력을 받아 돌려준다.
+ * 이 기능이 모르는 도구면 null 이다
+ */
+export interface ToolLabel {
+  name: string;
+  /** 이름 옆 회색 글. 없으면 입력의 첫 값 */
+  arg?: string;
+  /** 참이면 성공한 결과의 글을 보이지 않는다. 실패한 결과는 보인다 */
+  hideOutput?: boolean;
+}
+
+export type ToolLabeler = (name: string, input: Record<string, unknown> | undefined) => ToolLabel | null;
+
 export interface TitleTagSpec {
   text: string;
   icon?: string;
@@ -287,9 +302,16 @@ export interface WidgetContext {
       addArtifactOpener(spec: ArtifactOpenerSpec): void;
       addArtifactAction(spec: ArtifactActionSpec): void;
       addMarkdownExtension(spec: MarkdownExtensionSpec): void;
+      /** CR-230: 도구 줄 이름. 먼저 건 것부터 묻고 처음 돌려준 이름을 쓴다 */
+      addToolLabel(labeler: ToolLabeler): void;
     };
     header: {
       setTitleTag(spec: TitleTagSpec | null): void;
+      /**
+       * CR-230: 잠깐 보이는 상태 꼬리표(「화면 조작 중」 등). 있는 동안 제목 꼬리표 자리에 대신 보이고, null 이면 제목 꼬리표로
+       * 돌아간다
+       */
+      setStatusTag(spec: TitleTagSpec | null): void;
       /** CR-194: 머리줄 아래 회색 띠 한 줄. null 이면 없앤다. 언어가 바뀌면 다시 부른다 */
       setNotice(text: (() => string) | null): void;
       /** CR-194: 머리줄 새 대화 단추 */
@@ -331,6 +353,18 @@ export interface WidgetContext {
     setAsker(asker: Asker | null): void;
     /** CR-194: 질문 수정과 다시 생성을 그 질문에 둘지. 거짓이면 숨긴다. null 이면 위젯 기본 */
     setRewindGuard(allow: ((q: QuestionView) => boolean) | null): void;
+  };
+  /** CR-230: 붙이는 앱 화면 조작(PRD-680). 위젯이 붙은 문서나, iframe 방식이면 부모 화면에서 돈다 */
+  screen: {
+    /** 붙이는 앱이 화면 조작을 켰고 실행할 길이 있으면 참 */
+    enabled(): boolean;
+    run(req: ScreenRequest): Promise<ScreenOutcome>;
+    clearHighlight(): void;
+    /**
+     * 화면 키가 바뀔 때 위젯을 다시 띄우지 않고 지금 대화를 이어 갈지 묻는 함수를 건다(BIZ-336). 참을 돌려주면 이어 간다.
+     * 하나만 건다. null 이면 뗀다
+     */
+    holdScreenKey(hold: (() => boolean) | null): void;
   };
   api: {
     /** body 가 FormData 면 multipart 로 그대로, 그 밖에는 JSON 으로 싣는다 */

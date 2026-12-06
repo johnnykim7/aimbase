@@ -1,4 +1,5 @@
 import type { DisplayMode, TokenResponse } from "../types";
+import type { ScreenActionName, ScreenOutcome } from "./screen-agent";
 
 /**
  * CR-203: 전용 페이지(frame.html)와 연결 스크립트(<aimbase-chat-frame>)가 postMessage 로 주고받는 규약.
@@ -18,6 +19,13 @@ export const FRAME_PAGE_FILE = "frame.html";
 export const INIT_TIMEOUT_MS = 3_000;
 export const TOKEN_REPLY_TIMEOUT_MS = 10_000;
 export const CONTEXT_REPLY_TIMEOUT_MS = 2_000;
+/**
+ * CR-230: 부모 화면이 화면 조작 결과를 이 안에 주지 않으면 실패로 본다. 서버 기다림(chat.screen-action-timeout-seconds,
+ * 최대 25초)보다 길게 두어 서버가 먼저 마감한다
+ */
+export const SCREEN_REPLY_TIMEOUT_MS = 30_000;
+/** CR-230: 화면 조작을 켜는 속성 값. screen-actions="on" */
+export const SCREEN_ACTIONS_ON = "on";
 
 /** <aimbase-chat> 이 받는 속성. 연결 스크립트는 이 이름들만 전용 페이지에 넘긴다. */
 export const CHAT_ATTRIBUTE_NAMES = [
@@ -44,6 +52,7 @@ export const CHAT_ATTRIBUTE_NAMES = [
   "primary-color",
   "header-notice",
   "bubble-button",
+  "screen-actions",
 ] as const;
 
 export type ChatAttributeName = (typeof CHAT_ATTRIBUTE_NAMES)[number];
@@ -66,7 +75,8 @@ export const RELAYED_EVENTS = ["new-conversation"] as const;
 
 export type FrameMessage =
   | { type: "ready" }
-  | { type: "init"; attrs: Record<string, string>; display: DisplayMode }
+  /** screen: 붙이는 쪽 스크립트가 화면 조작을 받을 수 있음(CR-230). 옛 스크립트는 싣지 않는다 */
+  | { type: "init"; attrs: Record<string, string>; display: DisplayMode; screen?: boolean }
   | { type: "token:request"; id: string }
   | { type: "token:reply"; id: string; token?: TokenResponse; error?: string }
   | { type: "context:request"; id: string }
@@ -78,7 +88,17 @@ export type FrameMessage =
   | { type: "expand"; expanded: boolean }
   | { type: "viewport"; width: number; height: number }
   | { type: "drag"; phase: DragPhase; screenX: number; screenY: number }
-  | { type: "event"; name: string; detail?: unknown };
+  | { type: "event"; name: string; detail?: unknown }
+  | {
+      type: "screen:request";
+      id: string;
+      action: ScreenActionName;
+      args: Record<string, unknown>;
+      approved: boolean;
+      maxItems: number;
+    }
+  | { type: "screen:reply"; id: string; result: ScreenOutcome }
+  | { type: "screen:clear" };
 
 export type FrameMessageType = FrameMessage["type"];
 export type InitMessage = Extract<FrameMessage, { type: "init" }>;
@@ -98,6 +118,9 @@ const MESSAGE_TYPES: ReadonlySet<string> = new Set<FrameMessageType>([
   "viewport",
   "drag",
   "event",
+  "screen:request",
+  "screen:reply",
+  "screen:clear",
 ]);
 
 export type FrameEnvelope = FrameMessage & { [FRAME_MARK]: typeof FRAME_PROTOCOL_VERSION };
@@ -140,14 +163,19 @@ export interface NamedValue {
   value: string;
 }
 
-/** 연결 요소의 속성에서 init 메시지를 만든다. 채팅창 속성만 넘기고 display 가 없으면 칸 안(inline). */
-export function initMessage(attributes: Iterable<NamedValue>): InitMessage {
+/**
+ * 연결 요소의 속성에서 init 메시지를 만든다. 채팅창 속성만 넘기고 display 가 없으면 칸 안(inline).
+ * screen 은 이 연결 요소가 화면 조작을 실행할 수 있는지다(CR-230)
+ */
+export function initMessage(attributes: Iterable<NamedValue>, screen = false): InitMessage {
   const attrs: Record<string, string> = {};
   for (const { name, value } of attributes) {
     if (isChatAttribute(name)) attrs[name] = value;
   }
   if (!attrs.display) attrs.display = DEFAULT_FRAME_DISPLAY;
-  return { type: "init", attrs, display: attrs.display as DisplayMode };
+  const init: InitMessage = { type: "init", attrs, display: attrs.display as DisplayMode };
+  if (screen) init.screen = true;
+  return init;
 }
 
 function base64UrlToBytes(text: string): Uint8Array {
