@@ -154,9 +154,41 @@ describe("TC-CHT-198 화면 읽기", () => {
     expect(s.truncated).toBe(true);
   });
 
+  it("표 칸과 열 제목을 읽고 글이 없는 칸은 뺀다. 파일 필드의 역할은 file 이다", () => {
+    page(`
+      <table>
+        <thead><tr><th></th><th>주문번호</th><th scope="row">상태</th></tr></thead>
+        <tbody><tr><td><input type="checkbox" aria-label="선택"></td><td>ORD-1</td><td role="cell">결제 완료</td></tr></tbody>
+      </table>
+      <input type="file" aria-label="증빙">`);
+    expect(read().items.map((i) => `${i.role}:${i.label}`)).toEqual([
+      "columnheader:주문번호",
+      "rowheader:상태",
+      "checkbox:선택",
+      "cell:ORD-1",
+      "cell:결제 완료",
+      "file:증빙",
+    ]);
+  });
+
+  it("넘치면 조작 요소를 먼저 담고 표 칸은 앞에서부터 남는 자리만큼 담는다", () => {
+    const rows = Array.from({ length: 50 }, (_, i) => `<tr><td>ORD-${i}</td><td>쿠팡</td></tr>`).join("");
+    page(`<button>조회</button><table><tbody>${rows}</tbody></table><button>다음</button>`);
+    const s = read(10);
+    expect(s.truncated).toBe(true);
+    expect(s.items.map((i) => i.label)).toEqual(["조회", "ORD-0", "쿠팡", "ORD-1", "쿠팡", "ORD-2", "쿠팡", "ORD-3", "쿠팡", "다음"]);
+  });
+
   it("열린 팝업의 글 앞 80자를 dialogs 에 싣는다", () => {
     page(`<div role="dialog">${"안내".repeat(60)}</div>`);
     expect(read().dialogs).toEqual(["안내".repeat(40)]);
+  });
+
+  it("주소는 경로와 물음표 뒤 부분에 # 뒤 부분까지 싣는다", () => {
+    const win = (globalThis as unknown as { jsdom: { window: Window } }).jsdom.window;
+    win.history.replaceState(null, "", "/orders?status=PAID#errors");
+    expect(read().url).toBe("/orders?status=PAID#errors");
+    win.history.replaceState(null, "", "/");
   });
 
   it("IT-42-010 2 이름 없는 단추는 label 이 빈 글이고, 요소가 없는 화면은 items 가 빈 화면 상태다", () => {

@@ -149,7 +149,12 @@ export class ScreenControl {
 
   private async run(data: ActionData): Promise<void> {
     const mine = this.live;
-    if (mine === null || !this.ctx.screen.enabled() || expired(data.expires_at, this.now())) return;
+    if (mine === null || expired(data.expires_at, this.now())) return;
+    // 응답 도중 붙이는 앱이 화면 조작을 껐으면 실행하지 않고 바로 알린다. 그냥 두면 AI 가 서버 마감까지 기다린다
+    if (!this.ctx.screen.enabled()) {
+      await this.send(data.action_id, resultBody({ status: "failed", code: "not_allowed" }));
+      return;
+    }
     this.tag();
     const moving = MOVING.has(data.action);
     if (moving) this.lastMoveAt = this.now();

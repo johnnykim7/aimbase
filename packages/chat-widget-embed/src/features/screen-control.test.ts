@@ -137,6 +137,19 @@ describe("TC-CHT-204 위젯 기능 켜기와 끝", () => {
     expect(twice.request).toHaveBeenCalledTimes(2);
   });
 
+  it("응답 도중 화면 조작을 끄면 실행하지 않고 not_allowed 를 바로 보낸다", async () => {
+    const s = setup();
+    s.emit("answerStart");
+    s.setEnabled(false);
+    s.screenAction(s.action());
+    await s.flush();
+    expect(s.run).not.toHaveBeenCalled();
+    expect(s.request).toHaveBeenCalledWith("POST", "/api/v1/chat/screen-actions/a1", {
+      status: "failed",
+      error: { code: "not_allowed" },
+    });
+  });
+
   it("결과가 409 면 버리고 다시 보내지 않는다", async () => {
     const s = setup({
       request: async () => {

@@ -90,7 +90,15 @@ const SELECTOR = [
   "[role=switch]",
   "[role=radio]",
   "[role=gridcell]",
+  "td",
+  "th",
+  "[role=cell]",
+  "[role=columnheader]",
+  "[role=rowheader]",
 ].join(",");
+
+/** 표 칸과 열 제목. 조회 결과를 읽게 하되, 조작 요소를 다 담은 뒤 남는 자리만큼만 담는다 */
+const TABLE_ROLES = new Set(["cell", "gridcell", "columnheader", "rowheader"]);
 
 const KEY_CODES: Record<string, number> = { Enter: 13, Escape: 27, Tab: 9, ArrowUp: 38, ArrowDown: 40 };
 
@@ -160,12 +168,17 @@ export class ScreenAgent {
     const doc = this.doc;
     const items: ScreenItem[] = [];
     const labels = new Map<string, string>();
-    let truncated = false;
-    for (const el of Array.from(doc.querySelectorAll(SELECTOR))) {
-      if (this.excluded(el) || !this.visible(el)) continue;
-      if (items.length >= maxItems) {
-        truncated = true;
-        break;
+    const found = Array.from(doc.querySelectorAll(SELECTOR))
+      .filter((el) => !this.excluded(el) && this.visible(el))
+      .filter((el) => !this.isTableCell(el) || this.labelOf(el) !== "");
+    const truncated = found.length > maxItems;
+    // 백오피스 목록처럼 표 칸이 많으면 표 아래 단추가 밀려나므로, 조작 요소를 먼저 담고 표 칸은 앞에서부터 남는 자리만큼 담는다
+    let cellRoom = Math.max(0, maxItems - found.filter((el) => !this.isTableCell(el)).length);
+    for (const el of found) {
+      if (items.length >= maxItems) break;
+      if (this.isTableCell(el)) {
+        if (cellRoom <= 0) continue;
+        cellRoom--;
       }
       const item = this.describe(el);
       labels.set(item.ref, item.label);
@@ -177,7 +190,12 @@ export class ScreenAgent {
       .map((el) => cut(flat((el as HTMLElement).innerText ?? el.textContent), DIALOG_MAX_CHARS))
       .filter((t) => t.length > 0);
     const loc = this.opts.win.location;
-    return { url: `${loc.pathname}${loc.search}`, title: doc.title, dialogs, items, truncated };
+    // # 뒤 부분으로 화면을 바꾸는 앱도 있어 함께 싣는다
+    return { url: `${loc.pathname}${loc.search}${loc.hash}`, title: doc.title, dialogs, items, truncated };
+  }
+
+  private isTableCell(el: Element): boolean {
+    return TABLE_ROLES.has(this.roleOf(el));
   }
 
   private describe(el: Element): ScreenItem {
@@ -210,9 +228,13 @@ export class ScreenAgent {
         return "textbox";
       case "SELECT":
         return "combobox";
+      case "TD":
+        return "cell";
+      case "TH":
+        return el.getAttribute("scope") === "row" ? "rowheader" : "columnheader";
       case "INPUT": {
         const type = (el as HTMLInputElement).type;
-        if (type === "checkbox" || type === "radio") return type;
+        if (type === "checkbox" || type === "radio" || type === "file") return type;
         if (type === "button" || type === "submit" || type === "reset") return "button";
         return "textbox";
       }
