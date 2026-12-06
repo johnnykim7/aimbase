@@ -1,0 +1,98 @@
+{
+ "results": [
+  {
+   "i": 0,
+   "do": "goto",
+   "url": "/oms/orders",
+   "navs": [
+    "REQ document /oms/orders rsc=",
+    "document 200 /oms/orders loc=",
+    "/oms/orders",
+    "/oms/orders",
+    "LOAD"
+   ],
+   "reqs": [
+    "GET /api/auth/api/v1/menu-overrides",
+    "GET /api/oms/api/v1/orders/confirm-jobs?openOnly=true",
+    "GET /api/oms/api/v1/orders/confirm-jobs?openOnly=false",
+    "GET /api/oms/api/oms/tenants/search?keyword=&page=0&size=50",
+    "GET /api/wms/api/v1/warehouses/mine",
+    "GET /api/wes/api/v1/wes/notification/alerts/open-count?mine=true",
+    "GET /api/wes/api/v1/wes/notification/alerts?center=true&status=OPEN&status=ACK&page=0&pageSize=50",
+    "GET /api/wes/api/v1/wes/aimbase/assistant",
+    "GET /api/auth/api/v1/organizations/pending?page=0&pageSize=1",
+    "GET /api/oms/api/v1/claim-exceptions/summary",
+    "GET /api/wms/api/v1/client-scope-blocks/count?status=OPEN",
+    "GET /api/auth/api/v1/auth/me/grid-columns/oms.orders",
+    "GET /api/oms/api/v1/orders?page=0&pageSize=20&sort=paidAt&direction=DESC",
+    "GET /api/oms/api/v1/orders/status-counts",
+    "GET /api/oms/api/v1/order-lines/held/count",
+    "GET /api/oms/api/v1/orders?page=0&pageSize=20&sort=paidAt&direction=DESC"
+   ]
+  },
+  {
+   "i": 1,
+   "do": "realclick",
+   "url": "/oms/orders?status=CANCELLED",
+   "navs": [
+    "/oms/orders?status=CANCELLED",
+    "REQ document /oms/orders?status=CANCELLED rsc=",
+    "document 200 /oms/orders?status=CANCELLED loc=",
+    "/oms/orders?status=CANCELLED",
+    "/oms/orders?status=CANCELLED",
+    "LOAD"
+   ],
+   "reqs": [
+    "GET /api/auth/api/v1/menu-overrides",
+    "GET /api/oms/api/v1/orders/confirm-jobs?openOnly=true",
+    "GET /api/oms/api/v1/orders/confirm-jobs?openOnly=false",
+    "GET /api/oms/api/oms/tenants/search?keyword=&page=0&size=50",
+    "GET /api/wms/api/v1/warehouses/mine",
+    "GET /api/wes/api/v1/wes/notification/alerts/open-count?mine=true",
+    "GET /api/wes/api/v1/wes/notification/alerts?center=true&status=OPEN&status=ACK&page=0&pageSize=50",
+    "GET /api/wes/api/v1/wes/aimbase/assistant",
+    "GET /api/auth/api/v1/organizations/pending?page=0&pageSize=1",
+    "GET /api/oms/api/v1/claim-exceptions/summary",
+    "GET /api/wms/api/v1/client-scope-blocks/count?status=OPEN",
+    "GET /api/auth/api/v1/auth/me/grid-columns/oms.orders",
+    "GET /api/oms/api/v1/orders?page=0&pageSize=20&sort=paidAt&direction=DESC&status=CANCELLED",
+    "GET /api/oms/api/v1/orders/status-counts",
+    "GET /api/oms/api/v1/order-lines/held/count",
+    "GET /api/oms/api/v1/orders?page=0&pageSize=20&sort=paidAt&direction=DESC&status=CANCELLED"
+   ]
+  },
+  {
+   "i": 2,
+   "do": "realclick",
+   "url": "/oms/orders?status=COMPLETED",
+   "navs": [
+    "/oms/orders?status=COMPLETED",
+    "REQ document /oms/orders?status=COMPLETED rsc=",
+    "document 200 /oms/orders?status=COMPLETED loc=",
+    "/oms/orders?status=COMPLETED",
+    "/oms/orders?status=COMPLETED",
+    "LOAD"
+   ],
+   "reqs": [
+    "GET /api/auth/api/v1/menu-overrides",
+    "GET /api/oms/api/v1/orders/confirm-jobs?openOnly=true",
+    "GET /api/oms/api/v1/orders/confirm-jobs?openOnly=false",
+    "GET /api/oms/api/oms/tenants/search?keyword=&page=0&size=50",
+    "GET /api/wms/api/v1/warehouses/mine",
+    "GET /api/wes/api/v1/wes/notification/alerts/open-count?mine=true",
+    "GET /api/wes/api/v1/wes/notification/alerts?center=true&status=OPEN&status=ACK&page=0&pageSize=50",
+    "GET /api/wes/api/v1/wes/aimbase/assistant",
+    "GET /api/auth/api/v1/organizations/pending?page=0&pageSize=1",
+    "GET /api/oms/api/v1/claim-exceptions/summary",
+    "GET /api/wms/api/v1/client-scope-blocks/count?status=OPEN",
+    "GET /api/auth/api/v1/auth/me/grid-columns/oms.orders",
+    "GET /api/oms/api/v1/orders?page=0&pageSize=20&sort=paidAt&direction=DESC&status=COMPLETED",
+    "GET /api/oms/api/v1/orders/status-counts",
+    "GET /api/oms/api/v1/order-lines/held/count",
+    "GET /api/oms/api/v1/orders?page=0&pageSize=20&sort=paidAt&direction=DESC&status=COMPLETED"
+   ]
+  }
+ ],
+ "errors": [],
+ "nonGetIntercepted": 0
+}

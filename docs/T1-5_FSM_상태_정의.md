@@ -1,6 +1,6 @@
 # T1-5. FSM 상태 정의서
 
-> 설계 버전: 1.6 | 최종 수정: 2026-12-04 | 관련 CR: CR-001, CR-164, CR-166, CR-167, CR-174, CR-185, CR-217
+> 설계 버전: 1.7 | 최종 수정: 2026-12-06 | 관련 CR: CR-001, CR-164, CR-166, CR-167, CR-174, CR-185, CR-217, CR-230
 
 > **프로젝트**: Aimbase
 > **작성일**: 2026-03-10 (역설계)
@@ -433,6 +433,29 @@ stateDiagram-v2
 | EXPIRED | 기한(`aimbase.runner.codex-login-timeout-seconds`, 기본 900초) 안에 승인하지 않았다 | 없음 |
 
 금지 전이: 끝난 상태(DONE, FAILED, EXPIRED)에서 WAITING 으로 돌아가지 않는다. 다시 하려면 새 로그인을 시작한다.
+
+---
+
+## ScreenAction (화면 조작 동작 하나, 저장하지 않음) [CR-230]
+
+서버 메모리에만 있다. 턴이 끝나면 그 턴의 동작을 지운다.
+
+```mermaid
+stateDiagram-v2
+    [*] --> WAITING : 스트림 screen_action 보냄
+    WAITING --> RECEIVED : 위젯 결과(done, failed, needs_approval)를 처음 받음
+    WAITING --> TIMEOUT : 마감 지남
+    WAITING --> CANCELLED : 응답 중지, 스트림 끊김
+```
+
+| 상태 | 뜻 | 다음 상태 |
+|---|---|---|
+| WAITING | 위젯이 화면에서 실행하고 결과를 보내기를 기다린다 | RECEIVED, TIMEOUT, CANCELLED |
+| RECEIVED | 결과를 받아 AI 에게 줬다. `needs_approval` 이면 승인 뒤 새 동작을 만든다 | 없음 |
+| TIMEOUT | 마감(`chat.screen-action-timeout-seconds`, 처음 15초) 안에 결과가 없었다 | 없음 |
+| CANCELLED | 응답 중지나 스트림 끊김으로 기다림을 닫았다 | 없음 |
+
+금지 전이: 끝난 상태(RECEIVED, TIMEOUT, CANCELLED)에서 WAITING 으로 돌아가지 않는다. 끝난 동작에 온 결과는 409 `screen_action_closed` 다. 승인 뒤 다시 누르는 것은 새 동작 번호다.
 
 ---
 

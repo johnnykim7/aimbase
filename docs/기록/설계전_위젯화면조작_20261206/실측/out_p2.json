@@ -1,0 +1,1313 @@
+{
+ "results": [
+  {
+   "i": 0,
+   "do": "goto",
+   "url": "/oms/orders",
+   "navs": [
+    "/oms/orders",
+    "/oms/orders",
+    "LOAD"
+   ],
+   "reqs": [
+    "GET /api/auth/api/v1/menu-overrides",
+    "GET /api/oms/api/v1/orders/confirm-jobs?openOnly=true",
+    "GET /api/oms/api/v1/orders/confirm-jobs?openOnly=false",
+    "GET /api/oms/api/oms/tenants/search?keyword=&page=0&size=50",
+    "GET /api/wms/api/v1/warehouses/mine",
+    "GET /api/wes/api/v1/wes/notification/alerts/open-count?mine=true",
+    "GET /api/wes/api/v1/wes/notification/alerts?center=true&status=OPEN&status=ACK&page=0&pageSize=50",
+    "GET /api/wes/api/v1/wes/aimbase/assistant",
+    "GET /api/auth/api/v1/organizations/pending?page=0&pageSize=1",
+    "GET /api/oms/api/v1/claim-exceptions/summary",
+    "GET /api/wms/api/v1/client-scope-blocks/count?status=OPEN",
+    "GET /api/auth/api/v1/auth/me/grid-columns/oms.orders",
+    "GET /api/oms/api/v1/orders?page=0&pageSize=20&sort=paidAt&direction=DESC",
+    "GET /api/oms/api/v1/orders/status-counts",
+    "GET /api/oms/api/v1/order-lines/held/count",
+    "GET /api/oms/api/v1/orders?page=0&pageSize=20&sort=paidAt&direction=DESC"
+   ]
+  },
+  {
+   "i": 1,
+   "do": "snapshot",
+   "snap": {
+    "url": "/oms/orders",
+    "dialogs": [],
+    "count": 50,
+    "items": [
+     {
+      "ref": "e1",
+      "role": "button",
+      "label": "알림",
+      "state": "false"
+     },
+     {
+      "ref": "e2",
+      "role": "button",
+      "label": ""
+     },
+     {
+      "ref": "e3",
+      "role": "button",
+      "label": ""
+     },
+     {
+      "ref": "e4",
+      "role": "button",
+      "label": "즐겨찾기",
+      "state": "closed"
+     },
+     {
+      "ref": "e5",
+      "role": "button",
+      "label": "전체 메뉴",
+      "state": "closed"
+     }
+    ]
+   },
+   "url": "/oms/orders",
+   "navs": [],
+   "reqs": []
+  },
+  {
+   "i": 2,
+   "do": "type",
+   "ref": "e35",
+   "out": "ORD-TEST-001",
+   "check": "ORD-TEST-001",
+   "url": "/oms/orders",
+   "navs": [],
+   "reqs": []
+  },
+  {
+   "i": 3,
+   "do": "click",
+   "ref": "e34",
+   "out": true,
+   "url": "/oms/orders",
+   "navs": [],
+   "reqs": []
+  },
+  {
+   "i": 4,
+   "do": "snapshot",
+   "snap": {
+    "url": "/oms/orders",
+    "dialogs": [],
+    "count": 59,
+    "items": [
+     {
+      "ref": "e51",
+      "role": "option",
+      "label": "주문번호(기본)",
+      "state": "true"
+     },
+     {
+      "ref": "e52",
+      "role": "option",
+      "label": "채널 주문번호",
+      "state": "false"
+     },
+     {
+      "ref": "e53",
+      "role": "option",
+      "label": "OMS 주문번호",
+      "state": "false"
+     },
+     {
+      "ref": "e54",
+      "role": "option",
+      "label": "상품명",
+      "state": "false"
+     },
+     {
+      "ref": "e55",
+      "role": "option",
+      "label": "운송장번호",
+      "state": "false"
+     },
+     {
+      "ref": "e56",
+      "role": "option",
+      "label": "주문자",
+      "state": "false"
+     },
+     {
+      "ref": "e57",
+      "role": "option",
+      "label": "주문자 연락처",
+      "state": "false"
+     },
+     {
+      "ref": "e58",
+      "role": "option",
+      "label": "수취인",
+      "state": "false"
+     },
+     {
+      "ref": "e59",
+      "role": "option",
+      "label": "수취인 연락처",
+      "state": "false"
+     }
+    ]
+   },
+   "url": "/oms/orders",
+   "navs": [],
+   "reqs": []
+  },
+  {
+   "i": 5,
+   "do": "shot",
+   "file": "/tmp/claude-e2e/2833714c/out_p2_02_search_basis_open.png",
+   "url": "/oms/orders",
+   "navs": [],
+   "reqs": []
+  },
+  {
+   "i": 6,
+   "do": "click",
+   "ref": "e51",
+   "out": true,
+   "url": "/oms/orders",
+   "navs": [],
+   "reqs": []
+  },
+  {
+   "i": 7,
+   "do": "snapshot",
+   "snap": {
+    "url": "/oms/orders",
+    "dialogs": [],
+    "count": 50,
+    "items": [
+     {
+      "ref": "e18",
+      "role": "combobox",
+      "label": "기간 기준",
+      "state": "false"
+     },
+     {
+      "ref": "e28",
+      "role": "combobox",
+      "label": "고객사 전체",
+      "state": "false"
+     },
+     {
+      "ref": "e29",
+      "role": "combobox",
+      "label": "판매채널",
+      "state": "false"
+     },
+     {
+      "ref": "e30",
+      "role": "combobox",
+      "label": "원천 판매처",
+      "state": "false"
+     },
+     {
+      "ref": "e31",
+      "role": "combobox",
+      "label": "포장유형",
+      "state": "false"
+     },
+     {
+      "ref": "e32",
+      "role": "combobox",
+      "label": "조회 구분",
+      "state": "false"
+     },
+     {
+      "ref": "e34",
+      "role": "combobox",
+      "label": "검색 기준",
+      "state": "false"
+     },
+     {
+      "ref": "e49",
+      "role": "combobox",
+      "label": "20건씩 표시",
+      "state": "false"
+     }
+    ]
+   },
+   "url": "/oms/orders",
+   "navs": [],
+   "reqs": []
+  },
+  {
+   "i": 8,
+   "do": "click",
+   "ref": "e29",
+   "out": true,
+   "url": "/oms/orders",
+   "navs": [],
+   "reqs": []
+  },
+  {
+   "i": 9,
+   "do": "snapshot",
+   "snap": {
+    "url": "/oms/orders",
+    "dialogs": [],
+    "count": 57,
+    "items": [
+     {
+      "ref": "e60",
+      "role": "option",
+      "label": "전체",
+      "state": "true"
+     },
+     {
+      "ref": "e61",
+      "role": "option",
+      "label": "네이버",
+      "state": "false"
+     },
+     {
+      "ref": "e62",
+      "role": "option",
+      "label": "카페24",
+      "state": "false"
+     },
+     {
+      "ref": "e63",
+      "role": "option",
+      "label": "자사몰",
+      "state": "false"
+     },
+     {
+      "ref": "e64",
+      "role": "option",
+      "label": "품고",
+      "state": "false"
+     },
+     {
+      "ref": "e65",
+      "role": "option",
+      "label": "직접 등록",
+      "state": "false"
+     },
+     {
+      "ref": "e66",
+      "role": "option",
+      "label": "토스쇼핑",
+      "state": "false"
+     }
+    ]
+   },
+   "url": "/oms/orders",
+   "navs": [],
+   "reqs": []
+  },
+  {
+   "i": 10,
+   "do": "click",
+   "ref": "e61",
+   "out": true,
+   "url": "/oms/orders?keyword=ORD-TEST-001&channel=NAVER",
+   "navs": [
+    "/oms/orders?keyword=ORD-TEST-001&channel=NAVER",
+    "/oms/orders?keyword=ORD-TEST-001&channel=NAVER",
+    "/oms/orders?keyword=ORD-TEST-001&channel=NAVER",
+    "LOAD"
+   ],
+   "reqs": [
+    "GET /api/auth/api/v1/menu-overrides",
+    "GET /api/oms/api/v1/orders/confirm-jobs?openOnly=true",
+    "GET /api/oms/api/v1/orders/confirm-jobs?openOnly=false",
+    "GET /api/oms/api/oms/tenants/search?keyword=&page=0&size=50",
+    "GET /api/wms/api/v1/warehouses/mine",
+    "GET /api/wes/api/v1/wes/notification/alerts/open-count?mine=true",
+    "GET /api/wes/api/v1/wes/notification/alerts?center=true&status=OPEN&status=ACK&page=0&pageSize=50",
+    "GET /api/wes/api/v1/wes/aimbase/assistant",
+    "GET /api/auth/api/v1/organizations/pending?page=0&pageSize=1",
+    "GET /api/oms/api/v1/claim-exceptions/summary",
+    "GET /api/wms/api/v1/client-scope-blocks/count?status=OPEN",
+    "GET /api/auth/api/v1/auth/me/grid-columns/oms.orders",
+    "GET /api/oms/api/v1/orders?page=0&pageSize=20&keyword=ORD-TEST-001&channelType=NAVER&sort=paidAt&direction=DESC",
+    "GET /api/oms/api/v1/orders/status-counts?keyword=ORD-TEST-001&channelType=NAVER",
+    "GET /api/oms/api/v1/order-lines/held/count"
+   ]
+  },
+  {
+   "i": 11,
+   "do": "snapshot",
+   "snap": {
+    "url": "/oms/orders?keyword=ORD-TEST-001&channel=NAVER",
+    "dialogs": [],
+    "count": 50,
+    "items": [
+     {
+      "ref": "e18",
+      "role": "combobox",
+      "label": "기간 기준",
+      "state": "false"
+     },
+     {
+      "ref": "e28",
+      "role": "combobox",
+      "label": "고객사 전체",
+      "state": "false"
+     },
+     {
+      "ref": "e29",
+      "role": "combobox",
+      "label": "판매채널",
+      "state": "false"
+     },
+     {
+      "ref": "e30",
+      "role": "combobox",
+      "label": "원천 판매처",
+      "state": "false"
+     },
+     {
+      "ref": "e31",
+      "role": "combobox",
+      "label": "포장유형",
+      "state": "false"
+     },
+     {
+      "ref": "e32",
+      "role": "combobox",
+      "label": "조회 구분",
+      "state": "false"
+     },
+     {
+      "ref": "e34",
+      "role": "combobox",
+      "label": "검색 기준",
+      "state": "false"
+     },
+     {
+      "ref": "e49",
+      "role": "combobox",
+      "label": "20건씩 표시",
+      "state": "false"
+     }
+    ]
+   },
+   "url": "/oms/orders?keyword=ORD-TEST-001&channel=NAVER",
+   "navs": [],
+   "reqs": []
+  },
+  {
+   "i": 12,
+   "do": "click",
+   "ref": "e22",
+   "out": true,
+   "check": null,
+   "url": "/oms/orders?keyword=ORD-TEST-001&channel=NAVER&from=2026-11-30&to=2026-12-06",
+   "navs": [
+    "/oms/orders?keyword=ORD-TEST-001&channel=NAVER&from=2026-11-30&to=2026-12-06",
+    "/oms/orders?keyword=ORD-TEST-001&channel=NAVER&from=2026-11-30&to=2026-12-06",
+    "/oms/orders?keyword=ORD-TEST-001&channel=NAVER&from=2026-11-30&to=2026-12-06",
+    "LOAD"
+   ],
+   "reqs": [
+    "GET /api/auth/api/v1/menu-overrides",
+    "GET /api/oms/api/v1/orders/confirm-jobs?openOnly=true",
+    "GET /api/oms/api/v1/orders/confirm-jobs?openOnly=false",
+    "GET /api/oms/api/oms/tenants/search?keyword=&page=0&size=50",
+    "GET /api/wms/api/v1/warehouses/mine",
+    "GET /api/wes/api/v1/wes/notification/alerts/open-count?mine=true",
+    "GET /api/wes/api/v1/wes/notification/alerts?center=true&status=OPEN&status=ACK&page=0&pageSize=50",
+    "GET /api/wes/api/v1/wes/aimbase/assistant",
+    "GET /api/auth/api/v1/organizations/pending?page=0&pageSize=1",
+    "GET /api/oms/api/v1/claim-exceptions/summary",
+    "GET /api/wms/api/v1/client-scope-blocks/count?status=OPEN",
+    "GET /api/auth/api/v1/auth/me/grid-columns/oms.orders",
+    "GET /api/oms/api/v1/orders?page=0&pageSize=20&keyword=ORD-TEST-001&dateType=ORDERED&channelType=NAVER&createdFrom=2026-11-30&createdTo=2026-12-06&sort=paidAt&direction=DESC",
+    "GET /api/oms/api/v1/orders/status-counts?keyword=ORD-TEST-001&dateType=ORDERED&channelType=NAVER&createdFrom=2026-11-30&createdTo=2026-12-06",
+    "GET /api/oms/api/v1/order-lines/held/count"
+   ]
+  },
+  {
+   "i": 13,
+   "do": "click",
+   "ref": "e17",
+   "out": true,
+   "url": "/oms/orders?keyword=ORD-TEST-001&channel=NAVER&from=2026-11-30&to=2026-12-06",
+   "navs": [],
+   "reqs": [
+    "GET /api/oms/api/v1/orders?page=0&pageSize=20&keyword=ORD-TEST-001&dateType=ORDERED&channelType=NAVER&createdFrom=2026-11-30&createdTo=2026-12-06&sort=paidAt&direction=DESC"
+   ]
+  },
+  {
+   "i": 14,
+   "do": "type",
+   "ref": "e35",
+   "out": "ENTER-ONLY-002",
+   "url": "/oms/orders?keyword=ORD-TEST-001&channel=NAVER&from=2026-11-30&to=2026-12-06",
+   "navs": [],
+   "reqs": []
+  },
+  {
+   "i": 15,
+   "do": "press",
+   "ref": "e35",
+   "out": true,
+   "url": "/oms/orders?keyword=ENTER-ONLY-002&channel=NAVER&from=2026-11-30&to=2026-12-06",
+   "navs": [
+    "/oms/orders?keyword=ENTER-ONLY-002&channel=NAVER&from=2026-11-30&to=2026-12-06",
+    "/oms/orders?keyword=ENTER-ONLY-002&channel=NAVER&from=2026-11-30&to=2026-12-06",
+    "/oms/orders?keyword=ENTER-ONLY-002&channel=NAVER&from=2026-11-30&to=2026-12-06",
+    "LOAD"
+   ],
+   "reqs": [
+    "GET /api/oms/api/v1/orders?page=0&pageSize=20&keyword=ORD-TEST-001&dateType=ORDERED&channelType=NAVER&createdFrom=2026-11-30&createdTo=2026-12-06&sort=paidAt&direction=DESC",
+    "GET /api/oms/api/v1/orders/status-counts?keyword=ORD-TEST-001&dateType=ORDERED&channelType=NAVER&createdFrom=2026-11-30&createdTo=2026-12-06",
+    "GET /api/auth/api/v1/menu-overrides",
+    "GET /api/oms/api/v1/orders/confirm-jobs?openOnly=true",
+    "GET /api/oms/api/v1/orders/confirm-jobs?openOnly=false",
+    "GET /api/oms/api/oms/tenants/search?keyword=&page=0&size=50",
+    "GET /api/wms/api/v1/warehouses/mine",
+    "GET /api/wes/api/v1/wes/notification/alerts/open-count?mine=true",
+    "GET /api/wes/api/v1/wes/notification/alerts?center=true&status=OPEN&status=ACK&page=0&pageSize=50",
+    "GET /api/wes/api/v1/wes/aimbase/assistant",
+    "GET /api/auth/api/v1/organizations/pending?page=0&pageSize=1",
+    "GET /api/oms/api/v1/claim-exceptions/summary",
+    "GET /api/wms/api/v1/client-scope-blocks/count?status=OPEN",
+    "GET /api/auth/api/v1/auth/me/grid-columns/oms.orders",
+    "GET /api/oms/api/v1/orders?page=0&pageSize=20&keyword=ENTER-ONLY-002&dateType=ORDERED&channelType=NAVER&createdFrom=2026-11-30&createdTo=2026-12-06&sort=paidAt&direction=DESC",
+    "GET /api/oms/api/v1/orders/status-counts?keyword=ENTER-ONLY-002&dateType=ORDERED&channelType=NAVER&createdFrom=2026-11-30&createdTo=2026-12-06",
+    "GET /api/oms/api/v1/order-lines/held/count"
+   ]
+  },
+  {
+   "i": 16,
+   "do": "click",
+   "ref": "e14",
+   "out": true,
+   "url": "/oms/orders?keyword=ENTER-ONLY-002&channel=NAVER&from=2026-11-30&to=2026-12-06&status=CANCELLED",
+   "navs": [
+    "/oms/orders?keyword=ENTER-ONLY-002&channel=NAVER&from=2026-11-30&to=2026-12-06&status=CANCELLED",
+    "/oms/orders?keyword=ENTER-ONLY-002&channel=NAVER&from=2026-11-30&to=2026-12-06&status=CANCELLED",
+    "/oms/orders?keyword=ENTER-ONLY-002&channel=NAVER&from=2026-11-30&to=2026-12-06&status=CANCELLED",
+    "LOAD"
+   ],
+   "reqs": [
+    "GET /api/auth/api/v1/menu-overrides",
+    "GET /api/oms/api/v1/orders/confirm-jobs?openOnly=true",
+    "GET /api/oms/api/v1/orders/confirm-jobs?openOnly=false",
+    "GET /api/oms/api/oms/tenants/search?keyword=&page=0&size=50",
+    "GET /api/wms/api/v1/warehouses/mine",
+    "GET /api/wes/api/v1/wes/notification/alerts/open-count?mine=true",
+    "GET /api/wes/api/v1/wes/notification/alerts?center=true&status=OPEN&status=ACK&page=0&pageSize=50",
+    "GET /api/wes/api/v1/wes/aimbase/assistant",
+    "GET /api/auth/api/v1/organizations/pending?page=0&pageSize=1",
+    "GET /api/oms/api/v1/claim-exceptions/summary",
+    "GET /api/wms/api/v1/client-scope-blocks/count?status=OPEN",
+    "GET /api/auth/api/v1/auth/me/grid-columns/oms.orders",
+    "GET /api/oms/api/v1/orders?page=0&pageSize=20&keyword=ENTER-ONLY-002&dateType=ORDERED&channelType=NAVER&createdFrom=2026-11-30&createdTo=2026-12-06&sort=paidAt&direction=DESC&status=CANCELLED",
+    "GET /api/oms/api/v1/orders/status-counts?keyword=ENTER-ONLY-002&dateType=ORDERED&channelType=NAVER&createdFrom=2026-11-30&createdTo=2026-12-06",
+    "GET /api/oms/api/v1/order-lines/held/count",
+    "GET /api/oms/api/v1/orders?page=0&pageSize=20&keyword=ENTER-ONLY-002&dateType=ORDERED&channelType=NAVER&createdFrom=2026-11-30&createdTo=2026-12-06&sort=paidAt&direction=DESC&status=CANCELLED"
+   ]
+  },
+  {
+   "i": 17,
+   "do": "snapshot",
+   "snap": {
+    "url": "/oms/orders?keyword=ENTER-ONLY-002&channel=NAVER&from=2026-11-30&to=2026-12-06&status=CANCELLED",
+    "dialogs": [],
+    "count": 50,
+    "items": [
+     {
+      "ref": "e9",
+      "role": "tab",
+      "label": "전체",
+      "state": "false"
+     },
+     {
+      "ref": "e10",
+      "role": "tab",
+      "label": "결제완료",
+      "state": "false"
+     },
+     {
+      "ref": "e11",
+      "role": "tab",
+      "label": "진행 중",
+      "state": "false"
+     },
+     {
+      "ref": "e12",
+      "role": "tab",
+      "label": "배송완료",
+      "state": "false"
+     },
+     {
+      "ref": "e13",
+      "role": "tab",
+      "label": "완료",
+      "state": "false"
+     },
+     {
+      "ref": "e14",
+      "role": "tab",
+      "label": "취소",
+      "state": "true"
+     }
+    ]
+   },
+   "url": "/oms/orders?keyword=ENTER-ONLY-002&channel=NAVER&from=2026-11-30&to=2026-12-06&status=CANCELLED",
+   "navs": [],
+   "reqs": []
+  },
+  {
+   "i": 18,
+   "do": "click",
+   "ref": "e28",
+   "out": true,
+   "url": "/oms/orders?keyword=ENTER-ONLY-002&channel=NAVER&from=2026-11-30&to=2026-12-06&status=CANCELLED",
+   "navs": [],
+   "reqs": []
+  },
+  {
+   "i": 19,
+   "do": "snapshot",
+   "snap": {
+    "url": "/oms/orders?keyword=ENTER-ONLY-002&channel=NAVER&from=2026-11-30&to=2026-12-06&status=CANCELLED",
+    "dialogs": [
+     "전체 일치하는 고객사가 없습니다."
+    ],
+    "count": 53,
+    "items": [
+     {
+      "ref": "e19",
+      "role": "textbox",
+      "label": "기간",
+      "value": "2026-11-30 ~ 2026-12-06"
+     },
+     {
+      "ref": "e52",
+      "role": "option",
+      "label": "전체",
+      "state": "true"
+     },
+     {
+      "ref": "e53",
+      "role": "checkbox",
+      "label": "on",
+      "state": "true"
+     },
+     {
+      "ref": "e35",
+      "role": "textbox",
+      "label": "[주문번호 / 상품명 / 운송장번호 등 (좌측에서 검색 기준 선택 · 부분일치)]",
+      "value": "ENTER-ONLY-002"
+     },
+     {
+      "ref": "e50",
+      "role": "checkbox",
+      "label": "이 쪽 전체 선택",
+      "state": "false",
+      "disabled": true
+     }
+    ]
+   },
+   "url": "/oms/orders?keyword=ENTER-ONLY-002&channel=NAVER&from=2026-11-30&to=2026-12-06&status=CANCELLED",
+   "navs": [],
+   "reqs": []
+  },
+  {
+   "i": 20,
+   "do": "shot",
+   "file": "/tmp/claude-e2e/2833714c/out_p2_03_tenant_open.png",
+   "url": "/oms/orders?keyword=ENTER-ONLY-002&channel=NAVER&from=2026-11-30&to=2026-12-06&status=CANCELLED",
+   "navs": [],
+   "reqs": []
+  },
+  {
+   "i": 21,
+   "do": "press",
+   "ref": null,
+   "out": true,
+   "url": "/oms/orders?keyword=ENTER-ONLY-002&channel=NAVER&from=2026-11-30&to=2026-12-06&status=CANCELLED",
+   "navs": [],
+   "reqs": []
+  },
+  {
+   "i": 22,
+   "do": "click",
+   "ref": "e20",
+   "out": true,
+   "url": "/oms/orders?keyword=ENTER-ONLY-002&channel=NAVER&from=2026-11-30&to=2026-12-06&status=CANCELLED",
+   "navs": [],
+   "reqs": []
+  },
+  {
+   "i": 23,
+   "do": "snapshot",
+   "snap": {
+    "url": "/oms/orders?keyword=ENTER-ONLY-002&channel=NAVER&from=2026-11-30&to=2026-12-06&status=CANCELLED",
+    "dialogs": [
+     "2026년 11월 일 월 화 수 목 금 토 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22"
+    ],
+    "count": 194,
+    "items": [
+     {
+      "ref": "e1",
+      "role": "button",
+      "label": "알림",
+      "state": "false"
+     },
+     {
+      "ref": "e2",
+      "role": "button",
+      "label": ""
+     },
+     {
+      "ref": "e3",
+      "role": "button",
+      "label": ""
+     },
+     {
+      "ref": "e4",
+      "role": "button",
+      "label": "즐겨찾기",
+      "state": "closed"
+     },
+     {
+      "ref": "e5",
+      "role": "button",
+      "label": "전체 메뉴",
+      "state": "closed"
+     },
+     {
+      "ref": "e6",
+      "role": "button",
+      "label": "검색",
+      "state": "closed"
+     },
+     {
+      "ref": "e7",
+      "role": "button",
+      "label": "입고 관리"
+     },
+     {
+      "ref": "e8",
+      "role": "button",
+      "label": "즐겨찾기 제거"
+     },
+     {
+      "ref": "e15",
+      "role": "button",
+      "label": "검색 조건",
+      "state": "true"
+     },
+     {
+      "ref": "e16",
+      "role": "button",
+      "label": "초기화"
+     },
+     {
+      "ref": "e17",
+      "role": "button",
+      "label": "조회"
+     },
+     {
+      "ref": "e20",
+      "role": "button",
+      "label": "달력",
+      "state": "true"
+     },
+     {
+      "ref": "e54",
+      "role": "button",
+      "label": "Go to the Previous Month"
+     },
+     {
+      "ref": "e55",
+      "role": "button",
+      "label": "Go to the Next Month"
+     },
+     {
+      "ref": "e56",
+      "role": "gridcell",
+      "label": "1"
+     },
+     {
+      "ref": "e57",
+      "role": "button",
+      "label": "2026년 11월 1일 일요일"
+     },
+     {
+      "ref": "e58",
+      "role": "gridcell",
+      "label": "2"
+     },
+     {
+      "ref": "e59",
+      "role": "button",
+      "label": "2026년 11월 2일 월요일"
+     },
+     {
+      "ref": "e60",
+      "role": "gridcell",
+      "label": "3"
+     },
+     {
+      "ref": "e61",
+      "role": "button",
+      "label": "2026년 11월 3일 화요일"
+     },
+     {
+      "ref": "e62",
+      "role": "gridcell",
+      "label": "4"
+     },
+     {
+      "ref": "e63",
+      "role": "button",
+      "label": "2026년 11월 4일 수요일"
+     },
+     {
+      "ref": "e64",
+      "role": "gridcell",
+      "label": "5"
+     },
+     {
+      "ref": "e65",
+      "role": "button",
+      "label": "2026년 11월 5일 목요일"
+     },
+     {
+      "ref": "e66",
+      "role": "gridcell",
+      "label": "6"
+     },
+     {
+      "ref": "e67",
+      "role": "button",
+      "label": "2026년 11월 6일 금요일"
+     },
+     {
+      "ref": "e68",
+      "role": "gridcell",
+      "label": "7"
+     },
+     {
+      "ref": "e69",
+      "role": "button",
+      "label": "2026년 11월 7일 토요일"
+     },
+     {
+      "ref": "e70",
+      "role": "gridcell",
+      "label": "8"
+     },
+     {
+      "ref": "e71",
+      "role": "button",
+      "label": "2026년 11월 8일 일요일"
+     },
+     {
+      "ref": "e72",
+      "role": "gridcell",
+      "label": "9"
+     },
+     {
+      "ref": "e73",
+      "role": "button",
+      "label": "2026년 11월 9일 월요일"
+     },
+     {
+      "ref": "e74",
+      "role": "gridcell",
+      "label": "10"
+     },
+     {
+      "ref": "e75",
+      "role": "button",
+      "label": "2026년 11월 10일 화요일"
+     },
+     {
+      "ref": "e76",
+      "role": "gridcell",
+      "label": "11"
+     },
+     {
+      "ref": "e77",
+      "role": "button",
+      "label": "2026년 11월 11일 수요일"
+     },
+     {
+      "ref": "e78",
+      "role": "gridcell",
+      "label": "12"
+     },
+     {
+      "ref": "e79",
+      "role": "button",
+      "label": "2026년 11월 12일 목요일"
+     },
+     {
+      "ref": "e80",
+      "role": "gridcell",
+      "label": "13"
+     },
+     {
+      "ref": "e81",
+      "role": "button",
+      "label": "2026년 11월 13일 금요일"
+     },
+     {
+      "ref": "e82",
+      "role": "gridcell",
+      "label": "14"
+     },
+     {
+      "ref": "e83",
+      "role": "button",
+      "label": "2026년 11월 14일 토요일"
+     },
+     {
+      "ref": "e84",
+      "role": "gridcell",
+      "label": "15"
+     },
+     {
+      "ref": "e85",
+      "role": "button",
+      "label": "2026년 11월 15일 일요일"
+     },
+     {
+      "ref": "e86",
+      "role": "gridcell",
+      "label": "16"
+     },
+     {
+      "ref": "e87",
+      "role": "button",
+      "label": "2026년 11월 16일 월요일"
+     },
+     {
+      "ref": "e88",
+      "role": "gridcell",
+      "label": "17"
+     },
+     {
+      "ref": "e89",
+      "role": "button",
+      "label": "2026년 11월 17일 화요일"
+     },
+     {
+      "ref": "e90",
+      "role": "gridcell",
+      "label": "18"
+     },
+     {
+      "ref": "e91",
+      "role": "button",
+      "label": "2026년 11월 18일 수요일"
+     },
+     {
+      "ref": "e92",
+      "role": "gridcell",
+      "label": "19"
+     },
+     {
+      "ref": "e93",
+      "role": "button",
+      "label": "2026년 11월 19일 목요일"
+     },
+     {
+      "ref": "e94",
+      "role": "gridcell",
+      "label": "20"
+     },
+     {
+      "ref": "e95",
+      "role": "button",
+      "label": "2026년 11월 20일 금요일"
+     },
+     {
+      "ref": "e96",
+      "role": "gridcell",
+      "label": "21"
+     },
+     {
+      "ref": "e97",
+      "role": "button",
+      "label": "2026년 11월 21일 토요일"
+     },
+     {
+      "ref": "e98",
+      "role": "gridcell",
+      "label": "22"
+     },
+     {
+      "ref": "e99",
+      "role": "button",
+      "label": "2026년 11월 22일 일요일"
+     },
+     {
+      "ref": "e100",
+      "role": "gridcell",
+      "label": "23"
+     },
+     {
+      "ref": "e101",
+      "role": "button",
+      "label": "2026년 11월 23일 월요일"
+     },
+     {
+      "ref": "e102",
+      "role": "gridcell",
+      "label": "24"
+     },
+     {
+      "ref": "e103",
+      "role": "button",
+      "label": "2026년 11월 24일 화요일"
+     },
+     {
+      "ref": "e104",
+      "role": "gridcell",
+      "label": "25"
+     },
+     {
+      "ref": "e105",
+      "role": "button",
+      "label": "2026년 11월 25일 수요일"
+     },
+     {
+      "ref": "e106",
+      "role": "gridcell",
+      "label": "26"
+     },
+     {
+      "ref": "e107",
+      "role": "button",
+      "label": "2026년 11월 26일 목요일"
+     },
+     {
+      "ref": "e108",
+      "role": "gridcell",
+      "label": "27"
+     },
+     {
+      "ref": "e109",
+      "role": "button",
+      "label": "2026년 11월 27일 금요일"
+     },
+     {
+      "ref": "e110",
+      "role": "gridcell",
+      "label": "28"
+     },
+     {
+      "ref": "e111",
+      "role": "button",
+      "label": "2026년 11월 28일 토요일"
+     },
+     {
+      "ref": "e112",
+      "role": "gridcell",
+      "label": "29"
+     },
+     {
+      "ref": "e113",
+      "role": "button",
+      "label": "2026년 11월 29일 일요일"
+     },
+     {
+      "ref": "e114",
+      "role": "gridcell",
+      "label": "30",
+      "state": "true"
+     },
+     {
+      "ref": "e115",
+      "role": "button",
+      "label": "2026년 11월 30일 월요일, selected"
+     },
+     {
+      "ref": "e116",
+      "role": "gridcell",
+      "label": "1",
+      "state": "true"
+     },
+     {
+      "ref": "e117",
+      "role": "button",
+      "label": "2026년 12월 1일 화요일, selected"
+     },
+     {
+      "ref": "e118",
+      "role": "gridcell",
+      "label": "2",
+      "state": "true"
+     },
+     {
+      "ref": "e119",
+      "role": "button",
+      "label": "2026년 12월 2일 수요일, selected"
+     },
+     {
+      "ref": "e120",
+      "role": "gridcell",
+      "label": "3",
+      "state": "true"
+     },
+     {
+      "ref": "e121",
+      "role": "button",
+      "label": "2026년 12월 3일 목요일, selected"
+     }
+    ]
+   },
+   "url": "/oms/orders?keyword=ENTER-ONLY-002&channel=NAVER&from=2026-11-30&to=2026-12-06&status=CANCELLED",
+   "navs": [],
+   "reqs": []
+  },
+  {
+   "i": 24,
+   "do": "shot",
+   "file": "/tmp/claude-e2e/2833714c/out_p2_04_calendar_open.png",
+   "url": "/oms/orders?keyword=ENTER-ONLY-002&channel=NAVER&from=2026-11-30&to=2026-12-06&status=CANCELLED",
+   "navs": [],
+   "reqs": []
+  },
+  {
+   "i": 25,
+   "do": "press",
+   "ref": null,
+   "out": true,
+   "url": "/oms/orders?keyword=ENTER-ONLY-002&channel=NAVER&from=2026-11-30&to=2026-12-06&status=CANCELLED",
+   "navs": [],
+   "reqs": []
+  },
+  {
+   "i": 26,
+   "do": "click",
+   "ref": "e38",
+   "out": true,
+   "url": "/oms/orders?keyword=ENTER-ONLY-002&channel=NAVER&from=2026-11-30&to=2026-12-06&status=CANCELLED",
+   "navs": [],
+   "reqs": []
+  },
+  {
+   "i": 27,
+   "do": "snapshot",
+   "snap": {
+    "url": "/oms/orders?keyword=ENTER-ONLY-002&channel=NAVER&from=2026-11-30&to=2026-12-06&status=CANCELLED",
+    "dialogs": [
+     "운송장 출력 설정 출력 기준 단일 상품 주문/합포 단일 상품 주문/합포 로케이션 정렬 순서 오름차순 오름차순 내림차순 취소 저장 Close"
+    ],
+    "count": 57,
+    "items": [
+     {
+      "ref": "e1",
+      "role": "button",
+      "label": "알림",
+      "state": "false"
+     },
+     {
+      "ref": "e2",
+      "role": "button",
+      "label": ""
+     },
+     {
+      "ref": "e3",
+      "role": "button",
+      "label": ""
+     },
+     {
+      "ref": "e4",
+      "role": "button",
+      "label": "즐겨찾기",
+      "state": "closed"
+     },
+     {
+      "ref": "e5",
+      "role": "button",
+      "label": "전체 메뉴",
+      "state": "closed"
+     },
+     {
+      "ref": "e6",
+      "role": "button",
+      "label": "검색",
+      "state": "closed"
+     },
+     {
+      "ref": "e7",
+      "role": "button",
+      "label": "입고 관리"
+     },
+     {
+      "ref": "e8",
+      "role": "button",
+      "label": "즐겨찾기 제거"
+     },
+     {
+      "ref": "e15",
+      "role": "button",
+      "label": "검색 조건",
+      "state": "true"
+     },
+     {
+      "ref": "e16",
+      "role": "button",
+      "label": "초기화"
+     },
+     {
+      "ref": "e17",
+      "role": "button",
+      "label": "조회"
+     },
+     {
+      "ref": "e20",
+      "role": "button",
+      "label": "달력",
+      "state": "false"
+     },
+     {
+      "ref": "e21",
+      "role": "button",
+      "label": "당일"
+     },
+     {
+      "ref": "e22",
+      "role": "button",
+      "label": "1주일"
+     },
+     {
+      "ref": "e23",
+      "role": "button",
+      "label": "1개월"
+     },
+     {
+      "ref": "e24",
+      "role": "button",
+      "label": "3개월"
+     },
+     {
+      "ref": "e25",
+      "role": "button",
+      "label": "6개월"
+     },
+     {
+      "ref": "e26",
+      "role": "button",
+      "label": "1년"
+     },
+     {
+      "ref": "e27",
+      "role": "button",
+      "label": "전체"
+     },
+     {
+      "ref": "e33",
+      "role": "button",
+      "label": "전체",
+      "state": "false"
+     }
+    ]
+   },
+   "url": "/oms/orders?keyword=ENTER-ONLY-002&channel=NAVER&from=2026-11-30&to=2026-12-06&status=CANCELLED",
+   "navs": [],
+   "reqs": []
+  },
+  {
+   "i": 28,
+   "do": "shot",
+   "file": "/tmp/claude-e2e/2833714c/out_p2_05_print_setting.png",
+   "url": "/oms/orders?keyword=ENTER-ONLY-002&channel=NAVER&from=2026-11-30&to=2026-12-06&status=CANCELLED",
+   "navs": [],
+   "reqs": []
+  },
+  {
+   "i": 29,
+   "do": "press",
+   "ref": null,
+   "out": true,
+   "url": "/oms/orders?keyword=ENTER-ONLY-002&channel=NAVER&from=2026-11-30&to=2026-12-06&status=CANCELLED",
+   "navs": [],
+   "reqs": []
+  },
+  {
+   "i": 30,
+   "do": "snapshot",
+   "snap": {
+    "url": "/oms/orders?keyword=ENTER-ONLY-002&channel=NAVER&from=2026-11-30&to=2026-12-06&status=CANCELLED",
+    "dialogs": [],
+    "count": 50,
+    "items": [
+     {
+      "ref": "e1",
+      "role": "button",
+      "label": "알림",
+      "state": "false"
+     }
+    ]
+   },
+   "url": "/oms/orders?keyword=ENTER-ONLY-002&channel=NAVER&from=2026-11-30&to=2026-12-06&status=CANCELLED",
+   "navs": [],
+   "reqs": []
+  },
+  {
+   "i": 31,
+   "do": "highlight",
+   "ref": "e39",
+   "out": true,
+   "url": "/oms/orders?keyword=ENTER-ONLY-002&channel=NAVER&from=2026-11-30&to=2026-12-06&status=CANCELLED",
+   "navs": [],
+   "reqs": []
+  },
+  {
+   "i": 32,
+   "do": "shot",
+   "file": "/tmp/claude-e2e/2833714c/out_p2_06_highlight.png",
+   "url": "/oms/orders?keyword=ENTER-ONLY-002&channel=NAVER&from=2026-11-30&to=2026-12-06&status=CANCELLED",
+   "navs": [],
+   "reqs": []
+  },
+  {
+   "i": 33,
+   "do": "clearHighlight",
+   "ref": null,
+   "out": true,
+   "url": "/oms/orders?keyword=ENTER-ONLY-002&channel=NAVER&from=2026-11-30&to=2026-12-06&status=CANCELLED",
+   "navs": [],
+   "reqs": []
+  },
+  {
+   "i": 34,
+   "do": "click",
+   "ref": "e5",
+   "out": true,
+   "url": "/oms/orders?keyword=ENTER-ONLY-002&channel=NAVER&from=2026-11-30&to=2026-12-06&status=CANCELLED",
+   "navs": [],
+   "reqs": []
+  },
+  {
+   "i": 35,
+   "do": "snapshot",
+   "snap": {
+    "url": "/oms/orders?keyword=ENTER-ONLY-002&channel=NAVER&from=2026-11-30&to=2026-12-06&status=CANCELLED",
+    "dialogs": [],
+    "count": 73,
+    "items": []
+   },
+   "url": "/oms/orders?keyword=ENTER-ONLY-002&channel=NAVER&from=2026-11-30&to=2026-12-06&status=CANCELLED",
+   "navs": [],
+   "reqs": []
+  },
+  {
+   "i": 36,
+   "do": "shot",
+   "file": "/tmp/claude-e2e/2833714c/out_p2_07_menu_open.png",
+   "url": "/oms/orders?keyword=ENTER-ONLY-002&channel=NAVER&from=2026-11-30&to=2026-12-06&status=CANCELLED",
+   "navs": [],
+   "reqs": []
+  }
+ ],
+ "errors": [],
+ "nonGetIntercepted": 0
+}

@@ -1,6 +1,6 @@
 # T3-2. API 설계서
 
-> 설계 버전: 7.43 | 최종 수정: 2026-12-05 | 관련 CR: CR-009, CR-010, CR-011, CR-012, CR-014, CR-015, CR-016, CR-017, CR-018, CR-019, CR-021, CR-025, CR-029, CR-031, CR-032, CR-033, CR-035, CR-036, CR-038, CR-147, CR-149, CR-150, CR-154, CR-156, CR-161, CR-164, CR-165, CR-166, CR-167, CR-168, CR-169, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-194, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192, CR-210, CR-212, CR-213, CR-215, CR-217, CR-218, CR-220, CR-219, CR-199
+> 설계 버전: 7.44 | 최종 수정: 2026-12-06 | 관련 CR: CR-009, CR-010, CR-011, CR-012, CR-014, CR-015, CR-016, CR-017, CR-018, CR-019, CR-021, CR-025, CR-029, CR-031, CR-032, CR-033, CR-035, CR-036, CR-038, CR-147, CR-149, CR-150, CR-154, CR-156, CR-161, CR-164, CR-165, CR-166, CR-167, CR-168, CR-169, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-194, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192, CR-210, CR-212, CR-213, CR-215, CR-217, CR-218, CR-220, CR-219, CR-199, CR-230
 > DEF-001 반영: 모든 POST/PUT 엔드포인트에 요청 스키마(필수/선택 필드, 타입, 예시) 명시
 
 > **프로젝트**: Aimbase
@@ -4059,6 +4059,74 @@ data: {"approval_id": "5d0c2a7e-...", "status": "approved", "decided_at": "2026-
 | 400 | `policy_tools_empty` | `tools` 가 빈 목록 |
 
 - `tools` 가 있는 정책은 도구 호출 평가에만 쓴다(BIZ-240). 규칙 타입은 REQUIRE_APPROVAL, DENY 가 뜻이 있다
+
+---
+
+## 위젯 AI 화면 조작 [v7.44, CR-230]
+
+설계 상세: [CR-230_위젯_AI_화면_조작과_안내.md](CR-230_위젯_AI_화면_조작과_안내.md) 3절. 위젯 쪽 자리는 CR-177 틀 안내서 3.7 을 따른다.
+
+### 대화 요청 칸 추가 [PRD-683]
+
+`POST /api/v1/chat/completions`
+
+| 필드 | 타입 | 필수 | 설명 |
+|------|------|------|------|
+| screen_actions | boolean | N | 참이고 스트림 요청이면 그 턴에 화면 조작 도구 다섯과 안내 틀 `widget.screen-actions` 를 붙인다. 기본 거짓. 스트림이 아니면 무시한다(BIZ-330) |
+
+### 화면 조작 도구 [PRD-680, PRD-681]
+
+붙여야 보이는 도구다. API 연결은 도구 고르기 맥락, CLI 연결은 통로 aimbase-data(`DataChannelTools.NAMES`)로 그 턴에만 붙는다.
+
+| 도구 | 입력 | 결과 |
+|------|------|------|
+| `screen_read` | 없음 | 화면 상태 |
+| `screen_click` | `ref`(필수), `confirm`(참이면 승인부터), `reason`(승인 카드에 보일 한 줄) | 화면 상태 |
+| `screen_type` | `ref`(필수), `text`(필수, 빈 글이면 칸을 비움), `submit`(참이면 쓴 뒤 Enter) | 화면 상태 |
+| `screen_press` | `key`(필수. Enter, Escape, Tab, ArrowUp, ArrowDown), `ref`(없으면 초점 요소) | 화면 상태 |
+| `screen_highlight` | `ref`(필수), `message`(필수) | `{"shown": true}` |
+
+화면 상태:
+
+```json
+{"url": "/oms/orders?status=PAID", "title": "주문 관리", "dialogs": [], "items": [{"ref": "e17", "role": "button", "label": "조회"}, {"ref": "e35", "role": "textbox", "label": "주문번호 / 상품명", "value": "ORD-1"}, {"ref": "e39", "role": "button", "label": "취소 요청", "disabled": true, "confirm": true}], "truncated": false}
+```
+
+### 대화 스트림 이벤트 추가 [PRD-680]
+
+`POST /api/v1/chat/completions` 스트림 응답에 이벤트 하나가 는다. 위젯 본체는 이 이름을 모르고 틀의 `streamEvent` 로 화면 조작 기능에 넘긴다.
+
+```
+event: screen_action
+data: {"action_id": "9b1f3c4e-...", "tool_use_id": "toolu_01B...", "action": "click", "args": {"ref": "e17"}, "approved": false, "max_items": 300, "expires_at": "2026-12-06T15:10:27+09:00", "timeout_seconds": 15}
+```
+
+- `action` 은 read, click, type, press, highlight. `approved` 는 승인을 받은 뒤 다시 보내는 누르기에만 참이다
+- 승인은 CR-185 의 `approval_required`, `approval_resolved` 그대로다. 카드의 `tool_name` 은 `screen_click`, `description` 은 「화면 누르기」다
+
+### 화면 조작 결과 [PRD-680, PRD-682]
+
+`POST /api/v1/chat/screen-actions/{actionId}` (위젯 토큰 `chat:stream` 또는 로그인 토큰)
+
+| 필드 | 타입 | 필수 | 설명 |
+|------|------|------|------|
+| status | string | Y | `done`, `failed`, `needs_approval` |
+| result | object | done 일 때 | 화면 상태. highlight 는 `{"shown": true}` |
+| error | object | failed 일 때 | `code`(not_found, disabled, not_allowed, no_option, failed), `message` |
+| label | string | needs_approval 일 때 | 누를 요소 이름 |
+
+```json
+{"success": true, "data": {"accepted": true}}
+```
+
+| 상태 | `error` | 경우 |
+|------|---------|------|
+| 400 | `invalid_request` | status 가 셋 밖, status 에 맞는 칸이 없음 |
+| 403 | `not_requester` | 그 턴을 연 주체가 아님. 관리자도 대신 보내지 못한다 |
+| 409 | `screen_action_closed` | 없는 동작, 이미 받은 동작, 마감, 중지된 동작 |
+
+- 기다리는 동작일 때만 받는 한 번의 처리다. 둘이 함께 보내도 하나만 200 이다(BIZ-332)
+- 위젯이 보낸 실패 코드는 서버 상수 문장으로 바꿔 도구 오류로 AI 에게 준다(CR 문서 3.2 표)
 
 ---
 

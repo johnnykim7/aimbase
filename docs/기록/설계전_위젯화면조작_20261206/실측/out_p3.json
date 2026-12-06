@@ -1,0 +1,350 @@
+{
+ "results": [
+  {
+   "i": 0,
+   "do": "goto",
+   "url": "/oms/orders",
+   "navs": [
+    "document 200 /oms/orders loc=",
+    "/oms/orders",
+    "/oms/orders",
+    "LOAD"
+   ],
+   "reqs": [
+    "GET /api/auth/api/v1/menu-overrides",
+    "GET /api/oms/api/v1/orders/confirm-jobs?openOnly=true",
+    "GET /api/oms/api/v1/orders/confirm-jobs?openOnly=false",
+    "GET /api/oms/api/oms/tenants/search?keyword=&page=0&size=50",
+    "GET /api/wms/api/v1/warehouses/mine",
+    "GET /api/wes/api/v1/wes/notification/alerts/open-count?mine=true",
+    "GET /api/wes/api/v1/wes/notification/alerts?center=true&status=OPEN&status=ACK&page=0&pageSize=50",
+    "GET /api/wes/api/v1/wes/aimbase/assistant",
+    "GET /api/auth/api/v1/organizations/pending?page=0&pageSize=1",
+    "GET /api/oms/api/v1/claim-exceptions/summary",
+    "GET /api/wms/api/v1/client-scope-blocks/count?status=OPEN",
+    "GET /api/auth/api/v1/auth/me/grid-columns/oms.orders",
+    "GET /api/oms/api/v1/orders?page=0&pageSize=20&sort=paidAt&direction=DESC",
+    "GET /api/oms/api/v1/orders/status-counts",
+    "GET /api/oms/api/v1/order-lines/held/count",
+    "GET /api/oms/api/v1/orders?page=0&pageSize=20&sort=paidAt&direction=DESC"
+   ]
+  },
+  {
+   "i": 1,
+   "do": "click",
+   "ref": "e20",
+   "out": true,
+   "url": "/oms/orders",
+   "navs": [],
+   "reqs": []
+  },
+  {
+   "i": 2,
+   "do": "click",
+   "ref": "e58",
+   "out": true,
+   "url": "/oms/orders",
+   "navs": [],
+   "reqs": []
+  },
+  {
+   "i": 3,
+   "do": "click",
+   "ref": "e72",
+   "out": true,
+   "url": "/oms/orders",
+   "navs": [],
+   "reqs": []
+  },
+  {
+   "i": 4,
+   "do": "snapshot",
+   "snap": {
+    "url": "/oms/orders",
+    "dialogs": [
+     "2026년 11월 일 월 화 수 목 금 토 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22"
+    ],
+    "count": 194,
+    "items": [
+     {
+      "ref": "e18",
+      "role": "combobox",
+      "label": "기간 기준",
+      "state": "false"
+     },
+     {
+      "ref": "e19",
+      "role": "textbox",
+      "label": "기간"
+     },
+     {
+      "ref": "e20",
+      "role": "button",
+      "label": "달력",
+      "state": "true"
+     }
+    ]
+   },
+   "url": "/oms/orders",
+   "navs": [],
+   "reqs": []
+  },
+  {
+   "i": 5,
+   "do": "shot",
+   "file": "/tmp/claude-e2e/2833714c/out_p3_08_calendar_pick.png",
+   "url": "/oms/orders",
+   "navs": [],
+   "reqs": []
+  },
+  {
+   "i": 6,
+   "do": "press",
+   "ref": null,
+   "out": true,
+   "url": "/oms/orders",
+   "navs": [],
+   "reqs": []
+  },
+  {
+   "i": 7,
+   "do": "click",
+   "ref": "e28",
+   "out": true,
+   "url": "/oms/orders",
+   "navs": [],
+   "reqs": []
+  },
+  {
+   "i": 8,
+   "do": "snapshot",
+   "snap": {
+    "url": "/oms/orders",
+    "dialogs": [
+     "전체 일치하는 고객사가 없습니다."
+    ],
+    "count": 53,
+    "items": [
+     {
+      "ref": "e19",
+      "role": "textbox",
+      "label": "기간"
+     },
+     {
+      "ref": "e196",
+      "role": "option",
+      "label": "전체",
+      "state": "true"
+     },
+     {
+      "ref": "e197",
+      "role": "checkbox",
+      "label": "on",
+      "state": "true"
+     },
+     {
+      "ref": "e35",
+      "role": "textbox",
+      "label": "[주문번호 / 상품명 / 운송장번호 등 (좌측에서 검색 기준 선택 · 부분일치)]"
+     },
+     {
+      "ref": "e50",
+      "role": "checkbox",
+      "label": "이 쪽 전체 선택",
+      "state": "false",
+      "disabled": true
+     }
+    ]
+   },
+   "url": "/oms/orders",
+   "navs": [],
+   "reqs": []
+  },
+  {
+   "i": 9,
+   "do": "type",
+   "ref": null,
+   "error": "Error: not found {\"role\":\"textbox\",\"label\":\"고객사\"}",
+   "url": "/oms/orders",
+   "navs": [],
+   "reqs": []
+  },
+  {
+   "i": 10,
+   "do": "press",
+   "ref": null,
+   "out": true,
+   "url": "/oms/orders",
+   "navs": [],
+   "reqs": []
+  },
+  {
+   "i": 11,
+   "do": "click",
+   "ref": "e5",
+   "out": true,
+   "url": "/oms/orders",
+   "navs": [],
+   "reqs": []
+  },
+  {
+   "i": 12,
+   "do": "snapshot",
+   "snap": {
+    "url": "/oms/orders",
+    "dialogs": [],
+    "count": 73,
+    "items": [
+     {
+      "ref": "e202",
+      "role": "button",
+      "label": "B2B 주문"
+     },
+     {
+      "ref": "e203",
+      "role": "button",
+      "label": "오류 주문 관리"
+     },
+     {
+      "ref": "e204",
+      "role": "button",
+      "label": "채널 수집 관리"
+     },
+     {
+      "ref": "e209",
+      "role": "button",
+      "label": "출고"
+     },
+     {
+      "ref": "e210",
+      "role": "button",
+      "label": "B2B 출고"
+     },
+     {
+      "ref": "e45",
+      "role": "button",
+      "label": "바코드 스캔 출고"
+     }
+    ]
+   },
+   "url": "/oms/orders",
+   "navs": [],
+   "reqs": []
+  },
+  {
+   "i": 13,
+   "do": "click",
+   "ref": "e203",
+   "out": true,
+   "url": "/oms/dirty-orders",
+   "navs": [
+    "document 200 /oms/dirty-orders loc=",
+    "/oms/dirty-orders",
+    "/oms/dirty-orders",
+    "LOAD"
+   ],
+   "reqs": [
+    "GET /api/auth/api/v1/menu-overrides",
+    "GET /api/oms/api/v1/orders/confirm-jobs?openOnly=true",
+    "GET /api/oms/api/v1/orders/confirm-jobs?openOnly=false",
+    "GET /api/oms/api/oms/tenants/search?keyword=&page=0&size=50",
+    "GET /api/wms/api/v1/warehouses/mine",
+    "GET /api/wes/api/v1/wes/notification/alerts/open-count?mine=true",
+    "GET /api/wes/api/v1/wes/notification/alerts?center=true&status=OPEN&status=ACK&page=0&pageSize=50",
+    "GET /api/wes/api/v1/wes/aimbase/assistant",
+    "GET /api/auth/api/v1/organizations/pending?page=0&pageSize=1",
+    "GET /api/oms/api/v1/claim-exceptions/summary",
+    "GET /api/wms/api/v1/client-scope-blocks/count?status=OPEN",
+    "GET /api/oms/api/v1/order-lines/dirty?page=0&size=20"
+   ]
+  },
+  {
+   "i": 14,
+   "do": "snapshot",
+   "snap": {
+    "url": "/oms/dirty-orders",
+    "dialogs": [],
+    "count": 37,
+    "items": [
+     {
+      "ref": "e1",
+      "role": "button",
+      "label": "알림",
+      "state": "false"
+     },
+     {
+      "ref": "e2",
+      "role": "button",
+      "label": ""
+     },
+     {
+      "ref": "e3",
+      "role": "button",
+      "label": ""
+     },
+     {
+      "ref": "e4",
+      "role": "button",
+      "label": "즐겨찾기",
+      "state": "closed"
+     },
+     {
+      "ref": "e5",
+      "role": "button",
+      "label": "전체 메뉴",
+      "state": "closed"
+     },
+     {
+      "ref": "e6",
+      "role": "button",
+      "label": "검색",
+      "state": "closed"
+     },
+     {
+      "ref": "e7",
+      "role": "button",
+      "label": "오늘 현황"
+     },
+     {
+      "ref": "e8",
+      "role": "button",
+      "label": "출근·인력"
+     },
+     {
+      "ref": "e9",
+      "role": "button",
+      "label": "주문"
+     },
+     {
+      "ref": "e10",
+      "role": "button",
+      "label": "주문 관리"
+     },
+     {
+      "ref": "e11",
+      "role": "button",
+      "label": "B2B 주문"
+     },
+     {
+      "ref": "e12",
+      "role": "button",
+      "label": "오류 주문 관리"
+     }
+    ]
+   },
+   "url": "/oms/dirty-orders",
+   "navs": [],
+   "reqs": []
+  },
+  {
+   "i": 15,
+   "do": "shot",
+   "file": "/tmp/claude-e2e/2833714c/out_p3_09_after_menu_nav.png",
+   "url": "/oms/dirty-orders",
+   "navs": [],
+   "reqs": []
+  }
+ ],
+ "errors": [],
+ "nonGetIntercepted": 0
+}

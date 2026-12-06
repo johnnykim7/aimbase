@@ -1,0 +1,20 @@
+[
+ {"do":"goto","path":"/oms/orders","wait":3000},
+ {"do":"click","find":{"role":"button","label":"달력"},"wait":800},
+ {"do":"click","find":{"role":"button","label":"2026년 11월 3일"},"wait":400},
+ {"do":"click","find":{"role":"button","label":"2026년 11월 10일"},"wait":1200},
+ {"do":"snapshot","filter":"기간|달력"},
+ {"do":"shot","name":"08_calendar_pick"},
+ {"do":"press","key":"Escape","wait":400},
+
+ {"do":"click","find":{"role":"combobox","label":"고객사 전체"},"wait":800},
+ {"do":"snapshot","filter":"textbox|option|checkbox"},
+ {"do":"type","find":{"role":"textbox","label":"고객사"},"text":"테스트","wait":1500},
+ {"do":"press","key":"Escape","wait":400},
+
+ {"do":"click","find":{"role":"button","label":"전체 메뉴"},"wait":800},
+ {"do":"snapshot","filter":"B2B 주문|오류 주문|채널 수집|출고"},
+ {"do":"click","find":{"label":"오류 주문 관리"},"wait":3000},
+ {"do":"snapshot","limit":12},
+ {"do":"shot","name":"09_after_menu_nav"}
+]

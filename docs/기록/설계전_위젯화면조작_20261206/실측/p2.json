@@ -1,0 +1,51 @@
+[
+ {"do":"goto","path":"/oms/orders","wait":3000},
+ {"do":"snapshot","limit":5},
+
+ {"do":"type","find":{"role":"textbox","label":"주문번호 / 상품명"},"text":"ORD-TEST-001","check":"document.querySelector('input[placeholder^=\"주문번호\"]').value"},
+
+ {"do":"click","find":{"role":"combobox","label":"검색 기준"}},
+ {"do":"snapshot","filter":"^option|listbox"},
+ {"do":"shot","name":"02_search_basis_open"},
+ {"do":"click","find":{"role":"option","label":"주문번호"},"wait":500},
+ {"do":"snapshot","filter":"combobox"},
+
+ {"do":"click","find":{"role":"combobox","label":"판매채널"}},
+ {"do":"snapshot","filter":"^option"},
+ {"do":"click","find":{"role":"option","nth":1},"wait":500},
+ {"do":"snapshot","filter":"combobox"},
+
+ {"do":"click","find":{"role":"button","label":"1주일"},"check":"document.querySelector('[data-ai-ref=e19]') && document.querySelector('[data-ai-ref=e19]').value"},
+
+ {"do":"click","find":{"role":"button","label":"조회"},"wait":1200},
+
+ {"do":"type","find":{"role":"textbox","label":"주문번호 / 상품명"},"text":"ENTER-ONLY-002"},
+ {"do":"press","find":{"role":"textbox","label":"주문번호 / 상품명"},"key":"Enter","wait":1200},
+
+ {"do":"click","find":{"role":"tab","label":"취소"},"wait":1200},
+ {"do":"snapshot","filter":"^tab"},
+
+ {"do":"click","find":{"role":"combobox","label":"고객사 전체"},"wait":900},
+ {"do":"snapshot","filter":"option|checkbox|textbox|dialog"},
+ {"do":"shot","name":"03_tenant_open"},
+ {"do":"press","key":"Escape","wait":500},
+
+ {"do":"click","find":{"role":"button","label":"달력"},"wait":900},
+ {"do":"snapshot","filter":"gridcell|button","limit":80},
+ {"do":"shot","name":"04_calendar_open"},
+ {"do":"press","key":"Escape","wait":500},
+
+ {"do":"click","find":{"role":"button","label":"출력 설정"},"wait":900},
+ {"do":"snapshot","filter":"dialog|button","limit":20},
+ {"do":"shot","name":"05_print_setting"},
+ {"do":"press","key":"Escape","wait":600},
+ {"do":"snapshot","limit":1},
+
+ {"do":"highlight","find":{"role":"button","label":"취소 요청"},"text":"취소할 주문을 표에서 먼저 체크한 뒤 이 버튼을 누르세요.","wait":400},
+ {"do":"shot","name":"06_highlight"},
+ {"do":"clearHighlight"},
+
+ {"do":"click","find":{"role":"button","label":"전체 메뉴"},"wait":900},
+ {"do":"snapshot","filter":"link|menuitem","limit":60},
+ {"do":"shot","name":"07_menu_open"}
+]

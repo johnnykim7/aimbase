@@ -1,0 +1,5 @@
+[
+ {"do":"goto","path":"/oms/orders","wait":3000},
+ {"do":"realclick","role":"tab","name":"취소","wait":2500},
+ {"do":"realclick","role":"tab","name":"완료","wait":2500}
+]

@@ -1,0 +1,10 @@
+[
+ {"do":"goto","path":"/oms/orders","wait":4000},
+ {"do":"snapshot","limit":3},
+ {"do":"realclick","role":"tab","name":"취소","wait":3000},
+ {"do":"click","find":{"role":"tab","label":"완료"},"wait":3000},
+ {"do":"click","find":{"role":"button","label":"1주일"},"wait":3000},
+ {"do":"click","find":{"role":"button","label":"전체 메뉴"},"wait":1000},
+ {"do":"click","find":{"label":"오류 주문 관리"},"wait":4000},
+ {"do":"shot","name":"10_real_after_nav"}
+]
