@@ -81,7 +81,7 @@ class ChatFeatureSupportTest {
         when(attachments.hasActiveDataFile("s1")).thenReturn(true);
         ToolFilterContext attached = support.attachDataTools(request(true, null), "s1");
 
-        ToolFilterContext only = ChatFeatureSupport.dataQueryOnly(attached);
+        ToolFilterContext only = ChatFeatureSupport.attachedOnly(attached);
 
         assertThat(only.allowedTools()).containsExactly(DataQueryTool.NAME);
         assertThat(only.attaches(DataQueryTool.NAME)).isTrue();

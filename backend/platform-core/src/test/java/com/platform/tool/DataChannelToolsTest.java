@@ -44,4 +44,14 @@ class DataChannelToolsTest {
         assertThat(DataChannelTools.decode(null)).containsExactly(DataQueryTool.NAME);
         assertThat(DataChannelTools.decode("")).containsExactly(DataQueryTool.NAME);
     }
+
+    @Test
+    @DisplayName("CR-230 화면 조작 도구 다섯은 통로 도구이고 실행기가 머리글로 돌려줘도 그대로 남는다")
+    void screenTools_areChannelTools() {
+        ToolFilterContext screen = ToolFilterContext.withAttached(null, com.platform.orchestrator.screen.ScreenTools.NAMES);
+
+        assertThat(DataChannelTools.of(screen)).containsExactlyElementsOf(com.platform.orchestrator.screen.ScreenTools.NAMES);
+        assertThat(DataChannelTools.decode(DataChannelTools.encode(DataChannelTools.of(screen))))
+                .containsExactlyElementsOf(com.platform.orchestrator.screen.ScreenTools.NAMES);
+    }
 }

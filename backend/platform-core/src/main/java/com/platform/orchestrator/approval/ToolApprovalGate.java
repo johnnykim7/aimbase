@@ -23,10 +23,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * CR-185 PRD-563, BIZ-240~242: 도구를 실행하기 직전에 정책을 보고, 승인이 필요하면 대화 스트림으로 묻고 기다린다.
@@ -66,8 +62,7 @@ public class ToolApprovalGate {
     private final CancellationRegistry cancellationRegistry;
     private final ToolRegistry toolRegistry;
     private final Clock clock;
-    private final long sliceMillis;
-    private final long keepAliveMillis;
+    private final TurnWaiter waiter;
 
     @Autowired
     public ToolApprovalGate(PolicyEngine policyEngine, ChatTurnRegistry turns,
@@ -88,8 +83,7 @@ public class ToolApprovalGate {
         this.cancellationRegistry = cancellationRegistry;
         this.toolRegistry = toolRegistry;
         this.clock = clock;
-        this.sliceMillis = sliceMillis;
-        this.keepAliveMillis = keepAliveMillis;
+        this.waiter = new TurnWaiter(clock, sliceMillis, keepAliveMillis);
     }
 
     /** 정책이 이 도구를 대상으로 두었으면 물을 수 있다. 도구 루프가 이런 도구를 병렬 실행에서 빼 차례로 묻는다. */
@@ -117,6 +111,26 @@ public class ToolApprovalGate {
 
     private Verdict ask(ChatTurn turn, String toolName, Map<String, Object> input, String toolUseId,
                         ToolCallDecision decision) {
+        String status = decide(turn, toolName, input, toolUseId, decision.policyId(), decision.message(),
+                describe(toolName));
+        return switch (status) {
+            case ChatTurnRegistry.APPROVED -> Verdict.go();
+            case ChatTurnRegistry.REJECTED -> Verdict.refuse(MSG_REJECTED);
+            case ChatTurnRegistry.TIMEOUT -> Verdict.refuse(MSG_TIMEOUT);
+            default -> Verdict.refuse(MSG_CANCELLED);
+        };
+    }
+
+    /**
+     * CR-230 BIZ-334: 정책이 아니라 화면 조작이 묻는 승인. 정책 번호와 카드 설명은 비운다. 카드 문구는 위젯이 도구 이름으로
+     * 고른다. 결과는 approved, rejected, timeout, cancelled 가운데 하나이고 중지나 끊김이면 그 턴을 끝낸다.
+     */
+    public String askScreen(ChatTurn turn, String toolName, Map<String, Object> input) {
+        return decide(turn, toolName, input, null, null, null, null);
+    }
+
+    private String decide(ChatTurn turn, String toolName, Map<String, Object> input, String toolUseId,
+                          String policyId, String message, String description) {
         int timeoutSeconds = Math.max(TIMEOUT_MIN,
                 Math.min(TIMEOUT_MAX, settings.getInt(TIMEOUT_KEY, TIMEOUT_DEFAULT)));
         OffsetDateTime now = OffsetDateTime.now(clock);
@@ -125,12 +139,12 @@ public class ToolApprovalGate {
 
         PendingApprovalEntity row = new PendingApprovalEntity();
         row.setApprovalChannel(CHANNEL_CHAT);
-        row.setPolicyId(decision.policyId());
+        row.setPolicyId(policyId);
         row.setSessionId(turn.sessionId());
         row.setToolName(toolName);
         row.setToolInput(shownInput);
         row.setRequestedBy(turn.requester());
-        row.setRequestMessage(decision.message());
+        row.setRequestMessage(message);
         row.setApprovers(turn.requester() != null ? List.of(turn.requester()) : List.of());
         row.setRequestedAt(now);
         row.setTimeoutAt(expiresAt);
@@ -140,8 +154,8 @@ public class ToolApprovalGate {
         String outcome;
         try {
             boolean sent = turn.emit(new StreamEvent.ApprovalRequired(
-                    approvalId.toString(), toolUseId, toolName, describe(toolName), shownInput,
-                    decision.message(), expiresAt.toString(), timeoutSeconds));
+                    approvalId.toString(), toolUseId, toolName, description, shownInput,
+                    message, expiresAt.toString(), timeoutSeconds));
             outcome = sent ? waitFor(turn, future, expiresAt) : ChatTurnRegistry.CANCELLED;
         } finally {
             turns.forget(turn, approvalId);
@@ -154,39 +168,21 @@ public class ToolApprovalGate {
                 (decidedAt != null ? decidedAt : OffsetDateTime.now(clock)).toString()));
         log.info("CR-185 대화 승인 {}: tool={}, session={}, approval={}", status, toolName, turn.sessionId(), approvalId);
 
-        return switch (status) {
-            case ChatTurnRegistry.APPROVED -> Verdict.go();
-            case ChatTurnRegistry.REJECTED -> Verdict.refuse(MSG_REJECTED);
-            case ChatTurnRegistry.TIMEOUT -> Verdict.refuse(MSG_TIMEOUT);
-            default -> {
-                // 중지나 끊김이면 그 턴을 끝낸다. 듣는 사람이 없는데 AI 가 답을 이어 가면 쓸모없이 돈다.
-                cancellationRegistry.cancel(turn.cancelled());
-                yield Verdict.refuse(MSG_CANCELLED);
-            }
-        };
+        if (!ChatTurnRegistry.APPROVED.equals(status) && !ChatTurnRegistry.REJECTED.equals(status)
+                && !ChatTurnRegistry.TIMEOUT.equals(status)) {
+            // 중지나 끊김이면 그 턴을 끝낸다. 듣는 사람이 없는데 AI 가 답을 이어 가면 쓸모없이 돈다.
+            cancellationRegistry.cancel(turn.cancelled());
+        }
+        return status;
     }
 
     private String waitFor(ChatTurn turn, CompletableFuture<String> future, OffsetDateTime expiresAt) {
-        long lastBeat = clock.millis();
-        while (true) {
-            try {
-                return future.get(sliceMillis, TimeUnit.MILLISECONDS);
-            } catch (TimeoutException e) {
-                // 아래에서 중지, 마감, 끊김을 본다
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                return ChatTurnRegistry.CANCELLED;
-            } catch (ExecutionException e) {
-                return ChatTurnRegistry.CANCELLED;
-            }
-            if (turn.cancelled().get()) return ChatTurnRegistry.CANCELLED;
-            if (!OffsetDateTime.now(clock).isBefore(expiresAt)) return ChatTurnRegistry.TIMEOUT;
-            if (clock.millis() - lastBeat >= keepAliveMillis) {
-                AtomicBoolean lost = new AtomicBoolean(false);
-                if (!turn.emit(new StreamEvent.KeepAlive(lost)) || lost.get()) return ChatTurnRegistry.CANCELLED;
-                lastBeat = clock.millis();
-            }
-        }
+        TurnWaiter.Result<String> r = waiter.await(turn, future, expiresAt);
+        return switch (r.end()) {
+            case DONE -> r.value();
+            case TIMEOUT -> ChatTurnRegistry.TIMEOUT;
+            case CANCELLED -> ChatTurnRegistry.CANCELLED;
+        };
     }
 
     /**
