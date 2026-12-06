@@ -122,6 +122,7 @@ bp-office 계약서 교차 검토(CR-064)는 같은 계약서 PDF 를 LLM_CALL �
 | 2026-12-05 12:26 | 쪽 그림 나눠 받기 커밋 51ef3865. PdfVisionResolverTest 16 통과. 96쪽을 다시 돌려 `images=96`, 80초(표 6) |
 | 2026-12-05 15:32 | Claude 연결 4건(34쪽, 6MB, 96쪽, 101쪽)은 로컬 시험용 계정 폴더의 주간 한도(`cli_account_limited`, 12/07 14:00 해제)에 걸렸다. 사용자 결정으로 다른 계정 토큰을 발급하지 않고 12/07(월) 14:00 이후 같은 연결로 진행한다. 13:07 의 work01 토큰 발급 승인은 이 결정으로 바뀌었다 |
 | 2026-12-07 07:44 | 59 api 반영(사용자 승인 07:42, dev ef965047, `./deploy.sh be`). 컨테이너 jar 지문이 맥 빌드와 같고 07:44:21 기동, 상한 환경변수 덮어쓰기 없음. bp_office 에 임시 워크플로우를 만들어 Claude 묶음(`cli-runner-bp-office-rr`)으로 34쪽 PDF 는 8초 완료(`제142조`, 표지 `은하수-7319`, 읽은 쪽 34), 101쪽 PDF 는 `attachment_too_large:measure=pages:value=101:limit=100` 로 4초 실패하고 api 기록에 실행기 호출 없음. 임시 워크플로우는 지웠다. Codex 묶음(`cli-runner-bp-office-codex`)은 계정 한도로 12/10 16:43 까지 막혀 59 에서 돌리지 못했다(Codex 경로는 로컬 표 2 ~ 6 으로 확인) |
+| 2026-12-07 08:00 | 통합시험 시험항목(영역 03 워크플로우 첨부 읽기, `tools/testbook/items/items_03.py`). IT-03-001 기대결과 3 을 `PDF 통째 <쪽 수>쪽` 으로, IT-03-002 를 3MB 초과 스캔 PDF 도 PDF 를 받는 연결에는 통째로 보내는 것으로 고쳤다. IT-03-003(Claude CLI 30쪽 초과 마지막 조항), IT-03-004(Codex CLI 모든 쪽 그림과 자르지 않은 글), IT-03-005 ~ 007(쪽 수, 글자 수, 크기 상한 초과 실패와 LLM_REQUEST 없음)을 더했다. 서식과 문구 검사 0. 판정용 서버 조회는 영역 03 전체에 아직 없다(시험준비 안 함) |
 
 로컬 확인 환경: 작업 폴더 jar(local, 18226), 맥 PG 테넌트 `cr219_local`, 사이드카(18227), 실행기 jar(17226, 이름 `cr226-runner`). 연결 `cr226-claude`(anthropic-cli, claude-sonnet-5-5), `cr226-codex`(codex-cli, gpt-6-astra), 각 연결 묶음에 단계 하나(LLM_CALL, `attachments: {{input.files}}`, 마지막 조항 조 번호와 본문, 확인 표지, 읽은 마지막 쪽을 답하게 함)인 워크플로우. 시험 PDF 는 한글 계약서 꼴로 만들고 마지막 조항에만 확인 표지를 넣었다.
 
