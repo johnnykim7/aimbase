@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { apiClient } from "../api/client";
+import { clearImpersonation, enterSoleActiveTenant } from "../lib/impersonation";
 
 export default function Login() {
   const navigate = useNavigate();
@@ -13,6 +14,7 @@ export default function Login() {
   useEffect(() => {
     localStorage.removeItem("access_token");
     localStorage.removeItem("tenant_id");
+    clearImpersonation();
   }, []);
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -21,10 +23,17 @@ export default function Login() {
     setLoading(true);
     try {
       const res = await apiClient.post("/auth/login", { email, password });
-      const { access_token, tenant_id } = res.data.data;
+      const { access_token, tenant_id, is_platform_admin } = res.data.data;
       localStorage.setItem("access_token", access_token);
       if (tenant_id) {
         localStorage.setItem("tenant_id", tenant_id);
+      }
+      if (is_platform_admin) {
+        try {
+          await enterSoleActiveTenant();
+        } catch {
+          // 로그인은 이미 됐으므로 바로 진입하지 못해도 관리자 화면으로 들어가고, 테넌트 관리에서 진입하면 그때 오류가 보인다.
+        }
       }
       navigate("/", { replace: true });
       window.location.reload();

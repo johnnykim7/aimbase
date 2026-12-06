@@ -13,7 +13,7 @@ export interface ImpersonateResponse {
 }
 
 export const platformApi = {
-  listTenants: (params?: { page?: number; size?: number; domain_app?: string }) =>
+  listTenants: (params?: { page?: number; size?: number; domain_app?: string; status?: Tenant["status"] }) =>
     apiClient.get<ApiResponse<PagedResponse<Tenant> | Tenant[]>>("/platform/tenants", { params }),
 
   getTenant: (id: string) =>
