@@ -1,11 +1,13 @@
 package com.platform.tool;
 
+import com.platform.orchestrator.screen.ScreenTools;
 import com.platform.tool.builtin.CompanyDbQueryTool;
 import com.platform.tool.builtin.CreateFileTool;
 import com.platform.tool.builtin.DataQueryTool;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Stream;
 
 /**
  * 실행기 통로 aimbase-data(/mcp-data)에 싣는 서버 도구(CR-183 BIZ-222, CR-182 3.2.2 BIZ-210).
@@ -14,11 +16,14 @@ import java.util.List;
  * /mcp 통로를 붙이지 않으므로, 대화에만 주는 도구는 모든 방식에 붙는 이 통로 하나에 함께 싣는다.
  * 서버가 실행기에 열 도구를 목록으로 보내고, 실행기는 같은 목록을 머리글로 돌려줘 서버가 그 도구만 부른다.
  * CR-215: 회사 시스템 DB 조회는 워크플로우 단계가 범위를 열었을 때만 단계가 직접 연다. 대화는 붙이지 않는다.
+ * CR-230: 화면 조작 도구 다섯은 화면 조작을 켠 위젯 대화에만 붙는다.
  */
 public final class DataChannelTools {
 
     /** 통로에 실을 수 있는 도구. 머리글과 허용 도구 이름의 순서도 이 순서다. */
-    public static final List<String> NAMES = List.of(DataQueryTool.NAME, CreateFileTool.NAME, CompanyDbQueryTool.NAME);
+    public static final List<String> NAMES = Stream.concat(
+            Stream.of(DataQueryTool.NAME, CreateFileTool.NAME, CompanyDbQueryTool.NAME),
+            ScreenTools.NAMES.stream()).toList();
 
     /** 목록을 싣지 않은 요청과 머리글. CR-183 만 반영된 서버나 실행기와 맞물리게 계산 도구 하나로 본다. */
     private static final List<String> DEFAULT = List.of(DataQueryTool.NAME);

@@ -762,24 +762,30 @@ public class OrchestratorEngine {
         final LLMAdapter interruptTarget = adapter;
         cancellationRegistry.onCancel(cancelled, () -> interruptTarget.interrupt(sessionId));
 
+        // CR-230: 화면 조작을 켠 턴은 화면 조작 도구가 이 턴의 위젯에 지시를 보내고 결과를 기다린다(BIZ-330)
         ChatTurnRegistry.ChatTurn chatTurn = chatTurnRegistry.open(
-                sessionId, ChatTurnRegistry.currentActor(), streamSink, cancelled);
+                sessionId, ChatTurnRegistry.currentActor(), streamSink, cancelled,
+                ChatFeatureSupport.screenActions(request));
 
         // CR-045 Phase 2-B: 도구 루프 통합 스트리밍
         LLMResponse finalResponse;
         boolean streamSuccess = false;
         // CR-183, CR-182: 계산 도구와 파일 만들기 붙이기. 판단은 비스트리밍 경로와 같다(BIZ-222, BIZ-210).
         boolean streamCliAdapter = com.platform.llm.adapter.ClaudeCliAdapter.runsToolsInRunner(adapter.getProvider());
-        com.platform.tool.ToolFilterContext streamToolFilter =
-                chatFeatures.attachDataTools(request, sessionId);
-        boolean streamDataQueryOnly = !request.actionsEnabled() && !streamCliAdapter
-                && ChatFeatureSupport.attachesDataQuery(streamToolFilter);
+        // CR-230: 화면 조작 도구 다섯은 도구를 끈 대화에도 붙는다(3.3)
+        com.platform.tool.ToolFilterContext streamToolFilter = ChatFeatureSupport.attachScreenTools(request,
+                chatFeatures.attachDataTools(request, sessionId), true);
+        boolean streamAttachedOnly = !request.actionsEnabled() && !streamCliAdapter
+                && (ChatFeatureSupport.attachesDataQuery(streamToolFilter)
+                    || ChatFeatureSupport.attachesScreen(streamToolFilter));
+        trimmedMessages = chatFeatures.withScreenGuide(trimmedMessages,
+                ChatFeatureSupport.attachesScreen(streamToolFilter));
         try {
-            if ((fileCreateToolGate.loop(request, streamCliAdapter) && toolRegistry.hasTools()) || streamDataQueryOnly) {
+            if ((fileCreateToolGate.loop(request, streamCliAdapter) && toolRegistry.hasTools()) || streamAttachedOnly) {
                 finalResponse = toolCallHandler.executeLoopStream(
                         adapter, resolvedModel, trimmedMessages,
                         streamModelConfig, sessionId, toolRegistry,
-                        loopToolFilter(request, streamToolFilter, streamDataQueryOnly),
+                        loopToolFilter(request, streamToolFilter, streamAttachedOnly),
                         request.toolChoice(), toolContext,
                         streamSinkWithCitations, cancelled);
             } else {
@@ -1218,13 +1224,14 @@ public class OrchestratorEngine {
     }
 
     /**
-     * 도구 고리에 넘길 거르기. 도구를 켜지 않은 대화는 계산 도구(CR-183)와 파일 만들기(CR-182)만 연다.
+     * 도구 고리에 넘길 거르기. 도구를 켜지 않은 대화는 이 요청에 붙인 도구(계산 도구 CR-183, 화면 조작 도구 CR-230)와
+     * 파일 만들기(CR-182)만 연다.
      */
     private com.platform.tool.ToolFilterContext loopToolFilter(ChatRequest request,
                                                               com.platform.tool.ToolFilterContext toolFilter,
-                                                              boolean dataQueryOnly) {
+                                                              boolean attachedOnly) {
         com.platform.tool.ToolFilterContext base = request.actionsEnabled() ? toolFilter
-                : dataQueryOnly ? ChatFeatureSupport.dataQueryOnly(toolFilter) : null;
+                : attachedOnly ? ChatFeatureSupport.attachedOnly(toolFilter) : null;
         return fileCreateToolGate.filter(request, base);
     }
 

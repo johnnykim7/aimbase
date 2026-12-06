@@ -90,6 +90,13 @@ public sealed interface StreamEvent {
     record ApprovalResolved(String approvalId, String status, String decidedAt) implements StreamEvent {}
 
     /**
+     * CR-230 PRD-680: 위젯에 화면 조작 하나를 시킨다. action 은 read, click, type, press, highlight.
+     * 위젯은 결과를 결과 API 로 보낸다. expiresAt 은 시간대를 포함한 ISO-8601.
+     */
+    record ScreenAction(String actionId, String action, Map<String, Object> args, boolean approved, int maxItems,
+                        String expiresAt, int timeoutSeconds) implements StreamEvent {}
+
+    /**
      * CR-185: 승인을 기다리는 동안 스트림이 살아 있게 하는 주석 줄. 보내지 못하면 받는 쪽이 lost 를 세운다.
      * 승인 관문은 그것으로 연결이 끊긴 것을 안다.
      */

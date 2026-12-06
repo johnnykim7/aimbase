@@ -7,6 +7,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -33,18 +34,40 @@ public class ChatTurnRegistry {
         private final String requester;
         private final Consumer<StreamEvent> sink;
         private final AtomicBoolean cancelled;
+        private final boolean screenActions;
         private final Set<UUID> waiting = ConcurrentHashMap.newKeySet();
+        private final Map<String, String> screenLabels = new ConcurrentHashMap<>();
 
-        ChatTurn(String sessionId, String requester, Consumer<StreamEvent> sink, AtomicBoolean cancelled) {
+        ChatTurn(String sessionId, String requester, Consumer<StreamEvent> sink, AtomicBoolean cancelled,
+                 boolean screenActions) {
             this.sessionId = sessionId;
             this.requester = requester;
             this.sink = sink;
             this.cancelled = cancelled;
+            this.screenActions = screenActions;
         }
 
         public String sessionId() { return sessionId; }
         public String requester() { return requester; }
         public AtomicBoolean cancelled() { return cancelled; }
+
+        /** CR-230 BIZ-330: 붙이는 앱이 화면 조작을 켠 위젯 대화 턴인지. */
+        public boolean screenActions() { return screenActions; }
+
+        /** CR-230: 마지막으로 받은 화면 상태의 요소 이름. 승인 카드에 누를 곳을 번호 대신 이름으로 보인다. */
+        public void rememberScreenLabels(Map<String, String> labels) {
+            screenLabels.clear();
+            screenLabels.putAll(labels);
+        }
+
+        public String screenLabel(String ref) {
+            return ref == null ? null : screenLabels.get(ref);
+        }
+
+        /** 보내다 실패하면 false. 스트림이 끊긴 것으로 본다. */
+        public boolean send(StreamEvent event) {
+            return emit(event);
+        }
 
         /** 보내다 실패하면 false. 스트림이 끊긴 것으로 본다. */
         boolean emit(StreamEvent event) {
@@ -72,7 +95,12 @@ public class ChatTurnRegistry {
     private final ConcurrentHashMap<UUID, CompletableFuture<String>> decisions = new ConcurrentHashMap<>();
 
     public ChatTurn open(String sessionId, String requester, Consumer<StreamEvent> sink, AtomicBoolean cancelled) {
-        ChatTurn turn = new ChatTurn(sessionId, requester, sink, cancelled);
+        return open(sessionId, requester, sink, cancelled, false);
+    }
+
+    public ChatTurn open(String sessionId, String requester, Consumer<StreamEvent> sink, AtomicBoolean cancelled,
+                         boolean screenActions) {
+        ChatTurn turn = new ChatTurn(sessionId, requester, sink, cancelled, screenActions);
         ChatTurn previous = turns.put(sessionId, turn);
         if (previous != null) release(previous);
         return turn;

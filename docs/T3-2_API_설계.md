@@ -4098,11 +4098,11 @@ data: {"approval_id": "5d0c2a7e-...", "status": "approved", "decided_at": "2026-
 
 ```
 event: screen_action
-data: {"action_id": "9b1f3c4e-...", "tool_use_id": "toolu_01B...", "action": "click", "args": {"ref": "e17"}, "approved": false, "max_items": 300, "expires_at": "2026-12-06T15:10:27+09:00", "timeout_seconds": 15}
+data: {"action_id": "9b1f3c4e-...", "action": "click", "args": {"ref": "e17"}, "approved": false, "max_items": 300, "expires_at": "2026-12-06T15:10:27+09:00", "timeout_seconds": 15}
 ```
 
 - `action` 은 read, click, type, press, highlight. `approved` 는 승인을 받은 뒤 다시 보내는 누르기에만 참이다
-- 승인은 CR-185 의 `approval_required`, `approval_resolved` 그대로다. 카드의 `tool_name` 은 `screen_click`, `description` 은 「화면 누르기」다
+- 승인은 CR-185 의 `approval_required`, `approval_resolved` 그대로다. 카드의 `tool_name` 은 `screen_click` 이고 `description` 은 비운다. 위젯이 `screen_click` 카드에 「화면 누르기」 를 붙인다. `input` 은 `label`(누를 요소 이름)과 `reason` 이다
 
 ### 화면 조작 결과 [PRD-680, PRD-682]
 

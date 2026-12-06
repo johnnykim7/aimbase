@@ -66,9 +66,16 @@ public record ChatRequest(
      * @param questionDisplay 이어보기 화면에 보일 질문 글과 첨부({@code text}, {@code attachments})
      * @param widget          CR-179: 위젯 토큰 요청인지. 내 선호와 자동 기억은 위젯 사용자에게만 쓴다(BIZ-180)
      * @param screenKey       CR-194: 대화를 처음 저장할 때 남길 화면 키(BIZ-277). 없으면 null
+     * @param screenActions   CR-230: 붙이는 앱이 화면 조작을 켠 요청인지(BIZ-330)
      */
     public record WidgetTurn(String ownerRef, java.util.UUID chatProjectId,
-                             java.util.Map<String, Object> questionDisplay, boolean widget, String screenKey) {
+                             java.util.Map<String, Object> questionDisplay, boolean widget, String screenKey,
+                             boolean screenActions) {
+
+        public WidgetTurn(String ownerRef, java.util.UUID chatProjectId,
+                          java.util.Map<String, Object> questionDisplay, boolean widget, String screenKey) {
+            this(ownerRef, chatProjectId, questionDisplay, widget, screenKey, false);
+        }
 
         public WidgetTurn(String ownerRef, java.util.UUID chatProjectId,
                           java.util.Map<String, Object> questionDisplay, boolean widget) {
