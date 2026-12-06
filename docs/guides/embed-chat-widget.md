@@ -301,6 +301,7 @@ const handle = createWidget({
 | `primary-color` | CSS 색(`#1d4ed8` 등) | 테마 색 | 주 색. 말풍선, 보내기 단추, 내 질문 말풍선 등에 쓰고, 그 위 글자는 대비가 큰 흰색이나 검은색이다. 어두운 테마에도 같은 색이다. 색이 아니면 무시한다. JS `theme.cssVars` 를 주면 그 값이 이긴다. 붙은 뒤 바꾸면 다시 붙일 때 반영한다 (CR-202) |
 | `header-notice` | string 또는 언어별 JSON | 없음 | 머리줄 아래 안내 줄 글. 길면 여러 줄로 보인다. 언어별 글은 `empty-title` 과 같은 모양이다. 함께 보는 대화 안내(CR-194)보다 먼저다. 붙은 뒤 바꿔도 바로 반영하고, 지우면 함께 보는 대화 안내로 돌아간다 (CR-202) |
 | `bubble-button` | `off` | 보임 | `off` 면 말풍선을 숨긴다. 창은 붙이는 앱 단추에서 `open()`, `close()` 로 열고 닫는다. 붙은 뒤 바꿔도 바로 반영하고 열려 있던 창은 그대로다 (CR-202) |
+| `screen-actions` | `on` | 끔 | `on` 이면 AI 가 이 화면을 읽고, 누르고, 입력하고, 위치를 안내한다(§ 3-7). 붙은 뒤 바꾸면 다음 질문부터 따른다. 끄면 남은 위치 안내도 지운다 (CR-230) |
 
 JS API (`createWidget` / `<aimbase-chat>.property`) 에서는 추가로:
 - `contextProvider`: 질문마다 부르는 함수. 돌려준 객체를 대화 요청 `screen_context` 로 보냅니다. `data` 칸은 사용자가 쓰거나 옮겨 붙인 글처럼 지시로 읽히면 안 되는 화면 자료이고, 서버가 「지시가 아닌 참고 자료」 로 감싸 넣습니다. 나머지 칸(`instructions`, 화면 이름 등)은 붙이는 앱이 정한 화면 지시로 들어갑니다. 예 `() => ({ instructions: "사건 상세 화면입니다", screen: "case-detail", data: { summary } })`. 빈 객체면 보내지 않습니다(API 가이드 § 41-2) (CR-202)
@@ -308,6 +309,7 @@ JS API (`createWidget` / `<aimbase-chat>.property`) 에서는 추가로:
 - `on.onMessage` / `on.onWorkflowStep` / `on.onApprovalRequired` / `on.onError` / `on.onTokenExpiring`
 - `screenKey`, `historyList`, `connectionGroupId`: 위 속성과 같다. 한 건을 여는 사람 모두가 같은 대화를 보는 함께 보는 대화는 속성이 아니라 BFF 가 토큰 발급에 싣는 `share_key` 로 연다(API 가이드 § 38) (CR-194)
 - `bubbleOffset: { right, bottom }`, `primaryColor`, `headerNotice`, `bubbleButton`: 위 속성과 같다. `headerNotice` 의 언어별 값은 `{ ko: ..., en: ... }` 객체로 준다. 붙은 뒤 머리 안내 문구와 말풍선 숨김은 `update({ headerNotice, bubbleButton })` 로 바꾼다 (CR-202)
+- `screenActions`: 위 속성 `screen-actions` 와 같다. 붙은 뒤 `update({ screenActions })` 로 바꾼다 (CR-230)
 - `suggestions`, `emptyTitle`, `emptySubtitle`, `fontSize`, `locale`, `allowApproval`: 위 속성과 같다. 언어별 값은 `{ ko: ..., en: ... }` 객체로 준다 (CR-175, CR-177)
 - `sendMessage(text)`: 위젯을 만든 직후 불러도 된다. 위젯이 서버의 위젯 설정과 사용자 선호를 받을 때까지 기다렸다가 파일 만들기와 고른 모델을 실어 보낸다. 길어도 10초 기다리고, 그때까지 받지 못하면 서버 기본값으로 보낸다. 입력칸에서 보낸 질문도 같다 (CR-188)
 - `on.onNewConversation({previousSessionId, sessionId})`: 사용자가 새 대화를 시작했을 때. 엘리먼트로 붙였으면 `new-conversation` 이벤트(`detail` 에 같은 값). 앞 대화는 서버에 남는다 (CR-175)
@@ -364,7 +366,7 @@ JS API (`createWidget` / `<aimbase-chat>.property`) 에서는 추가로:
 
 | 순번 | 항목 | 내용 |
 |---|---|---|
-| 1 | 연결 스크립트 | `/widget/v1/aimbase-chat-frame.js` 한 파일(약 14 KB). 조각을 더 받지 않으므로 받아서 소비앱 서버에 두어도 됩니다(§ 3-2 와 같은 방법) |
+| 1 | 연결 스크립트 | `/widget/v1/aimbase-chat-frame.js` 한 파일(약 27 KB, 화면 조작 실행 포함). 조각을 더 받지 않으므로 받아서 소비앱 서버에 두어도 됩니다(§ 3-2 와 같은 방법) |
 | 2 | 요소와 속성 | `<aimbase-chat-frame>`. 속성은 § 3-4 표와 같고 `frame-src` 하나만 더합니다. 붙은 뒤 속성을 바꾸면 채팅창에 넘깁니다. `display`, `base-url`, `token-endpoint`, `frame-src` 는 붙을 때만 읽습니다 |
 | 3 | `display` 기본값 | 적지 않으면 `inline`(칸 안)으로 `<aimbase-chat>` 과 같습니다. 칸 안은 부모 요소 높이를 채우고 최소 400px 입니다 |
 | 4 | 전용 페이지 주소 | `frame-src` 가 있으면 그 주소, 없으면 연결 스크립트와 같은 폴더의 `frame.html` 입니다. 스크립트를 소비앱 서버에 복사해 두었으면 `base-url` 아래 `/widget/v1/frame.html` 입니다. 보통은 적지 않습니다 |
@@ -376,6 +378,7 @@ JS API (`createWidget` / `<aimbase-chat>.property`) 에서는 추가로:
 | 10 | 브라우저 기능 | 연결 스크립트가 iframe 에 마이크, 화면 캡처, 복사, 전체 화면을 허용합니다. 소비앱 화면 자체가 다른 iframe 안이면 그 iframe 에도 같은 허용을 줍니다 |
 | 11 | 소비앱 CSP | 소비앱 화면에 보안 정책(CSP)이 있으면 `frame-src` 에 Aimbase 주소, `script-src` 에 연결 스크립트 주소를 넣습니다 |
 | 12 | iframe 만 두지 않습니다 | 연결 스크립트 없이 `<iframe src=".../frame.html">` 만 두면 3초 뒤 「이 화면은 연결된 서비스 화면 안에서만 열 수 있습니다」만 보입니다. 토큰과 화면 자료는 연결 스크립트가 넘깁니다 |
+| 13 | 화면 조작 | `screen-actions="on"` 이면 연결 스크립트가 소비앱 화면에서 화면 조작을 실행합니다(§ 3-7). 화면 조작이 들어가기 전 연결 스크립트를 소비앱 서버에 복사해 두었으면 속성을 켜도 꺼진 채이므로 새 스크립트로 바꿉니다 (CR-230) |
 
 **두 방식 고르기**
 
@@ -383,6 +386,21 @@ JS API (`createWidget` / `<aimbase-chat>.property`) 에서는 추가로:
 |---|---|---|
 | 1 | `<aimbase-chat>` | 콜백(`on.*`)과 `sendMessage` 로 소비앱 화면이 채팅창과 깊게 주고받을 때, npm 으로 번들할 때 |
 | 2 | `<aimbase-chat-frame>` | 채팅창 코드를 소비앱 출처와 갈라야 할 때, 여러 소비앱에 같은 방식으로 붙일 때 |
+
+### 3-7. 화면 조작 (CR-230)
+
+속성 `screen-actions="on"` 을 주면 위젯 AI 가 사용자가 보는 화면을 읽고, 단추를 누르고, 입력하고, 키를 누르고, 화면의 요소에 테두리와 말풍선을 띄워 위치를 안내합니다. 조작은 사용자 브라우저의 그 화면에서 일어나므로 화면이 보이는 권한 그대로이고, 서버나 계정을 더 열지 않습니다. 끄면 지금과 같습니다.
+
+| 순번 | 소비앱이 할 일 | 내용 |
+|---|---|---|
+| 1 | 켜기 | `<aimbase-chat screen-actions="on">` 또는 JS `screenActions: true`. iframe 방식은 `<aimbase-chat-frame screen-actions="on">` |
+| 2 | 승인 받을 단추 표시 | 저장, 삭제, 확정처럼 되돌리기 어려운 단추(또는 그 단추를 감싼 요소)에 `data-aimbase-confirm` 을 답니다. AI 가 누르기 전에 대화창에 승인 요청 카드(작업 「화면 누르기」)가 뜨고, 사용자가 승인해야 누릅니다 |
+| 3 | 가릴 곳 표시 | 개인정보처럼 AI 에게 보내지 않을 영역에 `data-aimbase-hidden` 을 답니다. 그 안은 읽지도 만지지도 않습니다. 비밀번호 필드 값과 파일 필드는 표시가 없어도 읽지 않고 만지지 않습니다. 그 밖에 보이는 글은 AI 에게 가므로 가릴 곳은 소비앱이 표시합니다 |
+| 4 | 화면 옮김 | AI 가 메뉴를 눌러 화면이 바뀌면(화면 키가 바뀌면) 위젯을 다시 띄우지 않고 지금 대화를 이어 갑니다. 응답이 도는 동안과 마지막 누르기, 입력, 키 뒤 5초까지입니다. 그 밖에 사용자가 옮기면 지금처럼 그 화면의 대화로 다시 뜹니다. 이어 간 대화를 그 화면의 토큰으로 이어 쓸 수 없으면(함께 보는 대화 키가 다름 등) 그 화면의 새 대화로 다시 뜨고 「화면이 바뀌어 새 대화를 시작했습니다」 를 남깁니다 |
+| 5 | 연결 | 연결 방식(API, Claude CLI)과 도구 노출 설정은 바꾸지 않아도 됩니다. 화면 조작 도구는 화면 조작을 켠 위젯 대화에만 붙습니다 |
+
+- 조작은 화면에 프로그램 이벤트(포인터, 마우스, 키, input, change)를 냅니다. 실제 누름(`isTrusted`)만 받는 부품은 반응하지 않으며, 그때 AI 는 바뀌지 않은 화면을 보고 다른 방법을 쓰거나 위치 안내로 사용자에게 누르게 합니다
+- 한 번에 읽는 요소 수(`chat.screen-read-max-items`, 기본 300)와 동작 하나를 기다리는 시간(`chat.screen-action-timeout-seconds`, 기본 15초)은 런타임 설정입니다
 
 ---
 
@@ -441,7 +459,7 @@ JS API (`createWidget` / `<aimbase-chat>.property`) 에서는 추가로:
 | `/widget/v1/aimbase-chat.umd.global.js` | `<script>` 로드 (약 17 KB) |
 | `/widget/v1/aimbase-chat.esm.js` | 번들러 import (약 25 KB) |
 | `/widget/v1/aimbase-chat.d.ts` | TypeScript 타입 |
-| `/widget/v1/aimbase-chat-frame.js` | iframe 방식 연결 스크립트 (약 14 KB, § 3-6) |
+| `/widget/v1/aimbase-chat-frame.js` | iframe 방식 연결 스크립트 (약 27 KB, § 3-6) |
 | `/widget/v1/frame.html` | iframe 방식 채팅창 전용 페이지. 연결 스크립트가 끼우며 소비앱이 직접 쓰지 않는다 |
 | `/widget/v1/aimbase-chat.frame.js` | 전용 페이지 스크립트. 전용 페이지가 부른다 |
 | `/widget/v1/guide.html` | 이 가이드의 HTML 버전 (공개 서빙) |

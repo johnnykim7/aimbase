@@ -1,6 +1,6 @@
 # 채팅 위젯 틀 사용법
 
-> 문서 버전: 1.11 | 최종 수정: 2026-11-13 | 관련 CR: CR-177, CR-178, CR-183, CR-185, CR-186
+> 문서 버전: 1.12 | 최종 수정: 2026-12-06 | 관련 CR: CR-177, CR-178, CR-183, CR-185, CR-186, CR-230
 
 채팅 위젯(`packages/chat-widget-embed`)에 기능을 붙이는 건이 지켜야 할 약속이다. CR-178 ~ CR-186 이 같은 위젯을 동시에 고치므로, 각 건은 아래 자리에 자기 기능을 등록만 하고 위젯 본체(`src/widget.ts`)와 틀(`src/frame/`)은 고치지 않는다.
 
@@ -80,8 +80,10 @@ export const exportChat: WidgetFeature = {
 | 12 | 대화 동작 | `ctx.chat.send`, `abort`, `open`, `selectModel`, `setThinking`, `setTitle`, `newConversation`, `attach`, `attachUploaded`, `checkAttachment`, `addRequestFields` | CR-178, CR-179, CR-181, CR-186 등 |
 | 13 | 서버 호출 | `ctx.api.request(method, path, body?)`, `requestBlob(method, path, body?, { signal }?)`, `hasScope`, `hasUserRef`, `wsUrl` | 서버를 부르는 건, CR-180 그림과 원본 파일, CR-185 승인 단추, CR-186 음성 대화 |
 | 14 | 덮개, 토스트, Esc, 글자 크기 | `ctx.ui.layer`, `toast`, `notice`, `onEscape`, `fontSize`, `setFontSize` | 필요한 건 |
-| 15 | 머리줄 제목 표시 | `ctx.ui.header.setTitleTag(spec)` | CR-178 프로젝트 표시 |
+| 15 | 머리줄 제목 표시 | `ctx.ui.header.setTitleTag(spec)`, `setStatusTag(spec)` | CR-178 프로젝트 표시, CR-230 「화면 조작 중」 |
 | 16 | 위젯 설정 읽기 | `ctx.widgetSettings()`, `ctx.connectionId()`, `ctx.allowApproval()`, 알림 `settingsLoaded` | CR-184 그림 만들기 보이기, CR-185 승인 단추 |
+| 17 | 응답 안 도구 줄 이름 | `ctx.ui.answer.addToolLabel(labeler)` | CR-230 화면 조작 도구 |
+| 18 | 붙이는 앱 화면 조작 | `ctx.screen.enabled()`, `run(req)`, `clearHighlight()`, `holdScreenKey(fn)` | CR-230 화면 조작 |
 
 ### 3.1 + 메뉴와 더 보기 메뉴
 
@@ -323,6 +325,9 @@ interface ConversationView {
 - `ctx.ui.toast(text)` 는 잠깐 보이는 알림, `ctx.ui.notice(text)` 는 대화 칸 회색 줄이다.
 - `ctx.ui.fontSize()` 는 지금 글자 크기(`small`, `medium`, `large`), `ctx.ui.setFontSize(size)` 는 바꾸고 그 브라우저에 기억한다.
 - `ctx.ui.header.setTitleTag({ text, icon?, onClick? })` 는 머리줄 제목 오른쪽에 작은 꼬리표를 단다. `null` 이면 뗀다. `onClick` 이 없으면 누를 수 없는 표시다. 글은 부르는 건이 지금 언어로 주고, 언어가 바뀌면 다시 부른다.
+- `ctx.ui.header.setStatusTag(spec)` 는 잠깐 보이는 상태 꼬리표다(CR-230 「화면 조작 중」). 있는 동안 제목 꼬리표 자리에 대신 보이고, `null` 이면 그 자리의 제목 꼬리표가 다시 보인다. 제목 꼬리표를 쓰는 건(프로젝트 표시)과 자리를 다투지 않는다.
+- `ctx.ui.answer.addToolLabel((name, input) => ({ name, arg?, hideOutput? }) | null)` 는 응답 안 도구 줄의 이름을 정한다(CR-230). `name` 은 서버가 준 도구 이름 그대로(`mcp__aimbase-data__screen_click` 처럼 접두어가 붙을 수 있다)다. 모르는 도구면 `null` 을 돌려준다. 먼저 건 것부터 묻고, 그릴 때마다 물어 지금 언어로 보인다. `arg` 가 없으면 입력의 첫 값을 보이고, `hideOutput` 이 참이면 성공한 결과 글을 숨긴다(실패한 결과는 보인다). 지난 대화의 도구 줄은 입력이 없어 `input` 이 비어 온다.
+- `ctx.screen` 은 붙이는 앱 화면 조작이다(CR-230). `enabled()` 는 붙이는 앱이 `screen-actions="on"` 으로 켰고 실행할 길이 있을 때 참이다(iframe 방식은 붙이는 쪽 스크립트가 받을 수 있다고 알렸을 때). `run({ action, args, approved, maxItems })` 는 위젯이 붙은 문서에서, iframe 방식이면 부모 화면에서 실행하고 결과(`done`, `failed`, `needs_approval`)를 돌려준다. 꺼져 있으면 `not_allowed` 다. `clearHighlight()` 는 위치 안내를 지운다. `holdScreenKey(fn)` 은 화면 키가 바뀔 때 위젯을 다시 띄우지 않고 지금 대화를 이어 갈지 묻는 함수를 하나 건다. 참이면 화면 키만 바꾸고, 그 대화의 질문이 403 이면 위젯 본체가 그 화면의 토큰과 새 대화로 다시 띄운다.
 
 ## 4. 이 문서에 없는 자리가 필요할 때
 

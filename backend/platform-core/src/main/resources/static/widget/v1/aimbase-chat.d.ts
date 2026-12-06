@@ -14,6 +14,35 @@ interface StringPack<S> {
 }
 
 /**
+ * CR-230: 붙이는 앱 화면에서 AI 의 화면 지시를 실행한다(PRD-680, PRD-681). 위젯이 붙은 문서에서 돈다.
+ * iframe 방식에서는 붙이는 쪽 스크립트(frame-host)가 같은 코드를 쓴다. 위젯 본체를 끌어오지 않는다.
+ *
+ * 조작은 프로그램 이벤트(포인터, 마우스, 키, input, change)로만 한다. 12/06 시험에서 백오피스2 주문 관리 화면의
+ * 입력, 선택 목록, 달력, 탭, 조회, 팝업, 메뉴 이동이 이 방식으로 사람이 한 것처럼 동작했다.
+ */
+type ScreenActionName = "read" | "click" | "type" | "press" | "highlight";
+type ScreenErrorCode = "not_found" | "disabled" | "not_allowed" | "no_option" | "failed";
+interface ScreenRequest {
+    action: ScreenActionName;
+    args: Record<string, unknown>;
+    /** 승인을 받은 뒤 다시 보낸 누르기면 참. 승인 표시 요소도 누른다 */
+    approved: boolean;
+    /** 화면 상태 하나에 싣는 요소 최대 개수 */
+    maxItems: number;
+}
+type ScreenOutcome = {
+    status: "done";
+    result: Record<string, unknown>;
+} | {
+    status: "failed";
+    code: ScreenErrorCode;
+    message?: string;
+} | {
+    status: "needs_approval";
+    label: string;
+};
+
+/**
  * Aimbase Chat Widget — 공개 타입
  */
 
@@ -58,6 +87,14 @@ interface FrameBridge {
         setExpanded(v: boolean): void;
         viewportChanged(): void;
     }): void;
+    /**
+     * CR-230: 부모 화면에서 화면 조작을 실행하는 길. 부모 화면의 붙이는 쪽 스크립트가 화면 조작을 받을 수 있을 때만
+     * 있다(init 의 screen). 없으면 속성 screen-actions 를 켜도 화면 조작은 꺼진 채다
+     */
+    screen?: {
+        run(req: ScreenRequest): Promise<ScreenOutcome>;
+        clearHighlight(): void;
+    };
 }
 interface Citation {
     index?: number;
@@ -192,6 +229,11 @@ interface WidgetOptions {
     bubbleButton?: boolean;
     /** 위젯 안에서 승인과 거절 단추를 둘지. 기본 true(CR-185). false 면 붙이는 앱이 onApprovalRequired 로 자기 결재 화면을 쓴다 */
     allowApproval?: boolean;
+    /**
+     * CR-230: AI 가 이 화면을 읽고 누르고 입력하고 위치를 안내한다(PRD-680). 기본 false. 요소에 data-aimbase-hidden 을
+     * 달면 그 안은 읽지도 만지지도 않고, data-aimbase-confirm 을 달면 누르기 전에 승인 요청 카드로 묻는다
+     */
+    screenActions?: boolean;
     theme?: {
         mode?: "light" | "dark" | "auto";
         cssVars?: Record<string, string>;
@@ -243,6 +285,8 @@ interface WidgetUpdate {
     headerNotice?: LocalizedText | null;
     /** CR-202 */
     bubbleButton?: boolean;
+    /** CR-230 */
+    screenActions?: boolean;
 }
 interface WidgetHandle {
     open(): void;
@@ -251,6 +295,11 @@ interface WidgetHandle {
     isOpen(): boolean;
     /** CR-194: 다음 질문부터 바뀐 옵션을 쓴다 */
     update(patch: WidgetUpdate): void;
+    /**
+     * CR-230 BIZ-336: 화면 키가 바뀌었을 때 위젯을 다시 띄우지 않고 지금 대화를 이어 갈지. AI 가 화면을 옮기는 중이면
+     * 화면 키만 바꾸고 참을 돌려준다. 거짓이면 붙이는 쪽이 CR-194 계약 6-1 대로 다시 띄운다
+     */
+    keepScreenKey(next: string | null): boolean;
     sendMessage(text: string): Promise<void>;
     abort(): Promise<void>;
     subscribeWorkflow(runId: string): () => void;
@@ -303,6 +352,8 @@ declare class AimbaseChatElement extends HTMLElement {
      * 토큰과 대화로 위젯을 다시 띄운다(응답 멈춤, 토큰 다시 받기, 위젯 설정 다시 읽기). 열려 있던 창은 연 채로 둔다.
      * 연결, 계정 묶음, 대화 목록 끄기, 첫 화면 안내 줄은 그 자리에서 바꾼다. 그 밖의 속성은 지금처럼 붙을 때만 읽는다.
      * CR-202: 머리 안내 문구와 말풍선 숨김도 그 자리에서 바꾼다. 말풍선 여백과 주 색은 붙을 때만 읽는다.
+     * CR-230: AI 가 화면을 옮기는 중에 바뀐 화면 키는 위젯을 다시 띄우지 않고 지금 대화를 이어 간다(BIZ-336).
+     * 화면 조작 켜기도 그 자리에서 바꾼다.
      */
     attributeChangedCallback(name: string, oldValue: string | null, newValue: string | null): void;
     connectedCallback(): void;
@@ -453,6 +504,18 @@ interface MarkdownExtensionSpec {
     id: string;
     extension: TokenizerAndRendererExtension;
 }
+/**
+ * CR-230: 응답 안 도구 줄의 이름과 입력 요약. 도구 이름(접두어 붙은 이름 그대로)과 입력을 받아 돌려준다.
+ * 이 기능이 모르는 도구면 null 이다
+ */
+interface ToolLabel {
+    name: string;
+    /** 이름 옆 회색 글. 없으면 입력의 첫 값 */
+    arg?: string;
+    /** 참이면 성공한 결과의 글을 보이지 않는다. 실패한 결과는 보인다 */
+    hideOutput?: boolean;
+}
+type ToolLabeler = (name: string, input: Record<string, unknown> | undefined) => ToolLabel | null;
 interface TitleTagSpec {
     text: string;
     icon?: string;
@@ -609,9 +672,16 @@ interface WidgetContext {
             addArtifactOpener(spec: ArtifactOpenerSpec): void;
             addArtifactAction(spec: ArtifactActionSpec): void;
             addMarkdownExtension(spec: MarkdownExtensionSpec): void;
+            /** CR-230: 도구 줄 이름. 먼저 건 것부터 묻고 처음 돌려준 이름을 쓴다 */
+            addToolLabel(labeler: ToolLabeler): void;
         };
         header: {
             setTitleTag(spec: TitleTagSpec | null): void;
+            /**
+             * CR-230: 잠깐 보이는 상태 꼬리표(「화면 조작 중」 등). 있는 동안 제목 꼬리표 자리에 대신 보이고, null 이면 제목 꼬리표로
+             * 돌아간다
+             */
+            setStatusTag(spec: TitleTagSpec | null): void;
             /** CR-194: 머리줄 아래 회색 띠 한 줄. null 이면 없앤다. 언어가 바뀌면 다시 부른다 */
             setNotice(text: (() => string) | null): void;
             /** CR-194: 머리줄 새 대화 단추 */
@@ -665,6 +735,18 @@ interface WidgetContext {
         /** CR-194: 질문 수정과 다시 생성을 그 질문에 둘지. 거짓이면 숨긴다. null 이면 위젯 기본 */
         setRewindGuard(allow: ((q: QuestionView) => boolean) | null): void;
     };
+    /** CR-230: 붙이는 앱 화면 조작(PRD-680). 위젯이 붙은 문서나, iframe 방식이면 부모 화면에서 돈다 */
+    screen: {
+        /** 붙이는 앱이 화면 조작을 켰고 실행할 길이 있으면 참 */
+        enabled(): boolean;
+        run(req: ScreenRequest): Promise<ScreenOutcome>;
+        clearHighlight(): void;
+        /**
+         * 화면 키가 바뀔 때 위젯을 다시 띄우지 않고 지금 대화를 이어 갈지 묻는 함수를 건다(BIZ-336). 참을 돌려주면 이어 간다.
+         * 하나만 건다. null 이면 뗀다
+         */
+        holdScreenKey(hold: (() => boolean) | null): void;
+    };
     api: {
         /** body 가 FormData 면 multipart 로 그대로, 그 밖에는 JSON 으로 싣는다 */
         request<R>(method: string, path: string, body?: unknown): Promise<R>;
@@ -710,6 +792,8 @@ declare class TokenStore {
     ensureLoaded(): Promise<void>;
     private refresh;
     private scheduleRefresh;
+    /** 받아 둔 토큰을 버린다. 다음 getToken() 이 새로 받는다(CR-230 BIZ-336: 화면이 바뀐 뒤 그 화면의 토큰) */
+    reset(): void;
     destroy(): void;
 }
 

@@ -16,6 +16,8 @@ import type {
   ConversationView,
   QuestionView,
   TitleTagSpec,
+  ToolLabel,
+  ToolLabeler,
   WidgetContext,
   WidgetEvents,
 } from "./frame/context";
@@ -37,6 +39,7 @@ import { FrameHeaderDrag } from "./frame/frame-drag";
 import { FIRST_SEND_WAIT_MS, StartupGate } from "./frame/startup-gate";
 import { LatestLoad } from "./frame/latest-load";
 import { isolateHost } from "./frame/host-isolation";
+import { ScreenAgent, type ScreenOutcome, type ScreenRequest } from "./frame/screen-agent";
 import { bubbleOffset, floatingAnchor, headerNoticeText, normalizeCssColor, primaryColorCss } from "./frame/widget-look";
 import { icon } from "./icons";
 import { createMarked, renderRichInto } from "./rich-render";
@@ -70,6 +73,8 @@ const TEXTAREA_MAX_PX = 180;
 const PIN_THRESHOLD_PX = 48;
 const TITLE_MAX_CHARS = 60;
 const TOOL_OUTPUT_EXCERPT = 120;
+/** CR-230 BIZ-336: 이어 간 대화를 그 화면의 토큰이 이어 쓸 수 없을 때 대화 요청이 받는 상태 */
+const HTTP_FORBIDDEN = 403;
 const DEFAULT_COMMENT_MAX = 500;
 const FONT_STORAGE_KEY = "aimbase-chat:font-size";
 const FONT_SIZES: FontSize[] = ["small", "medium", "large"];
@@ -154,6 +159,8 @@ function guarded<R>(what: string, fn: () => R): R | undefined {
 interface ToolStep {
   id?: string;
   name: string;
+  /** CR-230: 도구 줄 이름을 기능이 정할 때 쓴다. 지난 대화의 도구는 이름만 있다 */
+  input?: Record<string, unknown>;
   arg: string;
   status: "running" | "done" | "failed";
   output?: string;
@@ -376,6 +383,14 @@ export function createWidget(initialOptions: WidgetOptions): WidgetHandle {
   const escapeHandlers: Array<() => boolean> = [];
   let composerMode: ComposerModeSpec | null = null;
   let titleTag: TitleTagSpec | null = null;
+  /** CR-230: 있는 동안 제목 꼬리표 자리에 대신 보인다 */
+  let statusTag: TitleTagSpec | null = null;
+  const toolLabelers: ToolLabeler[] = [];
+  /** CR-230: 위젯이 붙은 문서에서 화면 조작을 실행한다. iframe 방식이면 부모 화면이 실행하므로 쓰지 않는다 */
+  let screenAgent: ScreenAgent | null = null;
+  let screenKeyHold: (() => boolean) | null = null;
+  /** CR-230 BIZ-336: 화면 키가 바뀐 뒤 지금 대화를 이어 가는 중. 그 대화의 질문이 403 이면 그 화면의 새 대화로 다시 뜬다 */
+  let screenKeyKept = false;
   // CR-194: 함께 보는 대화
   let asker: Asker | null = null;
   let rewindGuard: ((q: QuestionView) => boolean) | null = null;
@@ -420,7 +435,8 @@ export function createWidget(initialOptions: WidgetOptions): WidgetHandle {
   titleTagEl.type = "button";
   titleTagEl.hidden = true;
   titleTagEl.addEventListener("click", () => {
-    if (titleTag?.onClick) guarded("title tag click", () => titleTag?.onClick?.());
+    const shown = statusTag ?? titleTag;
+    if (shown?.onClick) guarded("title tag click", () => shown.onClick?.());
   });
   titleWrap.append(titleEl, titleTagEl);
   const newBtn = iconButton("pen", T.newConversation);
@@ -641,17 +657,18 @@ export function createWidget(initialOptions: WidgetOptions): WidgetHandle {
   }
 
   function renderTitleTag(): void {
+    const tag = statusTag ?? titleTag;
     titleTagEl.innerHTML = "";
-    titleTagEl.hidden = !titleTag;
-    if (!titleTag) return;
-    if (titleTag.icon) {
+    titleTagEl.hidden = !tag;
+    if (!tag) return;
+    if (tag.icon) {
       const ic = el("span", "ttag-ic");
-      ic.innerHTML = titleTag.icon;
+      ic.innerHTML = tag.icon;
       titleTagEl.appendChild(ic);
     }
-    titleTagEl.appendChild(el("span", "", titleTag.text));
-    titleTagEl.title = titleTag.text;
-    titleTagEl.disabled = !titleTag.onClick;
+    titleTagEl.appendChild(el("span", "", tag.text));
+    titleTagEl.title = tag.text;
+    titleTagEl.disabled = !tag.onClick;
   }
 
   function nearBottom(): boolean {
@@ -1036,10 +1053,22 @@ export function createWidget(initialOptions: WidgetOptions): WidgetHandle {
   function toolRow(step: ToolStep): HTMLDivElement {
     const row = el("div", "trow");
     row.appendChild(el("span", `dot${step.status === "running" ? " run" : step.status === "failed" ? " fail" : ""}`));
-    row.appendChild(el("span", "tn", prettyToolName(step.name)));
-    if (step.arg) row.appendChild(el("span", "ta", step.arg));
-    if (step.output) row.appendChild(el("span", "to", step.output));
+    const label = toolLabel(step);
+    row.appendChild(el("span", "tn", label?.name ?? prettyToolName(step.name)));
+    const arg = label?.arg ?? step.arg;
+    if (arg) row.appendChild(el("span", "ta", arg));
+    const hideOutput = label?.hideOutput === true && step.status !== "failed";
+    if (step.output && !hideOutput) row.appendChild(el("span", "to", step.output));
     return row;
+  }
+
+  /** CR-230: 기능이 정한 도구 줄 이름. 그릴 때마다 물어 지금 언어로 보인다 */
+  function toolLabel(step: ToolStep): ToolLabel | null {
+    for (const labeler of toolLabelers) {
+      const label = guarded("tool label", () => labeler(step.name, step.input));
+      if (label) return label;
+    }
+    return null;
   }
 
   function renderUser(turn: Turn, index: number): void {
@@ -1614,6 +1643,7 @@ export function createWidget(initialOptions: WidgetOptions): WidgetHandle {
     }
     prepare?.();
     events.emit("answerStart", answerView(turn, version));
+    let restartForScreen = false;
 
     try {
       const context = await resolveContext(options.contextProvider);
@@ -1642,6 +1672,7 @@ export function createWidget(initialOptions: WidgetOptions): WidgetHandle {
       version.errorCode = e instanceof WidgetApiError ? e.code : undefined;
       version.error = errorText(e);
       options.on?.onError?.(e as Error);
+      if (screenKeyKept && e instanceof WidgetApiError && e.status === HTTP_FORBIDDEN) restartForScreen = true;
     } finally {
       finishThinking(version);
       version.live = false;
@@ -1651,6 +1682,10 @@ export function createWidget(initialOptions: WidgetOptions): WidgetHandle {
       renderUser(turn, turns.indexOf(turn));
       scrollToBottom();
       events.emit("answerDone", answerView(turn, version));
+    }
+    if (restartForScreen) {
+      await restartOnScreen();
+      return version;
     }
     void loadFollowUps(turn, version);
     return version;
@@ -1695,6 +1730,7 @@ export function createWidget(initialOptions: WidgetOptions): WidgetHandle {
         const step: ToolStep = {
           id: d.tool?.id,
           name: d.tool?.name ?? "tool",
+          input: d.tool?.input,
           arg: summarizeInput(d.tool?.input),
           status: "running",
         };
@@ -2454,6 +2490,59 @@ export function createWidget(initialOptions: WidgetOptions): WidgetHandle {
     });
   }
 
+  // ── CR-230: 화면 조작 ─────────────────────────
+  /** 붙이는 앱이 켰고, iframe 방식이면 부모 화면의 붙이는 쪽 스크립트가 받을 수 있을 때 */
+  function screenEnabled(): boolean {
+    return options.screenActions === true && (!framed || !!framed.screen);
+  }
+
+  function ownScreenAgent(): ScreenAgent {
+    screenAgent ??= new ScreenAgent({
+      win: window,
+      isOwn: (node) => node === host || host.contains(node),
+      // 열린 위젯 창에 말풍선이 가리지 않게 한다. 닫힌 떠 있는 창은 말풍선 단추만 남는다
+      avoid: () => (panel.classList.contains("hidden") ? null : panel.getBoundingClientRect()),
+      closeLabel: () => T.close,
+    });
+    return screenAgent;
+  }
+
+  async function runScreen(req: ScreenRequest): Promise<ScreenOutcome> {
+    if (!screenEnabled()) return { status: "failed", code: "not_allowed" };
+    if (framed?.screen) return framed.screen.run(req);
+    return ownScreenAgent().run(req);
+  }
+
+  function clearScreenHighlight(): void {
+    if (framed?.screen) framed.screen.clearHighlight();
+    else screenAgent?.clearHighlight();
+  }
+
+  function dropScreenAgent(): void {
+    clearScreenHighlight();
+    screenAgent?.destroy();
+    screenAgent = null;
+  }
+
+  /** 화면 키가 바뀌었을 때. AI 가 화면을 옮기는 중이면 지금 대화를 그대로 두고 화면 키만 바꾼다(BIZ-336) */
+  function keepScreenKey(next: string | null): boolean {
+    if (!screenEnabled() || !screenKeyHold) return false;
+    const hold = screenKeyHold;
+    if (guarded("screen key hold", () => hold()) !== true) return false;
+    options.screenKey = next || undefined;
+    screenKeyKept = true;
+    events.emit("optionsChange", undefined);
+    return true;
+  }
+
+  /** 이어 간 대화를 이 화면의 토큰이 이어 쓸 수 없다. 이 화면의 토큰과 새 대화로 다시 뜬다(4.2 10번) */
+  async function restartOnScreen(): Promise<void> {
+    screenKeyKept = false;
+    tokens.reset();
+    await startNewConversation();
+    appendInfo(T.screenChanged);
+  }
+
   // ── 기능에 주는 자리(CR-177) ─────────────────────────
   const ctx: WidgetContext = {
     locale: () => locale,
@@ -2498,10 +2587,15 @@ export function createWidget(initialOptions: WidgetOptions): WidgetHandle {
           markdownExtensions.push(spec.extension);
           markedInstance = createMarked(markdownExtensions);
         },
+        addToolLabel: (labeler) => void toolLabelers.push(labeler),
       },
       header: {
         setTitleTag: (spec) => {
           titleTag = spec;
+          renderTitleTag();
+        },
+        setStatusTag: (spec) => {
+          statusTag = spec;
           renderTitleTag();
         },
         setNotice: (text) => {
@@ -2561,6 +2655,14 @@ export function createWidget(initialOptions: WidgetOptions): WidgetHandle {
           renderUser(turn, i);
           renderAnswer(turn);
         });
+      },
+    },
+    screen: {
+      enabled: () => screenEnabled(),
+      run: (req) => runScreen(req),
+      clearHighlight: () => clearScreenHighlight(),
+      holdScreenKey: (hold) => {
+        screenKeyHold = hold;
       },
     },
     api: {
@@ -2630,6 +2732,11 @@ export function createWidget(initialOptions: WidgetOptions): WidgetHandle {
       options.bubbleButton = patch.bubbleButton;
       if (bubbleBtn) bubbleBtn.hidden = !patch.bubbleButton;
     }
+    // CR-230: 다음 질문부터 요청 칸이 바뀐다. 끄면 남은 위치 안내도 지운다
+    if ("screenActions" in patch && patch.screenActions !== undefined) {
+      options.screenActions = patch.screenActions;
+      if (!patch.screenActions) dropScreenAgent();
+    }
     events.emit("optionsChange", undefined);
   }
 
@@ -2638,6 +2745,7 @@ export function createWidget(initialOptions: WidgetOptions): WidgetHandle {
     close: () => setOpen(false),
     isOpen: () => open,
     update: (patch: WidgetUpdate) => update(patch),
+    keepScreenKey: (next: string | null) => keepScreenKey(next),
     sendMessage: (text: string) => sendMessage(text),
     abort: () => stop(),
     subscribeWorkflow: (runId: string) => {
@@ -2648,6 +2756,7 @@ export function createWidget(initialOptions: WidgetOptions): WidgetHandle {
     destroy: () => {
       events.emit("destroy", undefined);
       events.clear();
+      dropScreenAgent();
       panes.destroy();
       windowDrag?.destroy();
       frameDrag?.destroy();

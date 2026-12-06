@@ -8,6 +8,7 @@ import {
   CHAT_ATTRIBUTE_NAMES,
   FRAME_SRC_ATTRIBUTE,
   RELAYED_EVENTS,
+  SCREEN_ACTIONS_ON,
   frameSrcOf,
   initMessage,
   plainContext,
@@ -16,6 +17,9 @@ import {
   type FrameMessage,
   type FrameState,
 } from "../frame/frame-protocol";
+import { FRAME_TEXT } from "../frame/frame-strings";
+import { DEFAULT_LOCALE, normalizeLocale } from "../frame/i18n";
+import { ScreenAgent } from "../frame/screen-agent";
 import { fetchWidgetToken, plainToken } from "../frame/token-endpoint";
 import { bubbleOffset } from "../frame/widget-look";
 import { HOST_CSS, HostWindow, viewport } from "./host-window";
@@ -43,6 +47,8 @@ export class AimbaseChatFrameElement extends HTMLElement {
   private ready = false;
   private queued: FrameMessage[] = [];
   private state: FrameState | null = null;
+  /** CR-230: 이 화면에서 화면 조작을 실행한다. 처음 받을 때 만든다 */
+  private screenAgent: ScreenAgent | null = null;
   private readonly onMessage = (e: MessageEvent) => this.receive(e);
   private readonly onResize = () => {
     if (this.ready) this.sendViewport();
@@ -105,6 +111,8 @@ export class AimbaseChatFrameElement extends HTMLElement {
   disconnectedCallback(): void {
     window.removeEventListener("message", this.onMessage);
     window.removeEventListener("resize", this.onResize);
+    this.screenAgent?.destroy();
+    this.screenAgent = null;
     this.hostWindow?.destroy();
     this.hostWindow = null;
     this.iframe = null;
@@ -116,6 +124,7 @@ export class AimbaseChatFrameElement extends HTMLElement {
   attributeChangedCallback(name: string, oldValue: string | null, newValue: string | null): void {
     if (!this.iframe || oldValue === newValue || MOUNT_ONLY.has(name)) return;
     if (name === "bubble-button") this.hostWindow?.setBubbleHidden(newValue === "off");
+    if (name === "screen-actions" && newValue !== SCREEN_ACTIONS_ON) this.screenAgent?.clearHighlight();
     this.post({ type: "attr", name, value: newValue });
   }
 
@@ -165,7 +174,8 @@ export class AimbaseChatFrameElement extends HTMLElement {
       case "ready": {
         // 전용 페이지가 다시 뜨면(새로 고침) 처음부터 다시 잇는다.
         this.ready = true;
-        this.send(initMessage(this.attributeList()));
+        // 이 스크립트는 화면 조작을 받을 수 있다. 켤지는 속성 screen-actions 로 전용 페이지가 정한다(CR-230 4.3)
+        this.send(initMessage(this.attributeList(), true));
         this.sendViewport();
         const queued = this.queued;
         this.queued = [];
@@ -190,9 +200,42 @@ export class AimbaseChatFrameElement extends HTMLElement {
           this.dispatchEvent(new CustomEvent(m.name, { detail: m.detail, bubbles: true, composed: true }));
         }
         break;
+      case "screen:request":
+        void this.runScreen(m);
+        break;
+      case "screen:clear":
+        this.screenAgent?.clearHighlight();
+        break;
       default:
         break;
     }
+  }
+
+  /** 화면 조작 속성을 끈 화면에서는 실행하지 않는다(CR-230 4.3) */
+  private async runScreen(m: Extract<FrameMessage, { type: "screen:request" }>): Promise<void> {
+    if (this.getAttribute("screen-actions") !== SCREEN_ACTIONS_ON) {
+      this.send({ type: "screen:reply", id: m.id, result: { status: "failed", code: "not_allowed" } });
+      return;
+    }
+    const result = await this.ownScreenAgent().run({
+      action: m.action,
+      args: m.args && typeof m.args === "object" ? m.args : {},
+      approved: m.approved === true,
+      maxItems: m.maxItems,
+    });
+    this.send({ type: "screen:reply", id: m.id, result });
+  }
+
+  private ownScreenAgent(): ScreenAgent {
+    this.screenAgent ??= new ScreenAgent({
+      win: window,
+      isOwn: (node) => node === this || this.contains(node),
+      // 열린 채팅창 상자에 말풍선이 가리지 않게 한다
+      avoid: () => (this.state?.open && this.iframe ? this.iframe.getBoundingClientRect() : null),
+      closeLabel: () =>
+        FRAME_TEXT[normalizeLocale(this.getAttribute("locale")) ?? normalizeLocale(navigator.language) ?? DEFAULT_LOCALE].close,
+    });
+    return this.screenAgent;
   }
 
   private async replyToken(id: string): Promise<void> {

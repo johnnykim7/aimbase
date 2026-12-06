@@ -148,7 +148,24 @@ describe("TC-CHT-182 화면 자료", () => {
 
 describe("TC-CHT-172 속성 목록", () => {
   it("<aimbase-chat> 이 받는 속성 전부가 목록에 있다", () => {
-    expect(CHAT_ATTRIBUTE_NAMES).toHaveLength(23);
+    expect(CHAT_ATTRIBUTE_NAMES).toHaveLength(24);
     expect(CHAT_ATTRIBUTE_NAMES).toContain("history-list");
+    expect(CHAT_ATTRIBUTE_NAMES).toContain("screen-actions");
+  });
+});
+
+describe("TC-CHT-205 iframe 메시지 (약속)", () => {
+  it("화면 조작을 받을 수 있는 붙이는 쪽 스크립트만 init 에 screen 을 싣는다", () => {
+    const attrs = [{ name: "base-url", value: FRAME }, { name: "screen-actions", value: "on" }];
+    expect(initMessage(attrs, true)).toMatchObject({ screen: true, attrs: { "screen-actions": "on" } });
+    expect(initMessage(attrs)).not.toHaveProperty("screen");
+  });
+
+  it("화면 조작 메시지는 판 1 그대로 봉투를 연다", () => {
+    const request = { type: "screen:request", id: "1", action: "read", args: {}, approved: false, maxItems: 300 } as const;
+    expect(unseal(seal(request))).toEqual(request);
+    expect(unseal(seal({ type: "screen:clear" }))).toEqual({ type: "screen:clear" });
+    const reply = { type: "screen:reply", id: "1", result: { status: "failed", code: "not_allowed" } } as const;
+    expect(unseal(seal(reply))).toEqual(reply);
   });
 });

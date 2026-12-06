@@ -8,7 +8,7 @@
 - 기능 ID: PRD-680 ~ PRD-684
 - 규칙: BIZ-330 ~ BIZ-338
 - 단위시험: TC-CHT-190 ~
-- 화면 이름: T1-10 용어표 원문 1개(화면 조작), 신조 1개(위치 안내, 12/06 승인)
+- 화면 이름: T1-10 용어표 원문 2개(화면 조작, 화면 조작 중), 통용 2개(누르기, 입력), 신조 4개(위치 안내는 12/06 17:09 승인, 화면 읽기, 화면 누르기, 누를 곳은 17:25 목업 확인)
 - 번호 대역: 다른 워크트리가 PRD-677, BIZ-328 까지 쓰고 있어(12/06 확인) PRD-680, BIZ-330 부터 잡았다
 
 ## 1. 범위
@@ -194,7 +194,8 @@ T3-3 「위젯 화면 조작과 위치 안내」. 기능 파일 `src/features/sc
 
 ### 4.3 iframe 방식
 
-- 화면 쪽 실행은 붙이는 앱 문서에서 도는 붙이는 쪽 스크립트(`frame-host`)가 한다. 틀 메시지 `screen:request`(`id`, `action`, `args`), `screen:reply`(`id`, `result`)를 더한다
+- 화면 쪽 실행은 붙이는 앱 문서에서 도는 붙이는 쪽 스크립트(`frame-host`)가 한다. 틀 메시지 `screen:request`(`id`, `action`, `args`, `approved`, `maxItems`), `screen:reply`(`id`, `result`: 화면 쪽 실행 결과 `done`, `failed`, `needs_approval`), `screen:clear`(위치 안내 지우기)를 더한다
+- 전용 페이지는 `screen:reply` 를 `SCREEN_REPLY_TIMEOUT_MS`(30초) 안에 받지 못하면 실패로 본다. 서버 기다림(최대 25초)보다 길어 서버가 먼저 마감한다
 - 붙이는 쪽 스크립트는 `init` 에 `screen: true`(화면 조작을 받을 수 있음)를 싣는다. 틀은 이 표시와 속성 `screen-actions="on"` 이 다 있을 때만 화면 조작을 켠다. 옛 붙이는 쪽 스크립트는 이 표시를 싣지 않으므로 속성을 켜도 꺼진 채 돈다
 - 붙이는 쪽 스크립트는 화면 조작 속성이 켜져 있을 때만 `screen:request` 를 받는다. 그 사이 속성을 끈 앱에서는 실행하지 않고 `not_allowed` 로 답한다
 - 메시지 출처 검사는 지금 틀 메시지와 같다(`FRAME_MARK`, 출처 주소)
