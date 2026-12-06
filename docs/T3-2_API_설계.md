@@ -1,6 +1,6 @@
 # T3-2. API 설계서
 
-> 설계 버전: 7.44 | 최종 수정: 2026-12-06 | 관련 CR: CR-009, CR-010, CR-011, CR-012, CR-014, CR-015, CR-016, CR-017, CR-018, CR-019, CR-021, CR-025, CR-029, CR-031, CR-032, CR-033, CR-035, CR-036, CR-038, CR-147, CR-149, CR-150, CR-154, CR-156, CR-161, CR-164, CR-165, CR-166, CR-167, CR-168, CR-169, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-194, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192, CR-210, CR-212, CR-213, CR-215, CR-217, CR-218, CR-220, CR-219, CR-199, CR-230
+> 설계 버전: 7.45 | 최종 수정: 2026-12-06 | 관련 CR: CR-009, CR-010, CR-011, CR-012, CR-014, CR-015, CR-016, CR-017, CR-018, CR-019, CR-021, CR-025, CR-029, CR-031, CR-032, CR-033, CR-035, CR-036, CR-038, CR-147, CR-149, CR-150, CR-154, CR-156, CR-161, CR-164, CR-165, CR-166, CR-167, CR-168, CR-169, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-194, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192, CR-210, CR-212, CR-213, CR-215, CR-217, CR-218, CR-220, CR-219, CR-199, CR-230
 > DEF-001 반영: 모든 POST/PUT 엔드포인트에 요청 스키마(필수/선택 필드, 타입, 예시) 명시
 
 > **프로젝트**: Aimbase
@@ -4089,8 +4089,10 @@ data: {"approval_id": "5d0c2a7e-...", "status": "approved", "decided_at": "2026-
 화면 상태:
 
 ```json
-{"url": "/oms/orders?status=PAID", "title": "주문 관리", "dialogs": [], "items": [{"ref": "e17", "role": "button", "label": "조회"}, {"ref": "e35", "role": "textbox", "label": "주문번호 / 상품명", "value": "ORD-1"}, {"ref": "e39", "role": "button", "label": "취소 요청", "disabled": true, "confirm": true}], "truncated": false}
+{"url": "/oms/orders?status=PAID", "title": "주문 관리", "dialogs": [], "notices": ["저장되었습니다."], "items": [{"ref": "e17", "role": "button", "label": "조회"}, {"ref": "e35", "role": "textbox", "label": "주문번호 / 상품명", "value": "ORD-1"}, {"ref": "e39", "role": "button", "label": "취소 요청", "disabled": true, "confirm": true}], "truncated": false}
 ```
+
+`notices` 는 지난 화면 상태 뒤에 떴던 알림과 지금 떠 있는 알림(역할 status, alert, aria-live 영역의 글)이다. 읽는 규칙은 CR-230 4.2 의 3 이다.
 
 ### 대화 스트림 이벤트 추가 [PRD-680]
 
