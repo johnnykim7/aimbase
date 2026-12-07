@@ -1,6 +1,6 @@
 # Aimbase REST API 통합 가이드
 
-> **v3.52.0** | 2026-12-05 | Aimbase v8.18.0 기준
+> **v3.52.1** | 2026-12-05 | Aimbase v8.18.0 기준
 
 Swagger만으로는 알 수 없는 시나리오별 흐름, 파라미터 조합, 주의사항을 다룹니다.
 
@@ -359,7 +359,7 @@ curl -X POST /api/v1/workflows \
 
 > **`LLM_CALL`이 Claude CLI 커넥터(`adapter=anthropic-cli`)를 가리킬 때의 라우팅 (CR-103)** — 어느 PC/서버의 agent(Runner)로 보낼지는 다음 순서로 결정된다: ① 요청 헤더 `X-Aimbase-Agent-Id`, ② **커넥터 `config.agent_name`**, ③ 위젯 토큰의 `user_ref` 클레임(CR-075, 커넥터에 `agent_name` 이 없을 때만), ④ 모두 없으면 400(`cli_routing_missing`). 서버 실행기를 지정한 커넥터는 위젯 토큰에 `user_ref` 가 있어도 그 실행기로 간다(CR-178). 워크플로우는 헤더/토큰 없이 실행되므로 보통 ②번 — 커넥터 `config.agent_name`에 라우팅 대상 agent 이름을 박아두면 소비앱이 agent-id를 몰라도 자동 라우팅된다. 대상 agent가 미등록/오프라인이면 `cli_agent_offline`로 스텝 실패한다.
 
-> **Codex CLI 커넥터 (`adapter=codex-cli`, CR-210)**: ChatGPT 구독 계정으로 로그인한 Codex CLI 를 같은 실행기에서 돌린다. `LLM_CALL`, `AGENT_CALL` 의 `connection_id` 에 그 연결을 넣으면 된다. 실행기 고르는 순서는 Claude CLI 커넥터와 같다(`config.agent_name`). 도구는 서버 MCP 도구(AIMBASE 방식)만 쓰고, 워크플로우 `LLM_CALL` 단계에는 도구를 붙이지 않는다(CR-212). 단계 첨부(`attachments`)의 그림은 그대로 넘기고, PDF 는 서버가 쪽 그림(한 번에 최대 20쪽)과 뽑은 글(최대 32,000자)로 바꿔 싣는다(CR-212). PDF 통째와 그 밖의 문서 형식은 받지 않는다. 연결에 `model` 을 반드시 적는다. 비어 있으면 400 이다(플랫폼 기본 모델은 Claude 모델이라 Codex 에 쓸 수 없다)
+> **Codex CLI 커넥터 (`adapter=codex-cli`, CR-210)**: ChatGPT 구독 계정으로 로그인한 Codex CLI 를 같은 실행기에서 돌린다. `LLM_CALL`, `AGENT_CALL` 의 `connection_id` 에 그 연결을 넣으면 된다. 실행기 고르는 순서는 Claude CLI 커넥터와 같다(`config.agent_name`). 도구는 서버 MCP 도구(AIMBASE 방식)만 쓰고, 워크플로우 `LLM_CALL` 단계에는 도구를 붙이지 않는다(CR-212). 단계 첨부(`attachments`)의 그림은 그대로 싣고, PDF 는 서버가 모든 쪽의 그림과 자르지 않은 문서 전체 글로 바꿔 싣는다(CR-212, CR-226). 상한을 초과하면 `attachment_too_large:` 로 단계가 실패한다(§4-4). PDF 통째와 그 밖의 문서 형식은 받지 않는다. 연결에 `model` 을 반드시 적는다. 비어 있으면 400 이다(플랫폼 기본 모델은 Claude 모델이라 Codex 에 쓸 수 없다)
 
 **ROUTER 스텝 (N-way 동적 라우팅, CR-084)** — `CONDITION`의 true/false 2갈래를 일반화. `routes` 배열을 정의 순서대로 평가해 `when` 표현식이 참인 첫 route의 `to`로 분기, 모두 실패 시 `default:true` route 사용:
 
@@ -531,7 +531,9 @@ curl -X POST "/api/v1/workflows/{id}/run?session_id=bp-office-work-7" \
 ```
 
 - 실행 세션이 올린 첨부만 읽는다. `session_id` 없이 실행하면 세션이 `workflow-run-{uuid}` 라 첨부를 못 읽고 단계가 실패한다
-- 사진은 긴 변 1568px 보다 크면 줄여 보낸다(`aimbase.workflow.attachment.image-max-edge`). PDF 는 3MB 이하면 통째, 넘으면 앞 20쪽을 쪽 그림으로 보낸다
+- 사진은 긴 변 1568px 보다 크면 줄여 보낸다(`aimbase.workflow.attachment.image-max-edge`)
+- PDF 는 문서 전체를 싣는다(CR-226). PDF 를 받는 연결(Claude CLI 등)은 크기와 관계없이 통째, Codex CLI 연결은 모든 쪽 그림과 자르지 않은 추출 글이다
+- PDF 가 한 번에 실을 수 있는 상한(원본 20MB, 100쪽, 추출 글 150,000자 중 글자 수는 글을 싣는 연결만)을 넘으면 모델을 부르지 않고 단계가 실패한다. 실패 문구에 `attachment_too_large:measure=<bytes, pages, chars>:value=<값>:limit=<상한>:file=<파일 이름>` 가 들어간다. run `error` 는 `Step '<단계>' failed after <N> attempt(s): LLM_CALL step '<단계>': attachment_too_large:...` 이고 `kind` 는 없다. 소비앱은 머리가 들어 있는지로 판정한다
 - 연결이 그림을 받지 않거나, PDF 를 그림으로도 글로도 읽지 못하면 단계가 실패한다
 - 재실행(`/runs/{runId}/rerun`)은 새 세션으로 돌아 첨부를 쓴 실행에는 쓸 수 없다. 새로 실행한다
 
@@ -3892,6 +3894,7 @@ curl -X POST /api/v1/connections \
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.52.1 | 2026-12-05 | **CR-226 워크플로우 단계 첨부 PDF 전체 전달** (§ 4-4). LLM_CALL 첨부 PDF 를 앞 20쪽, 32,000자로 자르지 않고 문서 전체를 싣는다. 상한(20MB, 100쪽, 150,000자)을 넘으면 `attachment_too_large:` 실패 |
 | v3.52.0 | 2026-12-05 | **CR-199 스킬 스크립트 단계** (§ 24-7). 새 단계 종류 `SKILL_SCRIPT`. 스킬 묶음 스크립트의 stdout JSON 객체를 `{{단계.output.칸}}` 으로 다음 단계에 넘긴다 |
 | v3.51.2 | 2026-12-04 | **CR-219 한도가 풀리는 시각** (§ 4-6, § 25-3). run 실패 결과 `error` 에 `resetsAt`(`kind` 가 `USAGE_LIMIT` 이고 시각을 알 때, ISO-8601 UTC)을 싣는다. Codex 한도 머리의 `resets_at` 을 문구의 시각으로 채운다. 경로와 다른 칸은 그대로 |
 | v3.51.1 | 2026-12-04 | **CR-218 공용 워크플로우 하위 실행 기록** (§ 워크플로우 만들기). 번호가 `platform:` 으로 시작하는 워크플로우 만들기는 400. 공용 워크플로우를 SUB_WORKFLOW 로 부르면 자식 실행이 저장되고 부모가 이어진다. 경로, 칸, 응답 모양은 그대로 |

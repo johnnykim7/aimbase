@@ -1,6 +1,6 @@
 # Aimbase 운용 가이드
 
-> **v3.54.0** | 2026-12-05 | Aimbase v8.18.0 기준
+> **v3.54.1** | 2026-12-05 | Aimbase v8.18.0 기준
 
 Aimbase 플랫폼을 운영하기 위한 관리자 가이드입니다.
 소비앱 연동은 [aimbase-api-guide.md](aimbase-api-guide.md)를 참조하세요.
@@ -1463,7 +1463,7 @@ DAG 기반 워크플로우를 설계하고 실행합니다. Workflow Studio(비�
 |------|----------|----------|
 | 중첩 경로 참조 (`{{s.a[0].b}}`) | 자동 (표현력 확장) | 경로가 끊기면 빈 문자열 — 워크플로우 결과가 비면 참조 경로/실제 결과 구조 대조 |
 | 채널 reducer (`output_channel`+`reduce`) | 스텝 config 명시 시 | `append` 채널은 cyclic에서 무한 누적 가능 — step budget과 함께 메모리/`stepResults` 크기 모니터링. `workflow_runs.step_results` JSONB 비대 주의 |
-| 단계 첨부 (`attachments`, CR-159) | `LLM_CALL` config 명시 + 실행에 `session_id` | 첨부를 못 읽으면(세션 다름, 24시간 지남) 단계 실패. 실행 상세의 LLM 요청 본문 끝 `[첨부]` 줄에 파일 이름, 형식, 크기, 보낸 방식(그림, 줄임, PDF 통째, 쪽 그림 N장, 뽑은 글)이 남는다. 사진 축소 상한 `aimbase.workflow.attachment.image-max-edge`(기본 1568) |
+| 단계 첨부 (`attachments`, CR-159) | `LLM_CALL` config 명시 + 실행에 `session_id` | 첨부를 못 읽으면(세션 다름, 24시간 지남) 단계 실패. 실행 상세의 LLM 요청 본문 끝 `[첨부]` 줄에 파일 이름, 형식, 크기, 보낸 방식(그림, 줄임, PDF 통째 N쪽, 쪽 그림 N장과 추출한 글 N자, 추출한 글 N자)이 남는다. 사진 축소 상한 `aimbase.workflow.attachment.image-max-edge`(기본 1568). PDF 는 문서 전체를 싣고(CR-226) 상한 `aimbase.workflow.attachment.pdf.max-bytes`(기본 20MB, 환경변수 `AIMBASE_WORKFLOW_PDF_MAX_BYTES`), `max-pages`(기본 100, `AIMBASE_WORKFLOW_PDF_MAX_PAGES`), `max-text-chars`(기본 150,000, `AIMBASE_WORKFLOW_PDF_MAX_TEXT_CHARS`)를 넘으면 모델을 부르지 않고 `attachment_too_large:` 로 단계 실패 |
 | 노드 토큰 스트리밍 (`stream_tokens:true`) | `LLM_CALL` config 명시 + `response_schema` 없을 때만 | SSE `step_token` 이벤트량 증가 — 구독자 없는 run은 fire-and-forget으로 유실(정상). `response_schema` 지정 스텝은 자동 비활성(구조화 출력 우선) |
 
 - **append 채널 비대 방어**: cyclic + `reduce:append` 조합은 회차마다 채널 List가 늘어난다. step budget(기본 50)이 1차 방어선이지만, `workflow_runs.step_results` JSONB가 커지면 조회/저장 지연 — 장기 루프 워크플로우는 채널 누적 대신 요약 스텝을 중간에 두도록 설계 검토
@@ -2536,6 +2536,7 @@ psql -U platform -h localhost -p 5432 aimbase_master \
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.54.1 | 2026-12-05 | **CR-226 단계 첨부 PDF 전체 전달**. 워크플로우 단계 첨부 행에 PDF 상한 설정 세 개와 실패 머리, 실행 기록 `[첨부]` 줄의 쪽 수와 글자 수 |
 | v3.54.0 | 2026-12-05 | **CR-199 스킬 스크립트 단계** (§ 3-5). 워크플로우 단계 「스킬 스크립트」 로 스킬 묶음 스크립트를 돌려 값을 거르고 정리한다. stdout JSON 객체를 다음 단계가 `{{단계.output.칸}}` 으로 쓴다 |
 | v3.53.1 | 2026-12-05 | **CR-222 코치 DB 접속값** (§ 2-25). 코치 연결 지시문의 DB 비밀번호를 실행기 환경변수 `AXOPM_DB_*` 로 옮김, 처음 세우는 순서와 증상 표 보완. 실행기 기록은 지시문을 글자 수로만 남김 |
 | v3.53.0 | 2026-12-04 | **CR-221 AXOPM AWS 서버** (§ 2-25). 서버 정의와 compose, 처음 세우는 순서, 59 에서 `axopm_companyA` 를 옮기는 스크립트와 다시 맞추기, 관리 API 터널 |

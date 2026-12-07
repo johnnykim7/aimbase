@@ -8,6 +8,8 @@ import com.platform.domain.ChatAttachmentEntity;
 import com.platform.llm.adapter.AdapterCapability;
 import com.platform.llm.model.ContentBlock;
 import com.platform.workflow.StepContext;
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.pdmodel.PDDocument;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -41,19 +43,34 @@ public class StepAttachmentResolver {
 
     private static final float JPEG_QUALITY = 0.85f;
 
+    /**
+     * CR-226: PDF 가 한 번에 실을 수 있는 상한을 넘은 단계 실패의 머리. 소비앱(bp-office CR-064)이 run 오류 글에
+     * 이 머리가 들어 있는지로 「너무 길어 검토할 수 없음」 을 가린다. 뒤에 {@code measure, value, limit, file} 이 온다.
+     */
+    public static final String TOO_LARGE_HEAD = "attachment_too_large:";
+
     private final AttachmentService attachmentService;
     private final PdfVisionResolver pdfVisionResolver;
     private final PdfTextExtractor pdfTextExtractor;
     private final int imageMaxEdge;
+    private final long pdfMaxBytes;
+    private final int pdfMaxPages;
+    private final int pdfMaxTextChars;
 
     public StepAttachmentResolver(AttachmentService attachmentService,
                                   PdfVisionResolver pdfVisionResolver,
                                   PdfTextExtractor pdfTextExtractor,
-                                  @Value("${aimbase.workflow.attachment.image-max-edge:1568}") int imageMaxEdge) {
+                                  @Value("${aimbase.workflow.attachment.image-max-edge:1568}") int imageMaxEdge,
+                                  @Value("${aimbase.workflow.attachment.pdf.max-bytes:20971520}") long pdfMaxBytes,
+                                  @Value("${aimbase.workflow.attachment.pdf.max-pages:100}") int pdfMaxPages,
+                                  @Value("${aimbase.workflow.attachment.pdf.max-text-chars:150000}") int pdfMaxTextChars) {
         this.attachmentService = attachmentService;
         this.pdfVisionResolver = pdfVisionResolver;
         this.pdfTextExtractor = pdfTextExtractor;
         this.imageMaxEdge = imageMaxEdge;
+        this.pdfMaxBytes = pdfMaxBytes;
+        this.pdfMaxPages = pdfMaxPages;
+        this.pdfMaxTextChars = pdfMaxTextChars;
     }
 
     /**
@@ -119,43 +136,73 @@ public class StepAttachmentResolver {
         return ids;
     }
 
+    /**
+     * CR-226: 문서 전체를 싣는다. 크기, 쪽 수, 뽑은 글 글자 수 가운데 하나라도 상한을 넘으면 모델을 부르기 전에
+     * {@link #TOO_LARGE_HEAD} 로 실패한다. 앞 몇 쪽만 싣고 성공시키면 교차 검토에서 두 모델이 다른 범위를 읽는다.
+     */
     private String addPdf(String stepId, ChatAttachmentEntity att, byte[] bytes,
                           AdapterCapability capability, List<ContentBlock> blocks) {
-        PdfVisionResolver.PdfVisionResult vision =
-                pdfVisionResolver.resolve(bytes, capability.supportsPdf(), capability.supportsImage());
-        switch (vision.mode()) {
-            case INLINE_PDF -> {
-                blocks.add(ContentBlock.Document.ofBase64(att.getMediaType(), vision.pdfBase64(), att.getFilename()));
-                return "PDF 통째";
-            }
-            // 첨부 경로는 쪽 수 가드를 쓰지 않아 NEEDS_SPLIT 이 오지 않는다. 와도 받은 쪽 그림을 보낸다.
-            case PAGE_IMAGES, NEEDS_SPLIT -> {
-                if (vision.note() != null) {
-                    blocks.add(new ContentBlock.Text("[첨부 PDF: " + att.getFilename() + ", " + vision.note() + "]"));
+        String file = att.getFilename();
+        requireWithin(stepId, file, "bytes", bytes.length, pdfMaxBytes);
+        int pages = pageCount(stepId, file, bytes);
+        requireWithin(stepId, file, "pages", pages, pdfMaxPages);
+
+        if (capability.supportsPdf()) {
+            blocks.add(ContentBlock.Document.ofBase64(att.getMediaType(),
+                    Base64.getEncoder().encodeToString(bytes), file));
+            return "PDF 통째 " + pages + "쪽";
+        }
+
+        // 글자 수 상한에 걸리면 쪽 그림을 만들 필요가 없어 글을 먼저 뽑는다.
+        boolean textFirst = capability.pdfTextWithPageImages() || !capability.supportsImage();
+        String text = textFirst ? wholeText(stepId, file, bytes, pages) : "";
+        String renderNote = null;
+        if (capability.supportsImage()) {
+            PdfVisionResolver.PdfVisionResult vision = pdfVisionResolver.renderAllPages(bytes, pages);
+            if (vision.mode() == PdfVisionResolver.Mode.PAGE_IMAGES) {
+                if (vision.images().size() < pages) {
+                    throw new IllegalStateException("LLM_CALL step '" + stepId + "': rendered "
+                            + vision.images().size() + " of " + pages + " PDF pages (" + file + ")");
                 }
-                boolean withText = false;
-                if (capability.pdfTextWithPageImages()) {
-                    PdfTextExtractor.ExtractResult extracted = pdfTextExtractor.extract(bytes);
-                    if (!extracted.isEmpty()) {
-                        blocks.add(new ContentBlock.Text(extracted.text()));
-                        withText = true;
-                    }
-                }
+                if (!text.isBlank()) blocks.add(new ContentBlock.Text(text));
                 for (PdfVisionResolver.PageImage page : vision.images()) {
                     blocks.add(ContentBlock.Image.ofBase64(page.mediaType(), page.base64()));
                 }
-                return "쪽 그림 " + vision.images().size() + "장" + (withText ? "과 추출한 글" : "");
+                return "쪽 그림 " + vision.images().size() + "장"
+                        + (text.isBlank() ? "" : "과 추출한 글 " + text.length() + "자");
             }
-            default -> {
-                // 쪽 그림을 못 만들면 글로 대신한다. 스캔 PDF 는 글이 비므로 빈 원문으로 성공시키지 않는다.
-                PdfTextExtractor.ExtractResult extracted = pdfTextExtractor.extract(bytes);
-                if (extracted.isEmpty()) {
-                    throw new IllegalStateException("LLM_CALL step '" + stepId + "': PDF 를 그림으로도 글로도 읽지 못했다 ("
-                            + att.getFilename() + ", " + vision.note() + ")");
-                }
-                blocks.add(new ContentBlock.Text(extracted.text()));
-                return "뽑은 글(" + vision.note() + ")";
-            }
+            renderNote = vision.note();
+            if (!textFirst) text = wholeText(stepId, file, bytes, pages);
+        }
+        // 스캔 PDF 는 글이 비므로 빈 원문으로 성공시키지 않는다.
+        if (text.isBlank()) {
+            throw new IllegalStateException("LLM_CALL step '" + stepId + "': PDF 를 그림으로도 글로도 읽지 못했습니다 ("
+                    + file + ", " + renderNote + ")");
+        }
+        blocks.add(new ContentBlock.Text(text));
+        return "추출한 글 " + text.length() + "자" + (renderNote != null ? "(" + renderNote + ")" : "");
+    }
+
+    private String wholeText(String stepId, String file, byte[] bytes, int pages) {
+        String text = pdfTextExtractor.extractWhole(bytes, pages).text();
+        requireWithin(stepId, file, "chars", text.length(), pdfMaxTextChars);
+        return text;
+    }
+
+    private static void requireWithin(String stepId, String file, String measure, long value, long limit) {
+        if (value > limit) {
+            throw new IllegalStateException("LLM_CALL step '" + stepId + "': " + TOO_LARGE_HEAD
+                    + "measure=" + measure + ":value=" + value + ":limit=" + limit + ":file=" + file);
+        }
+    }
+
+    /** 사이드카 없이 센다. PDF 통째를 받는 연결은 그림도 글도 만들지 않는다. */
+    private static int pageCount(String stepId, String file, byte[] bytes) {
+        try (PDDocument doc = Loader.loadPDF(bytes)) {
+            return doc.getNumberOfPages();
+        } catch (IOException e) {
+            throw new IllegalStateException("LLM_CALL step '" + stepId + "': cannot open PDF to count pages ("
+                    + file + "): " + e.getMessage(), e);
         }
     }
 

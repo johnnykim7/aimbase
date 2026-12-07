@@ -56,18 +56,31 @@ public class PdfTextExtractor {
      * 실패하면 text="", pages=null 을 담은 결과를 반환해 호출부에서 폴백 처리.
      */
     public ExtractResult extract(byte[] pdfBytes) {
+        return extract(pdfBytes, MAX_TEXT_LENGTH, ocrMaxPages);
+    }
+
+    /**
+     * CR-226: 워크플로우 단계 첨부용. 글을 자르지 않고, 글이 없어 OCR 로 읽으면 받은 쪽 수까지 읽는다.
+     * 글자 수 상한은 호출부가 본다.
+     */
+    public ExtractResult extractWhole(byte[] pdfBytes, int ocrPages) {
+        return extract(pdfBytes, 0, Math.max(1, ocrPages));
+    }
+
+    /** @param maxChars 0 이하면 자르지 않는다 */
+    private ExtractResult extract(byte[] pdfBytes, int maxChars, int ocrPages) {
         if (pdfBytes == null || pdfBytes.length == 0) {
             return new ExtractResult("", null);
         }
         String base64 = Base64.getEncoder().encodeToString(pdfBytes);
 
-        ExtractResult primary = tryParseDocument(base64);
+        ExtractResult primary = tryParseDocument(base64, maxChars);
 
         // CR-092 BIZ-107: 1차 결과가 임계 미만이면 OCR 시도
         if (ocrEnabled && primary.text().length() < ocrFallbackThresholdChars) {
             log.info("PDF text < {} chars (got {}), falling back to OCR (lang={}, max_pages={})",
-                    ocrFallbackThresholdChars, primary.text().length(), ocrLanguages, ocrMaxPages);
-            ExtractResult ocrResult = tryOcr(base64);
+                    ocrFallbackThresholdChars, primary.text().length(), ocrLanguages, ocrPages);
+            ExtractResult ocrResult = tryOcr(base64, maxChars, ocrPages);
             if (!ocrResult.isEmpty()) {
                 return ocrResult;
             }
@@ -77,7 +90,7 @@ public class PdfTextExtractor {
         return primary;
     }
 
-    private ExtractResult tryParseDocument(String base64) {
+    private ExtractResult tryParseDocument(String base64, int maxChars) {
         try {
             Map<String, Object> result = client.parseDocument(base64, "pdf");
 
@@ -88,16 +101,16 @@ public class PdfTextExtractor {
                 if (p instanceof Number n) pages = n.intValue();
             }
 
-            return truncate(text, pages);
+            return truncate(text, pages, maxChars);
         } catch (Exception e) {
             log.warn("PDF parse_document failed — returning empty text: {}", e.getMessage());
             return new ExtractResult("", null);
         }
     }
 
-    private ExtractResult tryOcr(String base64) {
+    private ExtractResult tryOcr(String base64, int maxChars, int ocrPages) {
         try {
-            Map<String, Object> ocrResult = client.readPdf(base64, false, true, ocrLanguages, ocrMaxPages);
+            Map<String, Object> ocrResult = client.readPdf(base64, false, true, ocrLanguages, ocrPages);
             if (!Boolean.TRUE.equals(ocrResult.get("success"))) {
                 log.warn("OCR read_pdf failed: {}", ocrResult.get("error"));
                 return new ExtractResult("", null);
@@ -105,7 +118,7 @@ public class PdfTextExtractor {
 
             String text = joinPages(ocrResult);
             Integer pages = ocrResult.get("page_count") instanceof Number n ? n.intValue() : null;
-            return truncate(text, pages);
+            return truncate(text, pages, maxChars);
         } catch (Exception e) {
             log.warn("OCR read_pdf threw: {}", e.getMessage());
             return new ExtractResult("", null);
@@ -128,10 +141,10 @@ public class PdfTextExtractor {
         return sb.toString();
     }
 
-    private ExtractResult truncate(String text, Integer pages) {
-        if (text != null && text.length() > MAX_TEXT_LENGTH) {
-            log.warn("PDF text truncated from {} to {} chars", text.length(), MAX_TEXT_LENGTH);
-            text = text.substring(0, MAX_TEXT_LENGTH) + "\n[... truncated ...]";
+    private ExtractResult truncate(String text, Integer pages, int maxChars) {
+        if (text != null && maxChars > 0 && text.length() > maxChars) {
+            log.warn("PDF text truncated from {} to {} chars", text.length(), maxChars);
+            text = text.substring(0, maxChars) + "\n[... truncated ...]";
         }
         return new ExtractResult(text != null ? text : "", pages);
     }
