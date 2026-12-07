@@ -129,6 +129,8 @@ public class ScreenActionRelay {
         Map<String, Object> args = input == null ? Map.of() : input;
         boolean approved = false;
         if (CLICK.equals(action) && Boolean.TRUE.equals(args.get("confirm"))) {
+            ToolResult missing = learnLabel(turn, args);
+            if (missing != null) return missing;
             String status = approvalGate.askScreen(turn, ScreenTools.CLICK, cardInput(turn, args, null));
             if (!ChatTurnRegistry.APPROVED.equals(status)) return refusal(status);
             approved = true;
@@ -222,6 +224,28 @@ public class ScreenActionRelay {
             case ChatTurnRegistry.TIMEOUT -> ToolResult.error(MSG_APPROVAL_TIMEOUT);
             default -> ToolResult.error(MSG_CANCELLED);
         };
+    }
+
+    /**
+     * 이번 턴에 받은 화면 상태에 없는 번호면 묻기 전에 화면을 한 번 읽어 이름을 안다. 위젯은 같은 요소에 같은 번호를 붙여
+     * AI 가 앞 턴에서 받은 번호로 바로 누르는데, 이름은 턴마다 새로 기억해 승인 카드에 번호가 보였다(12/07 실제 모델 확인).
+     * 빠짐없이 읽은 화면에 그 번호가 없으면 없는 요소를 누를지 묻지 않고 not_found 를 준다.
+     * 읽기가 오지 않으면 번호를 보인 채 묻는다.
+     */
+    private ToolResult learnLabel(ChatTurn turn, Map<String, Object> args) {
+        String ref = args.get("ref") instanceof String r ? r : null;
+        if (ref == null || turn.screenLabel(ref) != null) return null;
+        Outcome read = dispatch(turn, READ, Map.of(), false);
+        if (read.end() == TurnWaiter.End.CANCELLED) {
+            cancellationRegistry.cancel(turn.cancelled());
+            return ToolResult.error(MSG_CANCELLED);
+        }
+        Submitted s = read.submitted();
+        if (read.end() != TurnWaiter.End.DONE || s == null || !DONE.equals(s.status())) return null;
+        rememberLabels(turn, s.result());
+        boolean complete = Boolean.FALSE.equals(s.result().get("truncated"));
+        if (complete && turn.screenLabel(ref) == null) return ToolResult.error(ERROR_MESSAGES.get("not_found"));
+        return null;
     }
 
     /** 승인 카드에 보일 입력. 위젯이 도구 이름으로 카드 문구를 고르고 이 값으로 줄을 채운다. */

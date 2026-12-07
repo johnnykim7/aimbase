@@ -386,6 +386,7 @@ class ScreenActionRelayTest {
     @DisplayName("TC-CHT-196 confirm 이 참이면 위젯에 보내기 전에 묻고 승인되면 approved 참으로 보낸다")
     void confirm_approved() throws Exception {
         ChatTurn turn = openTurn(true);
+        turn.rememberScreenLabels(Map.of("e39", "취소 요청"));
         when(gate.askScreen(eq(turn), eq(ScreenTools.CLICK), any())).thenReturn(ChatTurnRegistry.APPROVED);
         CompletableFuture<ToolResult> call = runAsync(ScreenActionRelay.CLICK,
                 Map.of("ref", "e39", "confirm", true, "reason", "주문을 취소합니다"));
@@ -393,7 +394,7 @@ class ScreenActionRelayTest {
         StreamEvent.ScreenAction sent = awaitAction(1);
         assertThat(sent.approved()).isTrue();
         assertThat(sent.args()).containsOnlyKeys("ref");
-        verify(gate).askScreen(turn, ScreenTools.CLICK, Map.of("label", "e39", "reason", "주문을 취소합니다"));
+        verify(gate).askScreen(turn, ScreenTools.CLICK, Map.of("label", "취소 요청", "reason", "주문을 취소합니다"));
 
         relay.submit(sent.actionId(), done(screen()));
         assertThat(call.get(2, TimeUnit.SECONDS).success()).isTrue();
@@ -409,12 +410,68 @@ class ScreenActionRelayTest {
         relay.run(SESSION, ScreenActionRelay.CLICK, Map.of("ref", "e39", "confirm", true));
 
         verify(gate).askScreen(turn, ScreenTools.CLICK, Map.of("label", "취소 요청"));
+        assertThat(actions()).isEmpty();
+    }
+
+    private static Map<String, Object> screenWith(String ref, String label, boolean truncated) {
+        return Map.of("url", "/oms/orders", "title", "주문 관리",
+                "items", List.of(Map.of("ref", ref, "role", "button", "label", label)),
+                "truncated", truncated);
+    }
+
+    @Test
+    @DisplayName("TC-CHT-196 이번 턴에 읽지 않은 번호면 묻기 전에 화면을 읽어 그 이름을 승인 카드에 보인다")
+    void confirm_unknownRef_readsFirst() throws Exception {
+        ChatTurn turn = openTurn(true);
+        when(gate.askScreen(eq(turn), eq(ScreenTools.CLICK), any())).thenReturn(ChatTurnRegistry.APPROVED);
+        CompletableFuture<ToolResult> call = runAsync(ScreenActionRelay.CLICK, Map.of("ref", "e11", "confirm", true));
+
+        StreamEvent.ScreenAction read = awaitAction(1);
+        assertThat(read.action()).isEqualTo(ScreenActionRelay.READ);
+        verify(gate, never()).askScreen(any(), any(), any());
+        relay.submit(read.actionId(), done(screenWith("e11", "저장", false)));
+
+        StreamEvent.ScreenAction click = awaitAction(2);
+        assertThat(click.action()).isEqualTo(ScreenActionRelay.CLICK);
+        assertThat(click.approved()).isTrue();
+        verify(gate).askScreen(turn, ScreenTools.CLICK, Map.of("label", "저장"));
+        relay.submit(click.actionId(), done(screen()));
+        assertThat(call.get(2, TimeUnit.SECONDS).success()).isTrue();
+    }
+
+    @Test
+    @DisplayName("TC-CHT-196 빠짐없이 읽은 화면에 그 번호가 없으면 묻지 않고 not_found 문장을 준다")
+    void confirm_refGone_notFoundWithoutAsking() throws Exception {
+        openTurn(true);
+        CompletableFuture<ToolResult> call = runAsync(ScreenActionRelay.CLICK, Map.of("ref", "e11", "confirm", true));
+
+        relay.submit(awaitAction(1).actionId(), done(screenWith("e17", "조회", false)));
+
+        ToolResult result = call.get(2, TimeUnit.SECONDS);
+        assertThat(result.success()).isFalse();
+        assertThat(result.summary()).isEqualTo(ScreenActionRelay.ERROR_MESSAGES.get("not_found"));
+        verify(gate, never()).askScreen(any(), any(), any());
+        assertThat(actions()).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("TC-CHT-196 다 담지 못한 화면에 그 번호가 없으면 번호를 보인 채 묻는다")
+    void confirm_refNotInTruncated_asksWithRef() throws Exception {
+        ChatTurn turn = openTurn(true);
+        when(gate.askScreen(eq(turn), eq(ScreenTools.CLICK), any())).thenReturn(ChatTurnRegistry.REJECTED);
+        CompletableFuture<ToolResult> call = runAsync(ScreenActionRelay.CLICK, Map.of("ref", "e11", "confirm", true));
+
+        relay.submit(awaitAction(1).actionId(), done(screenWith("e17", "조회", true)));
+
+        assertThat(call.get(2, TimeUnit.SECONDS).summary()).isEqualTo(ScreenActionRelay.MSG_REJECTED);
+        verify(gate).askScreen(turn, ScreenTools.CLICK, Map.of("label", "e11"));
     }
 
     @Test
     @DisplayName("TC-CHT-196 거절, 시간 지남, 중지면 위젯에 보내지 않고 그 문장을 준다")
     void confirm_notApproved() {
         ChatTurn turn = openTurn(true);
+        turn.rememberScreenLabels(Map.of("e39", "취소 요청"));
         Map<String, String> expected = Map.of(
                 ChatTurnRegistry.REJECTED, ScreenActionRelay.MSG_REJECTED,
                 ChatTurnRegistry.TIMEOUT, ScreenActionRelay.MSG_APPROVAL_TIMEOUT,
@@ -468,6 +525,7 @@ class ScreenActionRelayTest {
     @DisplayName("TC-CHT-197 승인을 받고 보낸 누르기에 다시 needs_approval 이 오면 누르지 않은 것으로 본다")
     void needsApproval_afterApproval_failed() throws Exception {
         ChatTurn turn = openTurn(true);
+        turn.rememberScreenLabels(Map.of("e40", "저장"));
         when(gate.askScreen(eq(turn), eq(ScreenTools.CLICK), any())).thenReturn(ChatTurnRegistry.APPROVED);
         CompletableFuture<ToolResult> call = runAsync(ScreenActionRelay.CLICK, Map.of("ref", "e40", "confirm", true));
 
