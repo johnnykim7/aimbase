@@ -26,7 +26,7 @@ function click(button: HTMLElement, detail = 1): MouseEvent {
   return new MouseEvent("click", { detail });
 }
 
-describe("TC-CHT-206 단추 끌기와 누르기 가르기", () => {
+describe("TC-CHT-210 단추 끌기와 누르기 가르기", () => {
   let button: HTMLButtonElement;
   let moves: number;
   let ends: number;
@@ -75,7 +75,7 @@ describe("TC-CHT-206 단추 끌기와 누르기 가르기", () => {
   });
 });
 
-describe("TC-CHT-206 바로 붙인 위젯 단추 옮기기", () => {
+describe("TC-CHT-210 바로 붙인 위젯 단추 옮기기", () => {
   beforeEach(() => {
     document.body.innerHTML = "";
     localStorage.clear();

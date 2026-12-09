@@ -103,7 +103,7 @@ describe("TC-CHT-184 iframe 상자 말풍선 여백과 숨김", () => {
   });
 });
 
-describe("TC-CHT-207 iframe 상자 단추 자리와 창 처음 자리", () => {
+describe("TC-CHT-211 iframe 상자 단추 자리와 창 처음 자리", () => {
   const leftTop = { x: "left", xPx: 24, y: "top", yPx: 24 } as const;
 
   it("옮긴 단추 자리가 있으면 닫힌 상자는 그 자리, 처음 창은 단추 아래 14px 에서 왼쪽 변을 맞춘다", () => {

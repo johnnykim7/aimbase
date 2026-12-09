@@ -28,7 +28,7 @@ function memory(initial?: string): StorageLike & { value: string | null } {
   };
 }
 
-describe("TC-CHT-206 단추 끌기와 기억", () => {
+describe("TC-CHT-210 단추 끌기와 기억", () => {
   it("마우스는 3px, 손가락과 펜은 8px 넘게 움직여야 끌기다", () => {
     expect(isBubbleDrag(3, 0, "mouse")).toBe(false);
     expect(isBubbleDrag(4, 0, "mouse")).toBe(true);
@@ -92,7 +92,7 @@ describe("TC-CHT-206 단추 끌기와 기억", () => {
   });
 });
 
-describe("TC-CHT-207 창 처음 자리", () => {
+describe("TC-CHT-211 창 처음 자리", () => {
   it("단추가 기본 자리면 지금 처음 자리(오른쪽 20, 아래 90)와 같다", () => {
     expect(windowBesideBubble(bubbleRect(null, OFFSET, VP), VP)).toEqual({ left: 1280 - 20 - 400, top: 800 - 90 - 600, width: 400, height: 600 });
   });

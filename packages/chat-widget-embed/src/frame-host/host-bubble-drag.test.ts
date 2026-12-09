@@ -11,7 +11,7 @@ function hostWindow(): HostWindow {
   return new HostWindow(shadow, "bubble", document.createElement("iframe"), () => {}, { right: 20, bottom: 20 }, false);
 }
 
-describe("TC-CHT-207 연결 요소 상자 끌기", () => {
+describe("TC-CHT-211 연결 요소 상자 끌기", () => {
   beforeEach(() => {
     document.body.innerHTML = "";
     localStorage.clear();
