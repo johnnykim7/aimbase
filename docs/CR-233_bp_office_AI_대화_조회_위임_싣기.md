@@ -315,6 +315,8 @@ FlowGuard AIMBASE 새 영역 「bp-office AI 대화 조회 위임」 에 둔다.
 
 4번은 59 의 bp-office-api 가 `bp-auth_default`, `bp-office_default` 망에만 있어 Aimbase api 에서 이름이 풀리지 않고, 호스트 주소(172.17.0.1, 59.8.160.12, host.docker.internal 의 8224)는 시간 초과다. 59 의 다른 소비앱(bp-wms, bp-3plgw)은 자기 compose 에서 `aimbase_default` 망에 들어온다. bp-office compose 에 같은 망을 더해 달라고 bp-office 창에 요청했다. 들어온 뒤 머리글이 실려 200 이 오는지 다시 본다.
 
+07:22 bp-office 가 bp-office-api 를 `aimbase_default` 망에 넣어 다시 올린 뒤(bp-office 9401fd8) 다시 봤다. AI 도우미가 http_request 로 `GET /api/v1/ai-chat/catalog` 를 불렀고, bp-office 는 받은 머리글 값으로 위임을 찾아(기록 `findDelegationByTokenHash`, 0건) 401 `AI_CHAT_DELEGATION_INVALID`(8678)를 돌려줬다. 시험 값이 무작위라 맞는 결과이고 머리글이 bp-office 까지 실려 가는 것은 확인됐다. 200 은 bp-office 서버가 만든 위임이 있어야 해서 bp-office 창이 59 3224 화면에서 본다.
+
 06:25 bp-office 요청(CR-069 작업 20-2)으로 `bp-office-ai-assistant` 의 `system_prompt_override` 에 bp-office develop 9631e4ee `docs/자산/AI_대화/AI_도우미_지시문.md` 「지시문」 절 전체(2391자)를 넣었다. 지시문을 고칠 때는 bp-office 파일을 먼저 고치고 연결 지시문을 같은 글로 바꾼다. 위임 토큰 대화에서 AI 가 자기를 bp-office AI 도우미로 소개하고 할 수 없는 일(등록, 수정, 승인 등)과 볼 수 없는 자료를 말하는 것을 확인했다.
 
 반영 중 본 기존 결함: 플랫폼 설정을 바꿀 때 남기는 감사 기록이 master DB 에 `audit_logs` 표가 없어 저장되지 않는다(설정 변경 자체는 됨). 이 CR 과 무관하다.
