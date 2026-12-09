@@ -1007,6 +1007,8 @@ public class ClaudeCliWorker implements AutoCloseable {
         String partialMessageId = null;
         java.util.Set<String> textStreamed = new java.util.HashSet<>();
         java.util.Set<String> thinkingStreamed = new java.util.HashSet<>();
+        // CR-230: 새 글 블록이 시작됐는지. 도구 앞에 쓴 짧은 말과 도구 뒤 답이 한 문단으로 붙지 않게 첫 조각 앞에 빈 줄을 둔다.
+        boolean textBlockStarting = false;
 
         while (true) {
             long remaining = deadline - System.currentTimeMillis();
@@ -1064,13 +1066,18 @@ public class ClaudeCliWorker implements AutoCloseable {
                         if ("message_start".equals(se.get("type"))) {
                             partialMessageId = se.get("message") instanceof Map<?, ?> m && m.get("id") != null
                                     ? m.get("id").toString() : null;
+                        } else if ("content_block_start".equals(se.get("type"))
+                                && se.get("content_block") instanceof Map<?, ?> cb && "text".equals(cb.get("type"))) {
+                            textBlockStarting = true;
                         } else if ("content_block_delta".equals(se.get("type")) && se.get("delta") instanceof Map<?, ?> d) {
                             if ("text_delta".equals(d.get("type")) && d.get("text") instanceof String text && !text.isEmpty()) {
                                 textStreamed.add(partialMessageId);
-                                assistantBuffer.append(text);
+                                String piece = textBlockStarting ? joinTextBlock(assistantBuffer, text) : text;
+                                textBlockStarting = false;
+                                assistantBuffer.append(piece);
                                 if (deltaConsumer != null) {
-                                    if (rejection != null) heldDeltas.add(text);
-                                    else deltaConsumer.accept(text);
+                                    if (rejection != null) heldDeltas.add(piece);
+                                    else deltaConsumer.accept(piece);
                                 }
                             } else if ("thinking_delta".equals(d.get("type"))
                                     && d.get("thinking") instanceof String thought && !thought.isEmpty()) {
@@ -1090,6 +1097,7 @@ public class ClaudeCliWorker implements AutoCloseable {
                     }
                     String delta = textStreamed.contains(messageId) ? null : extractAssistantText(json);
                     if (delta != null && !delta.isEmpty()) {
+                        delta = joinTextBlock(assistantBuffer, delta);
                         assistantBuffer.append(delta);
                         if (deltaConsumer != null) {
                             if (rejection != null) heldDeltas.add(delta);
@@ -1228,6 +1236,18 @@ public class ClaudeCliWorker implements AutoCloseable {
                 default -> log.trace("CLI event ignored: type={}", type);
             }
         }
+    }
+
+    /**
+     * CR-230: 앞서 받은 글 뒤에 새 글 블록을 이을 때 둘 사이가 빈 줄이 되게 앞에 줄바꿈을 붙인 글.
+     * 첫 블록이거나 이미 빈 줄로 나뉘었으면 그대로다.
+     */
+    static String joinTextBlock(CharSequence before, String text) {
+        if (before.length() == 0) return text;
+        int newlines = 0;
+        for (int i = before.length() - 1; i >= 0 && newlines < 2 && before.charAt(i) == '\n'; i--) newlines++;
+        for (int i = 0; i < text.length() && newlines < 2 && text.charAt(i) == '\n'; i++) newlines++;
+        return newlines >= 2 ? text : "\n".repeat(2 - newlines) + text;
     }
 
     @SuppressWarnings("unchecked")
