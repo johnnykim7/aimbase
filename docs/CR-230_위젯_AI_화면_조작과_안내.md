@@ -235,6 +235,7 @@ T3-3 「위젯 화면 조작과 위치 안내」. 기능 파일 `src/features/sc
 
 - 이 건이 개발기 59 에서 확인되면 bp-backoffice2 에 사용 요청 CR 을 보낸다. 위젯 속성 `screen-actions="on"`, 승인 받을 버튼(저장, 삭제, 확정 등)에 `data-aimbase-confirm`, 개인정보 영역에 `data-aimbase-hidden`
 - 백오피스2 연결(bp_wes CS, bp_wms 일반)의 도구 모드와 노출 도구는 바꾸지 않는다(3.3)
+- 2026-12-09 요청서: [협업/bp-backoffice2_bp-wes_요청_CR-230_위젯_화면_조작_켜기.md](협업/bp-backoffice2_bp-wes_요청_CR-230_위젯_화면_조작_켜기.md). 화면 조작을 켤지는 bp-wes 도우미 판정 응답 칸으로 받고, AI 안내 원문의 「조회만 합니다」 를 화면 조작에 맞게 고치는 것을 bp-wes 에 함께 요청했다
 
 ## 9. 예외·경계 상황
 
