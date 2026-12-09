@@ -54,7 +54,7 @@ CODEX_CONNECTION=""
 CODEX_MODEL="gpt-6-astra"
 CODEX_ACCOUNT=""
 # 연결 기본 모델과 위젯에서 고를 수 있는 모델(config.models, 「id=이름」 을 쉼표로). 대상이 정하지 않으면 지금 값이다.
-MODEL="claude-sonnet-5-5"
+MODEL="claude-opus-5-5"
 MODELS=""
 # 정의 파일에는 연결을 적지 않는다. 등록할 때 이 단계들(공백으로 나열)의 연결을 WORKFLOW_CONNECTION 으로 넣는다.
 WORKFLOW_STEP_CONNECTION="opinion compose"
