@@ -109,7 +109,7 @@ case "$TARGET" in
     TENANT="bp_office"; APP="bp-office"; LABEL="bp-office"; TAG="CR-231"
     RUNNER="cli-runner-bp-office"; AGENT_SERVICE="aimbase-agent-bp-office"; AGENT_ENV="agent-bp-office.env"
     TOOL_MODE="NATIVE"; EXPOSED_TOOLS=""
-    MODEL="claude-sonnet-5-5"
+    MODEL="claude-opus-5-5"
     WIDGET_CONNECTION="$RUNNER-001"; WIDGET_NAME="단독"
     CODEX_CONNECTION="$RUNNER-codex-001"; CODEX_ACCOUNT="bp-office"
     WORKFLOW_STEP_CONNECTION=""
