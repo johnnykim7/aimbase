@@ -2,10 +2,21 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { WidgetOptions } from "./types";
 
 const created: WidgetOptions[] = [];
+const updates: unknown[] = [];
+/** 위젯이 화면 키 바뀜에 대화를 이어 간다고 답할지(CR-230) */
+let keep = false;
 vi.mock("./widget", () => ({
   createWidget: (options: WidgetOptions) => {
     created.push(options);
-    return { destroy() {}, open() {}, close() {}, isOpen: () => false, update() {}, subscribeWorkflow: () => () => {} };
+    return {
+      destroy() {},
+      open() {},
+      close() {},
+      isOpen: () => false,
+      update: (patch: unknown) => void updates.push(patch),
+      keepScreenKey: () => keep,
+      subscribeWorkflow: () => () => {},
+    };
   },
 }));
 
@@ -33,7 +44,12 @@ class FakeElement {
 }
 
 const original = (globalThis as { HTMLElement?: unknown }).HTMLElement;
-let Element: new () => FakeElement & Record<string, unknown> & { connectedCallback(): void };
+type Upgraded = FakeElement &
+  Record<string, unknown> & {
+    connectedCallback(): void;
+    attributeChangedCallback(name: string, oldValue: string | null, newValue: string | null): void;
+  };
+let Element: new () => Upgraded;
 
 beforeAll(async () => {
   (globalThis as { HTMLElement?: unknown }).HTMLElement = FakeElement;
@@ -43,7 +59,7 @@ afterAll(() => {
   (globalThis as { HTMLElement?: unknown }).HTMLElement = original;
 });
 
-function upgrade(before: Record<string, unknown>): FakeElement & Record<string, unknown> & { connectedCallback(): void } {
+function upgrade(before: Record<string, unknown>): Upgraded {
   const pending = Object.assign(Object.create(FakeElement.prototype) as FakeElement, { attrs: new Map([["base-url", "https://aimbase.example"]]) }, before);
   upgrading = pending;
   const el = new Element();
@@ -85,5 +101,48 @@ describe("TC-CHT-183 위젯 요소 JS 속성", () => {
     expect(options.contextProvider?.()).toEqual({ data: { summary: "바꾼 요지" } });
     el.contextProvider = null;
     expect(options.contextProvider?.()).toBeUndefined();
+  });
+});
+
+describe("TC-CHT-203 화면 키 바뀜 (위젯 요소)", () => {
+  const resolver = async () => ({ token: "t", expires_at: 0, refresh_after: 0 });
+
+  it("위젯이 대화를 이어 간다고 하면 다시 띄우지 않고, 아니면 CR-194 그대로 다시 띄운다", () => {
+    const el = upgrade({ authResolver: resolver });
+    el.connectedCallback();
+    const count = created.length;
+    keep = true;
+    el.attributeChangedCallback("screen-key", "orders", "errors");
+    expect(created).toHaveLength(count);
+    keep = false;
+    el.attributeChangedCallback("screen-key", "errors", "claims");
+    expect(created).toHaveLength(count + 1);
+  });
+});
+
+describe("TC-CHT-204 화면 조작 속성", () => {
+  const resolver = async () => ({ token: "t", expires_at: 0, refresh_after: 0 });
+
+  it("screen-actions=\"on\" 이면 화면 조작을 켜고, 없으면 끈 채다", () => {
+    const on = upgrade({
+      authResolver: resolver,
+      attrs: new Map([["base-url", "https://aimbase.example"], ["screen-actions", "on"]]),
+    });
+    on.connectedCallback();
+    expect(created[created.length - 1].screenActions).toBe(true);
+    const off = upgrade({ authResolver: resolver });
+    off.connectedCallback();
+    expect(created[created.length - 1].screenActions).toBeUndefined();
+  });
+
+  it("붙은 뒤 바꾼 속성은 위젯을 다시 만들지 않고 그 자리에서 바꾼다", () => {
+    const el = upgrade({ authResolver: resolver });
+    el.connectedCallback();
+    const count = created.length;
+    updates.length = 0;
+    el.attributeChangedCallback("screen-actions", null, "on");
+    el.attributeChangedCallback("screen-actions", "on", "off");
+    expect(updates).toEqual([{ screenActions: true }, { screenActions: false }]);
+    expect(created).toHaveLength(count);
   });
 });

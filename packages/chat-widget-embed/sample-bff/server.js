@@ -58,6 +58,13 @@ const server = http.createServer(async (req, res) => {
     res.end(html);
     return;
   }
+  // CR-230 화면 조작 견본 화면. 위젯 스크립트는 화면 주소의 base 값(Aimbase 서버)에서 받는다
+  if (req.method === "GET" && req.url.split("?")[0] === "/screen.html") {
+    const html = fs.readFileSync(path.join(__dirname, "../sample-consumer/fixtures/screen.html"), "utf8");
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    res.end(html);
+    return;
+  }
   if (req.method === "GET" && req.url === "/aimbase-chat.umd.js") {
     try {
       const js = fs.readFileSync(

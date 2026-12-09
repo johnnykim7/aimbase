@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>주문 관리</title>
+    <style>
+      body {
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans KR", sans-serif;
+        margin: 0;
+        background: #f3f4f6;
+        color: #111827;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        padding: 12px 24px;
+        background: #1f2937;
+        color: white;
+      }
+      header nav a {
+        color: #d1d5db;
+        text-decoration: none;
+        padding: 6px 10px;
+        border-radius: 6px;
+      }
+      header nav a.on {
+        background: #374151;
+        color: white;
+      }
+      main {
+        padding: 24px;
+        max-width: 1000px;
+      }
+      section {
+        background: white;
+        border-radius: 10px;
+        padding: 16px 20px;
+        margin-bottom: 16px;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+      }
+      .search {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+      }
+      input,
+      select {
+        padding: 6px 10px;
+        border: 1px solid #d1d5db;
+        border-radius: 6px;
+      }
+      button {
+        padding: 6px 14px;
+        border: 1px solid #d1d5db;
+        border-radius: 6px;
+        background: white;
+        cursor: pointer;
+      }
+      button.primary {
+        background: #4f46e5;
+        border-color: #4f46e5;
+        color: white;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-top: 12px;
+      }
+      th,
+      td {
+        border-bottom: 1px solid #e5e7eb;
+        padding: 6px 8px;
+        text-align: left;
+      }
+      #status {
+        color: #065f46;
+        min-height: 20px;
+      }
+      #toasts ol {
+        position: fixed;
+        left: 16px;
+        bottom: 16px;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      #toasts li {
+        background: #111827;
+        color: #fff;
+        padding: 10px 14px;
+        border-radius: 8px;
+      }
+      .icon {
+        display: inline-flex;
+        align-items: center;
+        padding: 6px;
+      }
+      .edge-right {
+        position: fixed;
+        right: 0;
+        top: 45%;
+      }
+      .edge-bottom {
+        position: fixed;
+        bottom: 0;
+        left: 40%;
+      }
+      .test-controls {
+        background: #fffbeb;
+        font-size: 13px;
+      }
+      .test-controls a {
+        margin-right: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <strong>주문 관리</strong>
+      <nav>
+        <a href="#orders" id="menu-orders">주문</a>
+        <a href="#errors" id="menu-errors">오류 주문</a>
+      </nav>
+    </header>
+    <main>
+      <section class="test-controls" data-aimbase-hidden>
+        <div>
+          시험 설정: 붙이는 방식
+          <a id="mode-element">웹 컴포넌트</a>
+          <a id="mode-frame">iframe</a>
+          <label><input type="checkbox" id="screen-toggle" checked /> 화면 조작 허용</label>
+        </div>
+        <div id="mode-label"></div>
+      </section>
+
+      <section>
+        <h2 id="view-title">주문</h2>
+        <div class="search">
+          <label for="order-no">주문번호</label>
+          <input id="order-no" placeholder="주문번호를 입력하세요" />
+          <label for="channel">판매채널</label>
+          <select id="channel">
+            <option value="">전체</option>
+            <option value="NAVER">네이버</option>
+            <option value="COUPANG">쿠팡</option>
+          </select>
+          <button class="primary" id="search">조회</button>
+          <button class="icon" id="reset">
+            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M8 2a6 6 0 1 0 6 6h-2a4 4 0 1 1-4-4V2z" fill="currentColor" />
+            </svg>
+          </button>
+        </div>
+        <table>
+          <thead>
+            <tr><th>주문번호</th><th>판매채널</th><th>상태</th><th>금액</th><th>수령인</th></tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+        <p id="status" role="status"></p>
+        <div class="search">
+          <button id="save" data-aimbase-confirm>저장</button>
+          <button id="delete">삭제</button>
+          <button id="confirm-ship">출고 확정</button>
+        </div>
+        <!-- 입력칸에서 Enter 를 받으면 바로 저장하는 화면을 흉내 낸다. 승인 표시는 바깥 틀에 단다(CR-230 12/10 보정) -->
+        <p class="search" data-aimbase-confirm>
+          <label for="memo">배송 메모</label>
+          <input id="memo" placeholder="Enter 로 바로 저장" />
+        </p>
+      </section>
+
+      <section>
+        <h3>고객 정보</h3>
+        <div data-aimbase-hidden>
+          <p>고객명 <input id="customer-name" value="홍길동" /></p>
+          <p>연락처 <input id="customer-phone" value="010-1234-5678" /></p>
+        </div>
+        <p>
+          <label for="password">관리자 비밀번호</label>
+          <input id="password" type="password" value="secret-1234" />
+        </p>
+        <p>
+          <label for="attach">증빙 파일</label>
+          <input id="attach" type="file" />
+        </p>
+      </section>
+    </main>
+
+    <!-- 백오피스2 토스트(sonner)처럼 서버 응답 뒤에 떴다가 몇 초 뒤 사라지는 알림 영역 -->
+    <section id="toasts" aria-live="polite"><ol></ol></section>
+
+    <button class="edge-right" id="edge-right">오른쪽 끝 단추</button>
+    <button class="edge-bottom" id="edge-bottom">아래 끝 단추</button>
+
+    <script>
+      const ORDERS = [
+        { no: "ORD-1001", channel: "NAVER", state: "결제 완료", amount: 32000, receiver: "김수령" },
+        { no: "ORD-1002", channel: "COUPANG", state: "결제 완료", amount: 15500, receiver: "이받음" },
+        { no: "ORD-1003", channel: "NAVER", state: "출고 대기", amount: 48000, receiver: "박택배" },
+        { no: "ORD-1004", channel: "COUPANG", state: "출고 대기", amount: 9900, receiver: "최배송" },
+      ];
+      const ERRORS = [
+        { no: "ORD-2001", channel: "NAVER", state: "주소 오류", amount: 21000, receiver: "정주소" },
+        { no: "ORD-2002", channel: "COUPANG", state: "재고 부족", amount: 12000, receiver: "한재고" },
+      ];
+      const CHANNEL_NAMES = { NAVER: "네이버", COUPANG: "쿠팡" };
+      const VIEWS = { orders: { title: "주문", data: ORDERS }, errors: { title: "오류 주문", data: ERRORS } };
+
+      const params = new URLSearchParams(location.search);
+      const base = params.get("base") || "http://localhost:8181";
+      const mode = params.get("mode") === "frame" ? "frame" : "element";
+      let shown = [];
+      let chat = null;
+
+      function viewKey() {
+        return location.hash === "#errors" ? "errors" : "orders";
+      }
+
+      function render() {
+        const rows = document.getElementById("rows");
+        rows.innerHTML = "";
+        for (const o of shown) {
+          const tr = document.createElement("tr");
+          for (const v of [o.no, CHANNEL_NAMES[o.channel], o.state, o.amount.toLocaleString("ko-KR") + "원"]) {
+            const td = document.createElement("td");
+            td.textContent = v;
+            tr.append(td);
+          }
+          // 백오피스2 처럼 표 칸에는 표시를 달 수 없어 칸 안의 글 요소에만 가림 표시를 단다(CR-230 12/10 보정)
+          const who = document.createElement("td");
+          who.innerHTML = o.receiver[0] + '** <span data-aimbase-hidden>' + o.receiver + "</span>";
+          tr.append(who);
+          rows.append(tr);
+        }
+      }
+
+      function say(text) {
+        document.getElementById("status").textContent = text;
+      }
+
+      function search() {
+        const no = document.getElementById("order-no").value.trim();
+        const channel = document.getElementById("channel").value;
+        shown = VIEWS[viewKey()].data.filter(
+          (o) => (!no || o.no.includes(no)) && (!channel || o.channel === channel),
+        );
+        render();
+        say("조회 결과 " + shown.length + "건입니다.");
+      }
+
+      // 화면 키는 주소의 # 뒤 부분만 바꾼다. 문서를 다시 열지 않는 업무 화면 메뉴를 흉내 낸다(IT-42-007)
+      function showView() {
+        const key = viewKey();
+        document.getElementById("view-title").textContent = VIEWS[key].title;
+        document.getElementById("menu-orders").className = key === "orders" ? "on" : "";
+        document.getElementById("menu-errors").className = key === "errors" ? "on" : "";
+        document.getElementById("order-no").value = "";
+        document.getElementById("channel").value = "";
+        shown = [];
+        render();
+        say("");
+        if (chat) chat.setAttribute("screen-key", key);
+      }
+
+      document.getElementById("search").addEventListener("click", search);
+      document.getElementById("reset").addEventListener("click", () => {
+        document.getElementById("order-no").value = "";
+        document.getElementById("channel").value = "";
+        shown = [];
+        render();
+        say("검색 조건을 지웠습니다.");
+      });
+      function toast(text) {
+        const li = document.createElement("li");
+        li.textContent = text;
+        document.querySelector("#toasts ol").append(li);
+        setTimeout(() => li.remove(), 3000);
+      }
+
+      document.getElementById("memo").addEventListener("keydown", (e) => {
+        if (e.key === "Enter") setTimeout(() => toast("배송 메모를 저장했습니다."), 300);
+      });
+      document.getElementById("save").addEventListener("click", () => setTimeout(() => toast("저장되었습니다."), 800));
+      document.getElementById("delete").addEventListener("click", () => {
+        if (shown.length === 0) return say("삭제할 주문이 없습니다.");
+        const removed = shown.shift();
+        render();
+        say(removed.no + " 을 삭제했습니다.");
+      });
+      // 사람이 실제로 누른 것만 받는 화면 부품을 흉내 낸다(IT-42-019)
+      document.getElementById("confirm-ship").addEventListener("click", (e) => {
+        if (!e.isTrusted) return;
+        say("출고를 확정했습니다.");
+      });
+      document.getElementById("edge-right").addEventListener("click", () => say("오른쪽 끝 단추를 눌렀습니다."));
+      document.getElementById("edge-bottom").addEventListener("click", () => say("아래 끝 단추를 눌렀습니다."));
+      window.addEventListener("hashchange", showView);
+
+      const pageUrl = (m) => {
+        const p = new URLSearchParams(location.search);
+        p.set("mode", m);
+        return "?" + p.toString() + location.hash;
+      };
+      document.getElementById("mode-element").href = pageUrl("element");
+      document.getElementById("mode-frame").href = pageUrl("frame");
+      document.getElementById("mode-label").textContent =
+        "지금 방식: " + (mode === "frame" ? "iframe" : "웹 컴포넌트") + ", Aimbase " + base;
+
+      const script = document.createElement("script");
+      script.src = base + "/widget/v1/" + (mode === "frame" ? "aimbase-chat-frame.js" : "aimbase-chat.umd.global.js");
+      script.onload = () => {
+        chat = document.createElement(mode === "frame" ? "aimbase-chat-frame" : "aimbase-chat");
+        chat.setAttribute("base-url", base);
+        chat.setAttribute("token-endpoint", "/my-bff/aimbase-token");
+        chat.setAttribute("display", params.get("display") || "bubble");
+        chat.setAttribute("screen-key", viewKey());
+        chat.setAttribute("screen-actions", document.getElementById("screen-toggle").checked ? "on" : "off");
+        if (params.get("connection")) chat.setAttribute("connection-id", params.get("connection"));
+        document.body.append(chat);
+      };
+      document.head.append(script);
+
+      document.getElementById("screen-toggle").addEventListener("change", (e) => {
+        if (chat) chat.setAttribute("screen-actions", e.target.checked ? "on" : "off");
+      });
+
+      showView();
+    </script>
+  </body>
+</html>

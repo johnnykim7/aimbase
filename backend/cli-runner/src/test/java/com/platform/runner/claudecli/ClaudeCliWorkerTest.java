@@ -826,8 +826,54 @@ class ClaudeCliWorkerTest {
         LLMResponse resp = worker.turnStream(question("q1"), true, deltas::add, null, thoughts::add, null);
 
         assertThat(thoughts).containsExactly("th1", "th2");
-        assertThat(deltas).containsExactly("ab", "cd", "ef");
-        assertThat(resp.textContent()).isEqualTo("abcdef");
+        // CR-230: 다른 메시지의 글 블록은 빈 줄로 나눈다(TC-CHT-207)
+        assertThat(deltas).containsExactly("ab", "cd", "\n\nef");
+        assertThat(resp.textContent()).isEqualTo("abcd\n\nef");
+    }
+
+    /** CR-230 TC-CHT-207: 도구 앞에 쓴 짧은 말과 도구 뒤 답이 한 문단으로 붙지 않게 새 글 블록 첫 조각 앞에 빈 줄을 둔다. */
+    @Test
+    void a_new_text_block_after_a_tool_starts_a_new_paragraph() throws IOException {
+        Path stub = writeStub("""
+                #!/bin/bash
+                echo '{"type":"system","subtype":"init","session_id":"sess-blocks"}'
+                while IFS= read -r line; do
+                  if [ -z "$line" ]; then continue; fi
+                  echo '{"type":"stream_event","event":{"type":"message_start","message":{"id":"msg_A","content":[]}},"parent_tool_use_id":null}'
+                  echo '{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}},"parent_tool_use_id":null}'
+                  echo '{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"화면을 "}},"parent_tool_use_id":null}'
+                  echo '{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"읽겠습니다."}},"parent_tool_use_id":null}'
+                  echo '{"type":"assistant","message":{"id":"msg_A","role":"assistant","content":[{"type":"text","text":"화면을 읽겠습니다."}]},"parent_tool_use_id":null}'
+                  echo '{"type":"stream_event","event":{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_1","name":"mcp__aimbase-data__screen_read","input":{}}},"parent_tool_use_id":null}'
+                  echo '{"type":"assistant","message":{"id":"msg_A","role":"assistant","content":[{"type":"tool_use","id":"toolu_1","name":"mcp__aimbase-data__screen_read","input":{}}]},"parent_tool_use_id":null}'
+                  echo '{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"{}"}]},"parent_tool_use_id":null}'
+                  echo '{"type":"stream_event","event":{"type":"message_start","message":{"id":"msg_B","content":[]}},"parent_tool_use_id":null}'
+                  echo '{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}},"parent_tool_use_id":null}'
+                  echo '{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"취소 요청 "}},"parent_tool_use_id":null}'
+                  echo '{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"단추는 위에 있습니다."}},"parent_tool_use_id":null}'
+                  echo '{"type":"assistant","message":{"id":"msg_B","role":"assistant","content":[{"type":"text","text":"취소 요청 단추는 위에 있습니다."}]},"parent_tool_use_id":null}'
+                  echo '{"type":"result","subtype":"success","result":"x","session_id":"sess-blocks","usage":{"input_tokens":1,"output_tokens":1}}'
+                done
+                """);
+        worker = new ClaudeCliWorker(stub.toString(), null, null, false, null, Duration.ofSeconds(10));
+        worker.start();
+        List<String> deltas = new java.util.ArrayList<>();
+
+        LLMResponse resp = worker.turnStream(question("q1"), true, deltas::add, null, null, null);
+
+        assertThat(deltas).containsExactly("화면을 ", "읽겠습니다.", "\n\n취소 요청 ", "단추는 위에 있습니다.");
+        assertThat(resp.textContent()).isEqualTo("화면을 읽겠습니다.\n\n취소 요청 단추는 위에 있습니다.");
+    }
+
+    /** CR-230 TC-CHT-207: 이미 줄바꿈으로 끝났으면 모자란 만큼만, 빈 줄이면 그대로, 첫 블록은 아무것도 붙이지 않는다. */
+    @Test
+    void join_text_block_adds_only_the_missing_newlines() {
+        assertThat(ClaudeCliWorker.joinTextBlock("", "b")).isEqualTo("b");
+        assertThat(ClaudeCliWorker.joinTextBlock("a", "b")).isEqualTo("\n\nb");
+        assertThat(ClaudeCliWorker.joinTextBlock("a\n", "b")).isEqualTo("\nb");
+        assertThat(ClaudeCliWorker.joinTextBlock("a\n\n", "b")).isEqualTo("b");
+        assertThat(ClaudeCliWorker.joinTextBlock("a", "\nb")).isEqualTo("\n\nb");
+        assertThat(ClaudeCliWorker.joinTextBlock("a", "\n\nb")).isEqualTo("\n\nb");
     }
 
     /**

@@ -27,6 +27,9 @@ const S = defineStrings({
     approversOnly: "승인자만 정할 수 있습니다",
     decidedByOther: "이미 다른 사람이 정했습니다",
     deadlinePassed: "마감이 지나 실패했습니다",
+    screenClick: "화면 누르기",
+    clickTarget: "누를 곳",
+    clickReason: "이유",
   },
   en: {
     toolTitle: "Run this action?",
@@ -45,6 +48,9 @@ const S = defineStrings({
     approversOnly: "Only approvers can decide",
     decidedByOther: "Someone else already decided",
     deadlinePassed: "Failed because the deadline passed",
+    screenClick: "Click on the page",
+    clickTarget: "Target",
+    clickReason: "Reason",
   },
 });
 
@@ -55,6 +61,8 @@ const EVENT_RESOLVED = "approval_resolved";
 const SCOPE_WORKFLOW_APPROVE = "workflow:approve";
 /** 감시기가 마감 지난 run 에 적는 error.reason(T3-2 워크플로우 승인 시한). */
 const REASON_APPROVAL_TIMEOUT = "approval_timeout";
+/** CR-230: 화면 조작 승인(BIZ-334). 서버는 작업 설명을 비우고 입력에 누를 요소 이름과 이유를 싣는다 */
+const SCREEN_CLICK_TOOL = "screen_click";
 const INPUT_SUMMARY_LINES = 3;
 const INPUT_LINE_MAX_CHARS = 120;
 const TICK_MS = 1000;
@@ -123,6 +131,11 @@ function parseDate(s: string | undefined): Date | null {
   if (!s) return null;
   const d = new Date(s);
   return Number.isNaN(d.getTime()) ? null : d;
+}
+
+function isScreenClick(toolName: string): boolean {
+  const parts = toolName.split("__");
+  return parts[parts.length - 1] === SCREEN_CLICK_TOOL;
 }
 
 function valueText(v: unknown): string {
@@ -274,7 +287,7 @@ class ToolCard implements Card {
     this.root.append(el("div", "apv-head", t.toolTitle));
 
     const tool = el("div", "apv-tool");
-    tool.append(el("span", "apv-name", this.data.tool_name));
+    tool.append(el("span", "apv-name", isScreenClick(this.data.tool_name) ? t.screenClick : this.data.tool_name));
     const desc = this.data.description?.split("\n", 1)[0]?.trim();
     if (desc) tool.append(el("span", "apv-desc", desc));
     this.root.append(tool);
@@ -296,7 +309,7 @@ class ToolCard implements Card {
       return;
     }
     for (const [k, v] of entries.slice(0, INPUT_SUMMARY_LINES)) {
-      const text = `${k}: ${valueText(v)}`;
+      const text = `${this.inputName(k)}: ${valueText(v)}`;
       const line = el("div", "apv-line", text.length > INPUT_LINE_MAX_CHARS ? `${text.slice(0, INPUT_LINE_MAX_CHARS)}...` : text);
       line.title = text;
       box.append(line);
@@ -308,6 +321,14 @@ class ToolCard implements Card {
       }),
     );
     this.root.append(box);
+  }
+
+  /** 화면 누르기 카드는 입력 이름을 화면 말로 보인다. 펼친 원문은 그대로다 */
+  private inputName(key: string): string {
+    if (!isScreenClick(this.data.tool_name)) return key;
+    if (key === "label") return this.t.clickTarget;
+    if (key === "reason") return this.t.clickReason;
+    return key;
   }
 
   private leftText(): string {

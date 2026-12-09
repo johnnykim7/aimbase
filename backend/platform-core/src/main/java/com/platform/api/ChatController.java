@@ -1,5 +1,6 @@
 package com.platform.api;
 
+import com.platform.orchestrator.screen.ScreenActionRelay;
 import com.platform.session.ChatRejectedException;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.platform.attachment.AttachmentException;
@@ -70,6 +71,7 @@ public class ChatController {
     private final com.platform.session.SharedConversationService sharedConversations;
     private final com.platform.session.RagSourceAccess ragSourceAccess;
     private final com.platform.orchestrator.ScreenContextMessages screenContextMessages;
+    private final ScreenActionRelay screenActionRelay;
 
     public ChatController(OrchestratorEngine orchestrator,
                           WorkspaceProperties workspaceProperties,
@@ -92,9 +94,11 @@ public class ChatController {
                           com.platform.session.ChatSessionOwnership sessionAccess,
                           com.platform.session.SharedConversationService sharedConversations,
                           com.platform.session.RagSourceAccess ragSourceAccess,
-                          com.platform.orchestrator.ScreenContextMessages screenContextMessages) {
+                          com.platform.orchestrator.ScreenContextMessages screenContextMessages,
+                          ScreenActionRelay screenActionRelay) {
         this.ragSourceAccess = ragSourceAccess;
         this.screenContextMessages = screenContextMessages;
+        this.screenActionRelay = screenActionRelay;
         this.approvalDecisionService = approvalDecisionService;
         this.sessionAccess = sessionAccess;
         this.sharedConversations = sharedConversations;
@@ -144,6 +148,25 @@ public class ChatController {
                                                            @RequestBody(required = false) ApprovalDecisionRequest body) {
         return ApiResponse.ok(approvalDecisionService
                 .decideChat(approvalId, body != null ? body.decision() : null).toResponse());
+    }
+
+    /** CR-230 PRD-680: 위젯이 화면에서 실행한 화면 조작의 결과(T3-2 결과 API). */
+    public record ScreenActionResultRequest(String status, Map<String, Object> result, ScreenActionError error,
+                                            String label) {}
+
+    public record ScreenActionError(String code, String message) {}
+
+    @PostMapping("/screen-actions/{actionId}")
+    @PreAuthorize("hasAuthority('SCOPE_chat:stream') or isAuthenticated()")
+    @Operation(summary = "화면 조작 결과", description = "위젯이 화면 조작을 실행한 결과를 보낸다. 대화를 시작한 사용자만 보낸다.")
+    public ApiResponse<Map<String, Object>> submitScreenAction(@PathVariable String actionId,
+                                                               @RequestBody(required = false) ScreenActionResultRequest body) {
+        screenActionRelay.submit(actionId, body == null ? null : new ScreenActionRelay.Submitted(
+                body.status(), body.result(),
+                body.error() != null ? body.error().code() : null,
+                body.error() != null ? body.error().message() : null,
+                body.label()));
+        return ApiResponse.ok(Map.of("accepted", true));
     }
 
     @PostMapping("/{sessionId}/abort")
@@ -244,7 +267,7 @@ public class ChatController {
         ).withThinkingOverride(thinkingOverride)
                 .withWidgetTurn(new ChatRequest.WidgetTurn(owner, chatProjectId, questionDisplay(request),
                         com.platform.session.ChatOwner.isWidget(com.platform.session.ChatOwner.currentPrincipal()),
-                        screenKey))
+                        screenKey, Boolean.TRUE.equals(request.screenActions())))
                 // CR-183: 대화 API 요청 표시(계산 도구 붙이기)와 위젯이 그릴 수 있는 형식(BIZ-222, BIZ-223)
                 .withChatFeatures(true, renderFeatures)
                 .withFileCreate(Boolean.TRUE.equals(request.fileCreate()) || (documentEdit != null && documentEdit.fileCreate()))
@@ -392,6 +415,17 @@ public class ChatController {
                                     .name("approval_resolved")
                                     .data(Map.of("approval_id", r.approvalId(), "status", r.status(),
                                             "decided_at", r.decidedAt())));
+                        case com.platform.orchestrator.stream.StreamEvent.ScreenAction sa -> {
+                            Map<String, Object> payload = new HashMap<>();
+                            payload.put("action_id", sa.actionId());
+                            payload.put("action", sa.action());
+                            payload.put("args", sa.args() != null ? sa.args() : Map.of());
+                            payload.put("approved", sa.approved());
+                            payload.put("max_items", sa.maxItems());
+                            payload.put("expires_at", sa.expiresAt());
+                            payload.put("timeout_seconds", sa.timeoutSeconds());
+                            emitter.send(SseEmitter.event().name("screen_action").data(payload));
+                        }
                         case com.platform.orchestrator.stream.StreamEvent.KeepAlive k -> {
                             // 승인을 기다리는 동안 끊긴 스트림을 알아채는 길은 보내 보는 것뿐이다.
                             try {
@@ -537,8 +571,25 @@ public class ChatController {
             // CR-206: 검색할 지식 자료. 토큰에 허용 목록이 있으면 그 안이어야 하고, 비우면 첫 자료다(BIZ-290)
             @JsonProperty("rag_source_id") String ragSourceId,
             // CR-202: 붙이는 앱의 화면 맥락. data 는 참고 자료, 나머지는 화면 지시로 이번 질문 앞에 넣는다(BIZ-305)
-            @JsonProperty("screen_context") Map<String, Object> screenContext
+            @JsonProperty("screen_context") Map<String, Object> screenContext,
+            // CR-230: 붙이는 앱이 화면 조작을 켰다. 스트림 요청에만 화면 조작 도구를 붙인다(BIZ-330)
+            @JsonProperty("screen_actions") Boolean screenActions
     ) {
+        /** CR-230 이전 23칸 호환(화면 조작 없음) */
+        public ChatCompletionRequest(String model, String sessionId, List<MessageDto> messages, boolean stream,
+                                     boolean actionsEnabled, String connectionId, String connectionGroupId,
+                                     ToolFilterDto toolFilter, String toolChoice, ResponseFormatDto responseFormat,
+                                     String workingDirectory, String toolMode, String systemPromptOverride,
+                                     Integer rewindFromSeq, String thinking, ImageDto image, String chatProjectId,
+                                     List<String> renderFeatures, Boolean fileCreate,
+                                     com.platform.chatdoc.DocumentEditRequest documentEdit, String screenKey,
+                                     String ragSourceId, Map<String, Object> screenContext) {
+            this(model, sessionId, messages, stream, actionsEnabled, connectionId, connectionGroupId, toolFilter,
+                    toolChoice, responseFormat, workingDirectory, toolMode, systemPromptOverride, rewindFromSeq,
+                    thinking, image, chatProjectId, renderFeatures, fileCreate, documentEdit, screenKey, ragSourceId,
+                    screenContext, null);
+        }
+
         /** CR-184 이전 15칸 호환(그림 없음) */
         public ChatCompletionRequest(String model, String sessionId, List<MessageDto> messages, boolean stream,
                                      boolean actionsEnabled, String connectionId, String connectionGroupId,

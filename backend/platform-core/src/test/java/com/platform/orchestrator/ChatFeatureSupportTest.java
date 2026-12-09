@@ -81,7 +81,7 @@ class ChatFeatureSupportTest {
         when(attachments.hasActiveDataFile("s1")).thenReturn(true);
         ToolFilterContext attached = support.attachDataTools(request(true, null), "s1");
 
-        ToolFilterContext only = ChatFeatureSupport.dataQueryOnly(attached);
+        ToolFilterContext only = ChatFeatureSupport.attachedOnly(attached);
 
         assertThat(only.allowedTools()).containsExactly(DataQueryTool.NAME);
         assertThat(only.attaches(DataQueryTool.NAME)).isTrue();
@@ -101,7 +101,30 @@ class ChatFeatureSupportTest {
         assertThat(out).hasSize(3);
         assertThat(out.get(1).role()).isEqualTo(UnifiedMessage.Role.SYSTEM);
         assertThat(text(out.get(1))).isEqualTo("\n\nCHART\n\nMATH");
+        assertThat(out.get(1).turnScoped()).isTrue();
         assertThat(out.get(2).role()).isEqualTo(UnifiedMessage.Role.USER);
+    }
+
+    /**
+     * TC-CHT-209 (CR-230): 화면 조작 안내는 이번 질문 몫으로 붙는다. 시스템 안내 대체값이 있는 CLI 연결은
+     * 이 표시가 없는 시스템 메시지를 보내지 않아, 12/09 개발기 59 백오피스2 연결에서 안내의 언어 규칙이 모델에 가지 않았다.
+     */
+    @Test
+    @DisplayName("CR-230 화면 조작 안내는 마지막 시스템 안내 바로 뒤에 이번 질문 몫으로")
+    void screenGuide_appendedAsTurnScoped() {
+        when(templates.getTemplate("widget.screen-actions")).thenReturn("  SCREEN  ");
+        List<UnifiedMessage> messages = List.of(
+                UnifiedMessage.ofText(UnifiedMessage.Role.SYSTEM, "base"),
+                UnifiedMessage.ofText(UnifiedMessage.Role.USER, "q"));
+
+        List<UnifiedMessage> out = support.withScreenGuide(messages, true);
+
+        assertThat(out).hasSize(3);
+        assertThat(out.get(0).turnScoped()).isFalse();
+        assertThat(out.get(1).role()).isEqualTo(UnifiedMessage.Role.SYSTEM);
+        assertThat(out.get(1).turnScoped()).isTrue();
+        assertThat(text(out.get(1))).isEqualTo("\n\nSCREEN");
+        assertThat(support.withScreenGuide(messages, false)).isSameAs(messages);
     }
 
     @Test

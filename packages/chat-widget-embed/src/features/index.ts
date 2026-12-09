@@ -17,10 +17,11 @@ import { preview } from "./preview";
 import { readAloud } from "./read-aloud";
 import { saveExport } from "./save-export";
 import { screenCapture } from "./screen-capture";
+import { screenControl } from "./screen-control";
 import { shareLink } from "./share-link";
 import { voiceChat } from "./voice-chat";
 
 export const FEATURES: WidgetFeature[] = [
   fontSize, language, preview, imageGen, fileCreate, saveExport, shareLink, memory, documentEdit, history, readAloud, voiceChat,
-  dataChart, math, screenCapture, approval,
+  dataChart, math, screenCapture, approval, screenControl,
 ];

@@ -127,6 +127,45 @@ class ToolApprovalGateTest {
     }
 
     @Test
+    @org.junit.jupiter.api.DisplayName("TC-CHT-196 화면 누르기 승인은 정책 없이 묻고 카드 문구는 위젯이 정한다")
+    void TC_CHT_196_화면_누르기는_정책_없이_묻는다() throws Exception {
+        ChatTurn turn = openTurn("user-7");
+        CompletableFuture<String> status = CompletableFuture.supplyAsync(() ->
+                gate.askScreen(turn, "screen_click", Map.of("label", "취소 요청", "reason", "주문을 취소합니다")));
+
+        UUID id = awaitRequest();
+        PendingApprovalEntity row = saved.get();
+        assertThat(row.getPolicyId()).isNull();
+        assertThat(row.getToolName()).isEqualTo("screen_click");
+        assertThat(row.getRequestedBy()).isEqualTo("user-7");
+        StreamEvent.ApprovalRequired req = (StreamEvent.ApprovalRequired) events.get(0);
+        assertThat(req.toolName()).isEqualTo("screen_click");
+        assertThat(req.description()).isNull();
+        assertThat(req.message()).isNull();
+        assertThat(req.input()).containsEntry("label", "취소 요청").containsEntry("reason", "주문을 취소합니다");
+
+        turns.resolve(id, ChatTurnRegistry.APPROVED);
+        assertThat(status.get(2, TimeUnit.SECONDS)).isEqualTo(ChatTurnRegistry.APPROVED);
+        assertThat(resolved().status()).isEqualTo("approved");
+        verify(policyEngine, never()).evaluateToolCall(any(), any());
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("TC-CHT-196 화면 누르기 승인을 기다리는 중 응답을 중지하면 턴을 끝낸다")
+    void TC_CHT_196_화면_누르기_승인_중_중지하면_턴을_끝낸다() throws Exception {
+        ChatTurn turn = openTurn("user-7");
+        when(approvals.closeIfPending(any(), eq("cancelled"), isNull(), isNull(), any())).thenReturn(1);
+        CompletableFuture<String> status = CompletableFuture.supplyAsync(() ->
+                gate.askScreen(turn, "screen_click", Map.of("label", "저장")));
+        awaitRequest();
+
+        cancellation.cancel(SESSION);
+
+        assertThat(status.get(2, TimeUnit.SECONDS)).isEqualTo(ChatTurnRegistry.CANCELLED);
+        assertThat(turn.cancelled().get()).isTrue();
+    }
+
+    @Test
     void TC_CHT_111_열린_턴이_없으면_실행하지_않고_줄도_만들지_않는다() {
         requireApproval();
         Verdict v = gate.check(TOOL, Map.of(), "tu-1", SESSION);

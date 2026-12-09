@@ -67,8 +67,9 @@ class ClaudeCliAccountLimitTest {
 
         LLMResponse resp = worker.turnStream(user("hi"), true, deltas::add);
 
-        assertThat(deltas).containsExactly("one", "two");
-        assertThat(resp.textContent()).isEqualTo("onetwo");
+        // CR-230: 따로 온 글 블록 둘은 빈 줄로 나눈다(TC-CHT-207)
+        assertThat(deltas).containsExactly("one", "\n\ntwo");
+        assertThat(resp.textContent()).isEqualTo("one\n\ntwo");
         assertThat(resp.finishReason()).isEqualTo(LLMResponse.FinishReason.END);
     }
 
