@@ -6,7 +6,7 @@
 - 사용자 결정: 2026-12-09 07:23 「1」. 운영 api 를 main 그대로 올리고, 올린 뒤 기존 실행기 4개의 연결 시험을 다시 한다
 - 앞 건: CR-158(59 bp-office 실행기), CR-162(운영 회사용 Aimbase), CR-173(운영 CS 실행기, 같은 틀), CR-210(Codex CLI 일꾼), CR-212(59 bp-office Codex 연결)
 - 규모: 소. 운영 구성 파일, 운영 서버 배포 설정, 설치 스크립트만 바꾼다. 새 창구, 화면, 테이블, 마이그레이션, Java 변경 없음
-- 상태: 구현
+- 상태: 완료
 
 ---
 
@@ -82,9 +82,29 @@ bp-office 운영 서버가 chaws 에 올라가고, AI 작업은 chaws Aimbase �
 
 실제 대화 응답은 운영에서 사람이 토큰과 Codex 로그인을 넣은 뒤 smoke 로 확인합니다.
 
+### 5.2 운영
+
+| 순번 | 확인 | 결과 |
+|---|---|---|
+| 1 | api 배포 | `2215c560`(PR #15 병합본), 12-09 16:07 |
+| 2 | 기존 실행기 넷 연결 시험 | wes-assist, 3plgw 정상. wms 실패, wes-cs 500. 원인은 연결 모델 `claude-sonnet-4-5` 사용 중단이며 이번 배포와 무관하다. CR-232 로 고쳤다 |
+| 3 | admin, tenant bp-office | CLI 허용 테넌트에 `bp_office`, 테넌트와 DB, 실행기 키(`agent-bp-office.env`), 소비앱 키(`secrets/bp-office-api-key`) |
+| 4 | 실행기 배포 | `aimbase-agent-bp-office` `2215c560`, 12-09 16:20, healthy, `cli-runner-bp-office` 로 등록 |
+| 5 | 사람 로그인 | Claude 1년 토큰 work01, Codex 계정 폴더 `bp-office`. work02 는 조직이 구독 사용을 막아 쓰지 않는다(CR-232) |
+| 6 | connections bp-office (ACCOUNTS=work01) | `cli-runner-bp-office-work01`, `-001`, 묶음 `-rr`, `-codex-001`, 묶음 `-codex` 모두 201 |
+| 7 | smoke bp-office | 실행기에서 `postgres:5432` 닿음, 소비앱 키로 workflows, knowledge-sources 200, `-rr` 대화 200(`claude-sonnet-5-5`), `-codex` 대화 200(`gpt-6-astra`) |
+| 8 | bp-office 환경 파일 | `OFFICE_AIMBASE_TENANT_ID`, `OFFICE_AIMBASE_API_KEY` 를 더함. 값은 화면에 찍지 않았고 파일 권한 600 그대로. 앞 파일은 같은 폴더 `bp-office.env.bak-cr231` |
+
 ## 6. 회신 (bp-office CR-068 요청서 4절)
 
-(운영 반영 뒤 적는다)
+| 순번 | 항목 | 회신 |
+|---|---|---|
+| 1 | 테넌트와 키 | 테넌트 `bp_office`. 소비앱 키는 chaws `bp-infra/env/bp-office.env` 의 `OFFICE_AIMBASE_TENANT_ID`, `OFFICE_AIMBASE_API_KEY` 로 넣었다. 원본은 chaws `/home/ubuntu/aimbase/secrets/bp-office-api-key` |
+| 2 | 묶음과 실행기 | 묶음 `cli-runner-bp-office-rr`(ROUND_ROBIN, 지금 구성원 `cli-runner-bp-office-work01` 하나), `cli-runner-bp-office-codex`(PRIORITY, `cli-runner-bp-office-codex-001`). 워크플로우 3개가 바로 쓰는 연결 `cli-runner-bp-office-001` 도 만들었다. 실행기 `aimbase-agent-bp-office`(`cli-runner-bp-office`)가 `bp-infra_default` 에 붙어 `postgres:5432` 에 TCP 로 닿는다. 역할 계정으로 실제 읽는지는 bp-office 첫 기동 마이그레이션이 계정을 만든 뒤 확인한다 |
+| 3 | 소비앱 키 권한 | 테넌트 관리자 권한이라 워크플로우 등록(`POST /api/v1/workflows`)과 지식 소스 창구를 부를 수 있다. 운영에서 workflows, knowledge-sources 목록 조회 200 |
+| 4 | CR 번호 | Aimbase CR-231 |
+
+계정 추가: `-rr` 에 계정을 늘리려면 사람이 `bootstrap token bp-office <계정>` 으로 토큰을 넣고 `ACCOUNTS="<계정 목록>" bootstrap connections bp-office` 를 다시 돌린다. work02 는 넣지 않는다.
 
 ## 7. 경과
 
@@ -94,3 +114,8 @@ bp-office 운영 서버가 chaws 에 올라가고, AI 작업은 chaws Aimbase �
 | 2026-12-09 07:23 | 사용자 결정 「1」 |
 | 2026-12-09 10:59 | 사용자 결정 「1」(로컬 시험을 마치고 운영 반영) |
 | 2026-12-09 11:05 | 로컬 시험 완료 |
+| 2026-12-09 16:06 | 사용자 결정 「승인」(PR #15 병합 뒤 운영 api 배포) |
+| 2026-12-09 16:07 | 운영 api 배포, 기존 실행기 넷 시험. wms, wes-cs 실패는 CR-232 로 넘김 |
+| 2026-12-09 16:20 | 운영 bp-office 테넌트, 실행기 배포 |
+| 2026-12-09 18:47 | 사람 로그인 완료(Claude work01, Codex bp-office) |
+| 2026-12-09 18:49 | 연결, 묶음 생성, smoke 통과, bp-office 환경 파일 반영. 완료 |
