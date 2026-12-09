@@ -187,6 +187,7 @@
 | CR-229 | 로그인하지 않았거나 로그인이 끝나면 관리 화면 대신 로그인 화면을 띄운다 | 결함 수정 | Low | 59 321a066d | 완료 |
 | CR-230 | [위젯 AI 화면 조작과 안내](CR-230_위젯_AI_화면_조작과_안내.md) | 신규 | High | - | 진행중 |
 | CR-231 | [운영 chaws bp-office 실행기와 연결 묶음](CR-231_운영_chaws_bp_office_실행기와_연결_묶음.md) | 변경 | Medium | 운영 chaws | 진행중 |
+| CR-232 | [운영 chaws 사용 중단 모델 교체와 거부 계정 제외](CR-232_운영_chaws_사용_중단_모델_교체와_거부_계정_제외.md) | 변경 | Low | 운영 chaws | 완료 |
 
 ---
 
@@ -3137,6 +3138,18 @@ CR-074(NAT 우회) 통합 후 위젯에서 채팅 호출 시 헤더 매번 명�
 - **영향 설계서**: 없음(운영 구성). 운용 가이드 v3.55.0 § 2-10
 - **상태**: 진행중
 
+### CR-232 | 운영 chaws 사용 중단 모델 교체와 거부 계정 제외
+- **대상 기능 ID**: 없음(운영 설정)
+- **변경 타입**: 변경
+- **원본 요구사항**: [docs/origins/원본_요구사항_CR232_운영_chaws_사용_중단_모델_교체_20261209.md](origins/원본_요구사항_CR232_운영_chaws_사용_중단_모델_교체_20261209.md)
+- **변경 내용**: 운영 chaws 연결 8개의 모델을 사용 중단된 claude-sonnet-4-5 에서 claude-sonnet-5-5 로 바꾸고, 조직 설정으로 거부되는 work02 연결을 연결 묶음 5개에서 뺀다. 설치 파일의 기본 모델도 claude-sonnet-5-5 로 바꾼다
+- **결정**: 2026-12-09 16:20 사용자 「1」(모델 교체), 17:09 「1」(work02 제외)
+- **영향 모듈**: `docker-compose.chaws.yml`, `scripts/chaws-bootstrap.sh`. Java 변경 없음
+- **영향도**: Low
+- **영향 범위**: 운영 chaws 의 bp_wms, bp_wes, bp_3plgw 연결과 연결 묶음. 실행기와 api 는 다시 띄우지 않았다
+- **영향 설계서**: 없음(운영 설정)
+- **상태**: 완료. wms 자동 실행 완료, wes-cs 대화 200
+
 ## CR 후보 (발번 전)
 
 > 작업 중 발견했고 아직 CR 로 열지 않은 것이다. 착수할 때 CR 번호를 붙이고 이 표에서 지운다. 2026-10-15 사용자 00:55 기록 승인.
@@ -3150,6 +3163,7 @@ CR-074(NAT 우회) 통합 후 위젯에서 채팅 호출 시 헤더 매번 명�
 | 5 | 시험 설정이 docker info 를 시간 제한 없이 기다려, Docker 가 멈추면 bootRun, bootJar 를 포함한 모든 gradle 호출이 멈춘다 | CR-150 (2026-10-14) | backend/platform-core/build.gradle.kts:110-111 | 실제로 20분 넘게 멈춘 것을 확인. 배포 때는 멈춘 docker info 를 끊어 진행했다 |
 | 6 | 화면 시험 도구가 없다. 이 저장소 CLAUDE.md 는 FE 훅 시험(use*.test.ts)을 필수로 두지만 frontend/package.json 에 시험 명령과 도구가 없고 훅 시험 파일도 없다 | CR-149 (2026-10-13) | frontend/package.json scripts, frontend/src/hooks | 확인 |
 | 10 | 옛 서버(59.8.160.12) 공용 Postgres(bp-postgres, 주인 bp-infra)의 관리자 계정 platform 비밀번호가 계정 이름과 같다. 이 계정은 superuser 이고 Aimbase api, rag, bp-wms, bp-wes, bp-oms, bp-3plgw, WorkMap, FlowGuard 가 함께 쓴다. 5432 는 0.0.0.0 에 열려 있고 pg_hba 가 모든 주소를 비밀번호로 받는다. 이 맥에서는 접속되고 AWS(54.116.150.247)에서는 닫혀 있어 방화벽이 일부 주소만 받는 것으로 보인다. 개발자 로컬 프로필(bp-wms application-local.yml)은 이 주소로 읽기 전용 계정 claude_ro 를 쓴다 | CR-155 (2026-10-25), 2026-10-26 다시 확인 | 컨테이너 환경 해시 대조, pg_hba, pg_roles, AWS 에서 5432 접속 시험 | 해시와 접속 시험으로 확인. 방화벽 규칙은 root 권한이 없어 못 봤다. CR-155 때 적은 "backend/.env.example 의 값과 같다" 는 틀렸다(그 파일 값은 다르다) |
+| 11 | 연결 묶음이 「조직이 Claude Code 구독 사용을 막음」 오류를 계정 오류로 보지 않아 다음 구성원으로 넘기지 않고 500 으로 끝난다 | CR-232 (2026-12-09) | 운영 chaws wes-cs 묶음 시험, 실행기 기록의 CLI-RESULT is_error | 운영에서 1회 확인. 소스의 오류 분류는 보지 않음 |
 
 
 ### CR-187 | 59 CS 실행기 작업 폴더를 api 와 맞추기
