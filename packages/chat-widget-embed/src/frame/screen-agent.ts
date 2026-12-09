@@ -201,7 +201,7 @@ export class ScreenAgent {
     this.labels = labels;
     const dialogs = Array.from(doc.querySelectorAll("[role=dialog],[role=alertdialog]"))
       .filter((el) => !this.excluded(el) && this.visible(el))
-      .map((el) => cut(flat((el as HTMLElement).innerText ?? el.textContent), DIALOG_MAX_CHARS))
+      .map((el) => cut(this.textOf(el, true), DIALOG_MAX_CHARS))
       .filter((t) => t.length > 0);
     const notices = this.takeNotices();
     const loc = this.opts.win.location;
@@ -218,7 +218,7 @@ export class ScreenAgent {
       if (this.excluded(el) || el.parentElement?.closest(NOTICE_SELECTOR)) continue;
       // display none 인 영역은 innerText 가 숨은 글까지 돌려주므로 먼저 거른다. 크기 0 인 영역은 거르지 않는다(토스트 목록 바깥 틀)
       if ((el as Element & { checkVisibility?: () => boolean }).checkVisibility?.() === false) continue;
-      const text = cut(flat((el as HTMLElement).innerText ?? el.textContent), NOTICE_MAX_CHARS);
+      const text = cut(this.textOf(el, true), NOTICE_MAX_CHARS);
       if (text && !texts.includes(text)) texts.push(text);
     }
     return texts;
@@ -323,14 +323,14 @@ export class ScreenAgent {
       const text = by.split(/\s+/)
         .map((id) => this.doc.getElementById(id))
         .filter((n): n is HTMLElement => n !== null)
-        .map((n) => flat(n.textContent))
+        .map((n) => this.textOf(n, false))
         .join(" ")
         .trim();
       if (text) return text;
     }
     const labelled = (el as HTMLInputElement).labels;
     if (labelled && labelled.length > 0) {
-      const text = flat(labelled[0].textContent);
+      const text = this.textOf(labelled[0], false);
       if (text) return text;
     }
     const placeholder = flat(el.getAttribute("placeholder"));
@@ -339,7 +339,28 @@ export class ScreenAgent {
       return flat((el as HTMLInputElement).value);
     }
     if (el.tagName === "SELECT" || el.tagName === "INPUT" || el.tagName === "TEXTAREA") return flat(el.getAttribute("title"));
-    return flat((el as HTMLElement).innerText ?? el.textContent) || flat(el.getAttribute("title"));
+    return this.textOf(el, true) || flat(el.getAttribute("title"));
+  }
+
+  /**
+   * 요소의 글. 가린 영역(BIZ-335) 안의 글은 제외한다. 백오피스2 처럼 표 칸에 표시를 달 수 없는 앱은 칸 안의 글 요소에만
+   * 표시를 다는데, 칸이나 단추, 팝업, 알림의 글을 통째로 읽으면 가린 글이 섞여 AI 에게 갔다(백오피스2 CR-1163 질의).
+   * 가린 자손이 있으면 사본에서 지우고 읽는다. 사본은 배치가 없어 innerText 대신 textContent 를 쓴다.
+   */
+  private textOf(el: Element, rendered: boolean): string {
+    if (el.closest(`[${HIDDEN_ATTR}]`)) return "";
+    if (!el.querySelector(`[${HIDDEN_ATTR}]`)) {
+      return flat(rendered ? ((el as HTMLElement).innerText ?? el.textContent) : el.textContent);
+    }
+    const copy = el.cloneNode(true) as Element;
+    copy.querySelectorAll(`[${HIDDEN_ATTR}]`).forEach((n) => n.remove());
+    return flat(copy.textContent);
+  }
+
+  /** Enter 를 받을 요소나 그 조상에 승인 표시가 있으면 누르기처럼 먼저 묻는다. 입력칸 Enter 로 바로 처리하는 화면이 있다 */
+  private needsEnterApproval(el: Element, req: ScreenRequest): ScreenOutcome | null {
+    if (req.approved || !el.closest(`[${CONFIRM_ATTR}]`)) return null;
+    return { status: "needs_approval", label: `${cut(this.labelOf(el), LABEL_MAX_CHARS)} (Enter)` };
   }
 
   private valueOf(el: Element): string {
@@ -441,6 +462,10 @@ export class ScreenAgent {
     const el = found;
     if (isPassword(el) || isFileInput(el)) return { status: "failed", code: "not_allowed" };
     if (this.isDisabled(el)) return { status: "failed", code: "disabled" };
+    if (req.args.submit === true) {
+      const ask = this.needsEnterApproval(el, req);
+      if (ask) return ask;
+    }
     const text = typeof req.args.text === "string" ? req.args.text : "";
     const win = this.opts.win as unknown as typeof globalThis;
     if (el.tagName === "SELECT") {
@@ -496,6 +521,10 @@ export class ScreenAgent {
       if (el && this.excluded(el)) return { status: "failed", code: "not_allowed" };
     }
     if (!el) return { status: "failed", code: "not_found" };
+    if (key === "Enter") {
+      const ask = this.needsEnterApproval(el, req);
+      if (ask) return ask;
+    }
     const target = el;
     return this.afterSettle(req, () => this.keys(target, key));
   }

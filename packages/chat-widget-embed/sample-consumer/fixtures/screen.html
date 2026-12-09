@@ -156,7 +156,7 @@
         </div>
         <table>
           <thead>
-            <tr><th>주문번호</th><th>판매채널</th><th>상태</th><th>금액</th></tr>
+            <tr><th>주문번호</th><th>판매채널</th><th>상태</th><th>금액</th><th>수령인</th></tr>
           </thead>
           <tbody id="rows"></tbody>
         </table>
@@ -166,6 +166,11 @@
           <button id="delete">삭제</button>
           <button id="confirm-ship">출고 확정</button>
         </div>
+        <!-- 입력칸에서 Enter 를 받으면 바로 저장하는 화면을 흉내 낸다. 승인 표시는 바깥 틀에 단다(CR-230 12/10 보정) -->
+        <p class="search" data-aimbase-confirm>
+          <label for="memo">배송 메모</label>
+          <input id="memo" placeholder="Enter 로 바로 저장" />
+        </p>
       </section>
 
       <section>
@@ -193,14 +198,14 @@
 
     <script>
       const ORDERS = [
-        { no: "ORD-1001", channel: "NAVER", state: "결제 완료", amount: 32000 },
-        { no: "ORD-1002", channel: "COUPANG", state: "결제 완료", amount: 15500 },
-        { no: "ORD-1003", channel: "NAVER", state: "출고 대기", amount: 48000 },
-        { no: "ORD-1004", channel: "COUPANG", state: "출고 대기", amount: 9900 },
+        { no: "ORD-1001", channel: "NAVER", state: "결제 완료", amount: 32000, receiver: "김수령" },
+        { no: "ORD-1002", channel: "COUPANG", state: "결제 완료", amount: 15500, receiver: "이받음" },
+        { no: "ORD-1003", channel: "NAVER", state: "출고 대기", amount: 48000, receiver: "박택배" },
+        { no: "ORD-1004", channel: "COUPANG", state: "출고 대기", amount: 9900, receiver: "최배송" },
       ];
       const ERRORS = [
-        { no: "ORD-2001", channel: "NAVER", state: "주소 오류", amount: 21000 },
-        { no: "ORD-2002", channel: "COUPANG", state: "재고 부족", amount: 12000 },
+        { no: "ORD-2001", channel: "NAVER", state: "주소 오류", amount: 21000, receiver: "정주소" },
+        { no: "ORD-2002", channel: "COUPANG", state: "재고 부족", amount: 12000, receiver: "한재고" },
       ];
       const CHANNEL_NAMES = { NAVER: "네이버", COUPANG: "쿠팡" };
       const VIEWS = { orders: { title: "주문", data: ORDERS }, errors: { title: "오류 주문", data: ERRORS } };
@@ -225,6 +230,10 @@
             td.textContent = v;
             tr.append(td);
           }
+          // 백오피스2 처럼 표 칸에는 표시를 달 수 없어 칸 안의 글 요소에만 가림 표시를 단다(CR-230 12/10 보정)
+          const who = document.createElement("td");
+          who.innerHTML = o.receiver[0] + '** <span data-aimbase-hidden>' + o.receiver + "</span>";
+          tr.append(who);
           rows.append(tr);
         }
       }
@@ -272,6 +281,9 @@
         setTimeout(() => li.remove(), 3000);
       }
 
+      document.getElementById("memo").addEventListener("keydown", (e) => {
+        if (e.key === "Enter") setTimeout(() => toast("배송 메모를 저장했습니다."), 300);
+      });
       document.getElementById("save").addEventListener("click", () => setTimeout(() => toast("저장되었습니다."), 800));
       document.getElementById("delete").addEventListener("click", () => {
         if (shown.length === 0) return say("삭제할 주문이 없습니다.");

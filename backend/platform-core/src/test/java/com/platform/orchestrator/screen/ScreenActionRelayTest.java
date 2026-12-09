@@ -42,6 +42,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -533,6 +534,46 @@ class ScreenActionRelayTest {
         relay.submit(sent.actionId(), new ScreenActionRelay.Submitted("needs_approval", null, null, null, "저장"));
 
         assertThat(call.get(2, TimeUnit.SECONDS).summary()).isEqualTo(ScreenActionRelay.MSG_FAILED);
+        assertThat(actions()).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("TC-CHT-211 Enter 를 싣는 입력과 Enter 키가 needs_approval 을 돌려주면 누르기 카드로 묻고 승인되면 approved 참으로 다시 보낸다")
+    void needsApproval_enter_typeAndPress() throws Exception {
+        ChatTurn turn = openTurn(true);
+        when(gate.askScreen(eq(turn), eq(ScreenTools.CLICK), any())).thenReturn(ChatTurnRegistry.APPROVED);
+        for (String action : new String[] {ScreenActionRelay.TYPE, ScreenActionRelay.PRESS}) {
+            int before = actions().size();
+            Map<String, Object> args = ScreenActionRelay.TYPE.equals(action)
+                    ? Map.of("ref", "e41", "text", "A-1", "submit", true)
+                    : Map.of("ref", "e41", "key", "Enter");
+            CompletableFuture<ToolResult> call = runAsync(action, args);
+
+            StreamEvent.ScreenAction first = awaitAction(before + 1);
+            assertThat(first.approved()).isFalse();
+            relay.submit(first.actionId(),
+                    new ScreenActionRelay.Submitted("needs_approval", null, null, null, "위치 (Enter)"));
+
+            StreamEvent.ScreenAction second = awaitAction(before + 2);
+            assertThat(second.approved()).isTrue();
+            assertThat(second.args()).isEqualTo(first.args());
+            relay.submit(second.actionId(), done(screen()));
+            assertThat(call.get(2, TimeUnit.SECONDS).success()).isTrue();
+        }
+        verify(gate, times(2)).askScreen(turn, ScreenTools.CLICK, Map.of("label", "위치 (Enter)"));
+    }
+
+    @Test
+    @DisplayName("TC-CHT-211 Enter 승인을 거절하면 다시 보내지 않고 거절 문장을 준다")
+    void needsApproval_enter_rejected() throws Exception {
+        ChatTurn turn = openTurn(true);
+        when(gate.askScreen(eq(turn), eq(ScreenTools.CLICK), any())).thenReturn(ChatTurnRegistry.REJECTED);
+        CompletableFuture<ToolResult> call = runAsync(ScreenActionRelay.PRESS, Map.of("ref", "e41", "key", "Enter"));
+
+        StreamEvent.ScreenAction first = awaitAction(1);
+        relay.submit(first.actionId(), new ScreenActionRelay.Submitted("needs_approval", null, null, null, "위치 (Enter)"));
+
+        assertThat(call.get(2, TimeUnit.SECONDS).summary()).isEqualTo(ScreenActionRelay.MSG_REJECTED);
         assertThat(actions()).hasSize(1);
     }
 }
