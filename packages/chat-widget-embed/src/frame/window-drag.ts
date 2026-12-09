@@ -38,16 +38,16 @@ export interface WindowDragHost {
   root: HTMLElement;
   panel: HTMLElement;
   header: HTMLElement;
-  /** 떠 있는 창을 기억한 자리 없이 열 때의 오른쪽, 아래 여백(CR-202). 없으면 오른쪽 20px, 아래 90px */
-  floatingAnchor?: { right: number; bottom: number };
+  /** 떠 있는 창을 기억한 자리 없이 열 때의 자리. 채팅 단추 옆이다(CR-234 BIZ-341). 없으면 오른쪽 20px, 아래 90px */
+  defaultFloating?: (vp: Viewport) => Rect;
 }
 
-function viewport(): Viewport {
+export function viewport(): Viewport {
   const d = document.documentElement;
   return { width: d.clientWidth || window.innerWidth, height: d.clientHeight || window.innerHeight };
 }
 
-function browserStorage(): StorageLike | null {
+export function browserStorage(): StorageLike | null {
   try {
     return window.localStorage;
   } catch {
@@ -128,7 +128,7 @@ export class WindowDrag {
     }
     const vp = viewport();
     if (this.host.mode === "floating") {
-      const base = this.floating ?? defaultFloatingRect(vp, this.host.floatingAnchor);
+      const base = this.floating ?? this.host.defaultFloating?.(vp) ?? defaultFloatingRect(vp);
       this.show(fitFloating(this.docked ? widenForDock(base, DOCK_PANE_WIDTH_PX) : base, vp, this.minWidth()));
     } else {
       this.showSide(fitSideWidth(this.sideWidth ?? SIDE_DEFAULT_WIDTH_PX, vp));
