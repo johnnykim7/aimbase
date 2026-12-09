@@ -190,7 +190,7 @@ bp-office 요청서 5절에 이 순서로 회신한다. 연결 번호와 주소�
 | 1 | 칸 이름과 모양, 판 | 3.1 의 `connection_ids`, `delegation.connection_id`, `delegation.value`. 판 1. 머리글 이름은 bp-office 가 보내지 않고 Aimbase 의 대상 연결 설정에 둔다 |
 | 2 | 어느 도구로, CLI 실행기 연결도 같은지 | http_request. 서버에서 실행되어 API, CLI 연결이 같다. CLI 연결은 `tool_mode` `AIMBASE` 여야 위임 토큰이 발급된다 |
 | 3 | AI 도우미 연결 번호(개발기, 운영) | 개발기 `bp-office-ai-assistant`(Claude CLI, bp-office 실행기, `tool_mode` `AIMBASE`, 노출 도구 http_request 하나, DB 접속 정보 없음). 위임 대상 연결 `bp-office-api`. 운영 chaws 는 반영 승인 뒤 |
-| 4 | 허용 출처, 브라우저용 주소, bp-office 에 닿는 주소 | 개발기 허용 출처 `http://59.8.160.12:3224`. 브라우저 주소 `http://59.8.160.12:3200`, 위젯 스크립트 `/widget/v1/aimbase-chat.umd.global.js`. Aimbase 가 부르는 bp-office API `http://bp-office-api:8224`(bp-office-api 가 `aimbase_default` 망에 들어와야 닿는다, 13절). 운영 chaws 는 반영 승인 뒤 |
+| 4 | 허용 출처, 브라우저용 주소, bp-office 에 닿는 주소 | 개발기 허용 출처 `http://59.8.160.12:3224`. 브라우저 주소 `http://59.8.160.12:8280`(api 가 위젯 스크립트, `frame.html`, 대화 API 를 바로 준다. 3200 은 관리 화면이라 위젯 경로에 관리 화면 HTML 이 온다), 위젯 스크립트 `/widget/v1/aimbase-chat.umd.global.js`, 연결 요소 `/widget/v1/aimbase-chat-frame.js`. Aimbase 가 부르는 bp-office API `http://bp-office-api:8224`(bp-office-api 가 `aimbase_default` 망에 들어와야 닿는다, 13절). 운영 chaws 는 반영 승인 뒤 |
 | 5 | CR 번호 | aimbase CR-233 |
 
 토큰 발급은 소비앱 키 `X-API-Key` 와 `X-Tenant-Id: bp_office` 머리글을 함께 보낸다.
@@ -310,6 +310,8 @@ FlowGuard AIMBASE 새 영역 「bp-office AI 대화 조회 위임」 에 둔다.
 | 3 | `tool_mode` 칸 | 400 `widget_override_not_allowed` | OK |
 | 4 | AI 도우미가 http_request 로 GET | 실제 CLI 가 서버 도구 http_request 로 `http://bp-office-api:8224/actuator/health` 를 부름. 연결 오류(io_error) | 망 막힘 |
 | 5 | 위임 값이 남는 곳 | api 기록, bp-office 실행기 기록, 실행기의 계정 폴더와 작업 폴더, 59 의 claude-accounts 와 workspace 에서 0건 | OK |
+
+브라우저 주소는 처음 회신에서 3200 이라 했으나 bp-office 창이 3200 의 위젯 경로가 관리 화면 HTML(text/html)로 오는 것을 찾아 8280 으로 바로잡았다(05:55 실측, 8280 은 text/javascript).
 
 4번은 59 의 bp-office-api 가 `bp-auth_default`, `bp-office_default` 망에만 있어 Aimbase api 에서 이름이 풀리지 않고, 호스트 주소(172.17.0.1, 59.8.160.12, host.docker.internal 의 8224)는 시간 초과다. 59 의 다른 소비앱(bp-wms, bp-3plgw)은 자기 compose 에서 `aimbase_default` 망에 들어온다. bp-office compose 에 같은 망을 더해 달라고 bp-office 창에 요청했다. 들어온 뒤 머리글이 실려 200 이 오는지 다시 본다.
 
