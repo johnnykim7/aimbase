@@ -60,6 +60,10 @@ button { font: inherit; color: inherit; }
 }
 .bubble-btn:hover { background: var(--aimbase-primary-hover); }
 .bubble-btn[hidden] { display: none; }
+/* 단추 끌어 옮기기(CR-234). 손가락으로 끌 때 화면이 같이 밀리지 않게 한다 */
+.bubble-btn { touch-action: none; }
+.bubble-dragging .bubble-btn { cursor: grabbing; }
+.bubble-dragging, .bubble-dragging * { user-select: none !important; -webkit-user-select: none !important; }
 
 .panel {
   position: relative;

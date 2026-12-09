@@ -36,11 +36,13 @@ import { Menu } from "./frame/menu";
 import { Panes } from "./frame/panes";
 import { WindowDrag } from "./frame/window-drag";
 import { FrameHeaderDrag } from "./frame/frame-drag";
+import { BubbleDrag, BubbleMover } from "./frame/bubble-drag";
+import { windowBesideBubble } from "./frame/bubble-place";
 import { FIRST_SEND_WAIT_MS, StartupGate } from "./frame/startup-gate";
 import { LatestLoad } from "./frame/latest-load";
 import { isolateHost } from "./frame/host-isolation";
 import { ScreenAgent, type ScreenOutcome, type ScreenRequest } from "./frame/screen-agent";
-import { bubbleOffset, floatingAnchor, headerNoticeText, normalizeCssColor, primaryColorCss } from "./frame/widget-look";
+import { bubbleOffset, headerNoticeText, normalizeCssColor, primaryColorCss } from "./frame/widget-look";
 import { icon } from "./icons";
 import { createMarked, renderRichInto } from "./rich-render";
 import { CORE } from "./strings";
@@ -358,6 +360,9 @@ export function createWidget(initialOptions: WidgetOptions): WidgetHandle {
   let windowDrag: WindowDrag | null = null;
   /** CR-203: 전용 페이지 안 떠 있는 창의 머리줄 끌기 */
   let frameDrag: FrameHeaderDrag | null = null;
+  /** CR-234: 채팅 단추 끌어 옮기기. 바로 붙인 위젯은 단추를 옮기고, 전용 페이지는 부모 화면에 화면 좌표를 보낸다 */
+  let bubbleMover: BubbleMover | null = null;
+  let bubbleDrag: BubbleDrag | null = null;
   let pinned = true;
   let fontSize: FontSize = "medium";
   let workflowRuns = new Map<string, { stepEl: HTMLDivElement; steps: Map<string, HTMLElement> }>();
@@ -407,13 +412,29 @@ export function createWidget(initialOptions: WidgetOptions): WidgetHandle {
     bubbleBtn = el("button", "bubble-btn");
     bubbleBtn.innerHTML = icon("chat", 24);
     bubbleBtn.setAttribute("aria-label", T.openChat);
-    bubbleBtn.addEventListener("click", () => setOpen(true));
-    // 전용 페이지 안에서는 말풍선이 상자를 꽉 채우고 여백은 붙이는 앱 화면의 상자가 따른다(CR-203).
-    if (!framed) {
-      bubbleBtn.style.right = `${offset.right}px`;
-      bubbleBtn.style.bottom = `${offset.bottom}px`;
-    }
+    // 끌고 놓은 뒤 오는 누름은 창을 열지 않는다(CR-234 BIZ-339)
+    bubbleBtn.addEventListener("click", (e) => {
+      if (bubbleMover?.takeDragClick(e) || bubbleDrag?.takeDragClick(e)) return;
+      setOpen(true);
+    });
     bubbleBtn.hidden = options.bubbleButton === false;
+    // 전용 페이지 안에서는 말풍선이 상자를 꽉 채우고 자리와 여백은 붙이는 앱 화면의 상자가 따른다(CR-203).
+    if (framed) {
+      bubbleDrag = new BubbleDrag(bubbleBtn, {
+        canStart: () => !open,
+        start: (down) => {
+          root.classList.add("bubble-dragging");
+          framed.drag("start", down.screenX, down.screenY);
+        },
+        move: (ev) => framed.drag("move", ev.screenX, ev.screenY),
+        end: (ev) => {
+          root.classList.remove("bubble-dragging");
+          framed.drag("end", ev.screenX, ev.screenY);
+        },
+      });
+    } else {
+      bubbleMover = new BubbleMover(root, bubbleBtn, offset);
+    }
     root.appendChild(bubbleBtn);
   }
 
@@ -561,7 +582,7 @@ export function createWidget(initialOptions: WidgetOptions): WidgetHandle {
       root,
       panel,
       header,
-      floatingAnchor: floatingAnchor(offset),
+      defaultFloating: bubbleMover ? (vp) => windowBesideBubble(bubbleMover!.rect(vp), vp) : undefined,
     });
     windowDrag.setExpanded(expanded);
     windowDrag.setOpen(open);
@@ -2760,6 +2781,8 @@ export function createWidget(initialOptions: WidgetOptions): WidgetHandle {
       panes.destroy();
       windowDrag?.destroy();
       frameDrag?.destroy();
+      bubbleMover?.destroy();
+      bubbleDrag?.destroy();
       cancelRecording();
       if (busy) void chat.abort(options.baseUrl, sessionId);
       tokens.destroy();
