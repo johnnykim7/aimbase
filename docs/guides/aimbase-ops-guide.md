@@ -1,6 +1,6 @@
 # Aimbase 운용 가이드
 
-> **v3.54.1** | 2026-12-05 | Aimbase v8.18.0 기준
+> **v3.55.0** | 2026-12-09 | Aimbase v8.18.0 기준
 
 Aimbase 플랫폼을 운영하기 위한 관리자 가이드입니다.
 소비앱 연동은 [aimbase-api-guide.md](aimbase-api-guide.md)를 참조하세요.
@@ -594,6 +594,30 @@ ssh -t therecommerce@59.8.160.12 'cd /home/therecommerce/aimbase && bash build/c
 ```
 
 이 실행기의 계정 폴더(`claude-accounts-wes-assist`)는 다른 실행기와 따로라 토큰도 이 실행기로 따로 넣습니다. CS 실행기(`claude-accounts-wes-cs`)도 같습니다. 그 밖의 실행기는 `claude-accounts` 를 같이 붙여 쓰므로 한 실행기에서 넣은 토큰이 모두에 들어갑니다. 실행기만 다시 올릴 때는 `./deploy.sh agent-wes-assist` 를 씁니다.
+
+**bp-office 실행기 [CR-231]**: bp-office 업무 AI(접수 건 분류, 과제 실행, 결정 토론, 계약서 교차 검토 등)는 테넌트 `bp_office` 의 실행기 `aimbase-agent-bp-office`(이름 `cli-runner-bp-office`)로 갑니다. Claude CLI 와 Codex CLI 를 함께 띄웁니다. bp-office DB(bp-postgres 의 `bp_office`)는 bp-office 가 작업마다 실어 보내는 역할별 읽기 계정으로 읽으므로 실행기에는 DB 접속값이 없고 망 `bp-infra_default` 에만 붙습니다(`postgres:5432`). 역할별 읽기 계정 비밀번호가 대화에 실리므로 Claude 계정, Codex 계정, 작업 폴더를 `claude-accounts-bp-office`, `codex-accounts-bp-office`, `workspace-bp-office` 로 다른 실행기와 나눕니다. 연결 설정 값은 59 와 같습니다.
+
+| 순번 | 연결과 묶음 | 내용 |
+|---|---|---|
+| 1 | `cli-runner-bp-office-rr` | `ROUND_ROBIN`. 토큰을 넣은 계정마다 `cli-runner-bp-office-<계정>`(`claude-sonnet-5-5`, `tool_mode=NATIVE`, 노출 도구 칸 없음). 워크플로우 16곳 |
+| 2 | `cli-runner-bp-office-001` | 계정 하나(`WIDGET_ACCOUNT`, 기본 `work01`)짜리 Claude 연결. 워크플로우 3곳이 연결 번호로 바로 쓴다 |
+| 3 | `cli-runner-bp-office-codex` | `PRIORITY`. 구성원 `cli-runner-bp-office-codex-001` 하나(`codex-cli`, `gpt-6-astra`, `tool_mode=AIMBASE`, 계정 폴더 `/home/appuser/.codex-accounts/bp-office`). GPT 워크플로우 4곳. 묶음은 종류가 다른 연결을 받지 않아 Codex 가 막혀도 Claude 로 넘어가지 않는다 |
+
+| 비밀값 파일 | 내용 | 만드는 것 |
+|---|---|---|
+| `agent-bp-office.env` | 실행기 호출 키, `bp_office` 실행기 전용 키(`AIMBASE_RUNNER_SERVER_MCP_API_KEY`, `AGENT_API_KEY`) | `bootstrap tenant bp-office` |
+| `secrets/bp-office-api-key` | bp-office 가 부르는 소비앱 키. bp-office 환경 파일(`/home/ubuntu/projects/bp-fulfillment-infra/bp-infra/env/bp-office.env`)의 `OFFICE_AIMBASE_API_KEY` 로 옮긴다. 테넌트는 `OFFICE_AIMBASE_TENANT_ID=bp_office` | `bootstrap tenant bp-office` |
+
+**세우기** (`bootstrap <단계> bp-office` 는 `ssh chaws 'cd /home/ubuntu/aimbase && bash build/chaws-bootstrap.sh <단계> bp-office'`):
+1. `CHAWS_COMMIT=<커밋> ./deploy.sh chaws-init`: 폴더 셋(Claude 계정 `work01` 부터 `work03`, Codex 계정 `bp-office`)을 만든다
+2. `CHAWS_COMMIT=<커밋> ./deploy.sh chaws-be`: api 가 `workspace-bp-office` 를 붙이고 `AIMBASE_WORKSPACE_RUNNER_BASES` 에 이 실행기가 더해진다. Codex 연결은 CR-210 이 들어간 api 여야 돈다
+3. `bootstrap admin bp-office`, `bootstrap tenant bp-office`
+4. `CHAWS_COMMIT=<커밋> ./deploy.sh chaws-agent-bp-office`: 실행기 기록에 `Agent registered successfully: name=cli-runner-bp-office` 가 나오면 된 것
+5. 사람: Claude 계정 1년 토큰 `bootstrap token bp-office <계정>`, Codex 로그인 `bootstrap codex-login bp-office`(둘 다 `ssh -t`. Codex 는 찍힌 주소와 코드를 브라우저에 넣고 ChatGPT 구독 계정으로 로그인한다)
+6. `bootstrap connections bp-office`: 1 의 표. Codex 로그인 파일이 없으면 Codex 연결은 건너뛰고 안내를 찍는다. 로그인 뒤 다시 돌린다
+7. `bootstrap smoke bp-office`: 실행기에서 `postgres:5432` 가 닿는지(비밀번호 없이 포트만), 소비앱 키로 워크플로우와 지식 소스 목록이 200 인지, 두 묶음이 대화에 답하는지
+
+**프로세스 상한**: Claude 프로세스 3(`AIMBASE_RUNNER_MAX_PROCESSES`), Codex 프로세스 2(`AIMBASE_RUNNER_CODEX_MAX_PROCESSES`), 메모리 한도 3GB. 이 실행기만 다시 올릴 때는 `CHAWS_COMMIT=<커밋> ./deploy.sh chaws-agent-bp-office` 를 씁니다.
 
 **위젯 공개 주소**: 운영 BO2 CS 상세의 AI 대화는 브라우저가 `https://ai.banpoom.co.kr` 로 직접 붙습니다(`aimbase.banpoom.co.kr` 은 개발기 관리 화면 주소). 서버 nginx 사이트 설정은 `/etc/nginx/sites-available/ai.banpoom.co.kr.conf`, 인증서는 Let's Encrypt(webroot) 이고 기존 certbot 타이머가 갱신합니다. 위젯이 쓰는 두 경로만 통과시키고 나머지는 모두 막습니다.
 
@@ -2536,6 +2560,7 @@ psql -U platform -h localhost -p 5432 aimbase_master \
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.55.0 | 2026-12-09 | **CR-231 운영 bp-office 실행기** (§ 2-10). chaws 실행기 `aimbase-agent-bp-office`(Claude CLI 와 Codex CLI), 연결 묶음 `cli-runner-bp-office-rr`, `cli-runner-bp-office-codex`, 연결 `cli-runner-bp-office-001`, 설치 스크립트 대상 `bp-office` 와 단계 `codex-login` |
 | v3.54.1 | 2026-12-05 | **CR-226 단계 첨부 PDF 전체 전달**. 워크플로우 단계 첨부 행에 PDF 상한 설정 세 개와 실패 머리, 실행 기록 `[첨부]` 줄의 쪽 수와 글자 수 |
 | v3.54.0 | 2026-12-05 | **CR-199 스킬 스크립트 단계** (§ 3-5). 워크플로우 단계 「스킬 스크립트」 로 스킬 묶음 스크립트를 돌려 값을 거르고 정리한다. stdout JSON 객체를 다음 단계가 `{{단계.output.칸}}` 으로 쓴다 |
 | v3.53.1 | 2026-12-05 | **CR-222 코치 DB 접속값** (§ 2-25). 코치 연결 지시문의 DB 비밀번호를 실행기 환경변수 `AXOPM_DB_*` 로 옮김, 처음 세우는 순서와 증상 표 보완. 실행기 기록은 지시문을 글자 수로만 남김 |
