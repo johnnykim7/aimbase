@@ -1,6 +1,6 @@
 # T3-2. API 설계서
 
-> 설계 버전: 7.45 | 최종 수정: 2026-12-06 | 관련 CR: CR-009, CR-010, CR-011, CR-012, CR-014, CR-015, CR-016, CR-017, CR-018, CR-019, CR-021, CR-025, CR-029, CR-031, CR-032, CR-033, CR-035, CR-036, CR-038, CR-147, CR-149, CR-150, CR-154, CR-156, CR-161, CR-164, CR-165, CR-166, CR-167, CR-168, CR-169, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-194, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192, CR-210, CR-212, CR-213, CR-215, CR-217, CR-218, CR-220, CR-219, CR-199, CR-230
+> 설계 버전: 7.46 | 최종 수정: 2026-12-10 | 관련 CR: CR-009, CR-010, CR-011, CR-012, CR-014, CR-015, CR-016, CR-017, CR-018, CR-019, CR-021, CR-025, CR-029, CR-031, CR-032, CR-033, CR-035, CR-036, CR-038, CR-147, CR-149, CR-150, CR-154, CR-156, CR-161, CR-164, CR-165, CR-166, CR-167, CR-168, CR-169, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-194, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192, CR-210, CR-212, CR-213, CR-215, CR-217, CR-218, CR-220, CR-219, CR-199, CR-230, CR-233
 > DEF-001 반영: 모든 POST/PUT 엔드포인트에 요청 스키마(필수/선택 필드, 타입, 예시) 명시
 
 > **프로젝트**: Aimbase
@@ -4524,6 +4524,52 @@ api(ADMIN, SUPER_ADMIN, 테넌트 키):
 | 1 | POST | `/v1/codex-login` | `{config_dir, company_account, by}` | 200 api 1 과 같은 칸 |
 | 2 | GET | `/v1/codex-login/{login_id}` | - | 200 api 2 와 같은 칸 |
 | 3 | DELETE | `/v1/company-accounts/{company_account}` | - | 204. 그 회사 Claude, Codex 계정 폴더를 지운다(없어도 204) |
+
+## 위젯 조회 위임과 대화 연결 고정 [v7.46, CR-233]
+
+설계 상세: [CR-233_bp_office_AI_대화_조회_위임_싣기.md](CR-233_bp_office_AI_대화_조회_위임_싣기.md) 3절. bp-office CR-069 요청.
+
+### 위젯 토큰 발급 칸 [PRD-690, PRD-691]
+
+`POST /api/v1/sessions/issue-widget-token` 요청에 칸 둘을 더한다. 모르는 칸은 무시한다. 응답은 지금과 같고 토큰 claim 에 `connection_ids`(정리한 목록), `dlg`(위임 번호)가 실린다. 위임 값은 토큰에 없다.
+
+| 칸 | 타입 | 필수 | 뜻 |
+|---|---|---|---|
+| connection_ids | string[] | 선택 | 대화 연결 고정(BIZ-346). 연결 ID 또는 연결 묶음 ID, 첫 값이 기본. 각 100자 이하, 10개 이하 |
+| delegation | object | 선택 | 조회 위임(BIZ-345) |
+| delegation.connection_id | string | 필수 | 위임 대상 HTTP 연결 ID |
+| delegation.value | string | 필수 | 위임 값. 보이는 ASCII 글자만, 512자 이하 |
+
+| 상태 | 코드 | 경우 |
+|---|---|---|
+| 400 | `widget_token_invalid:connection_id` | 테넌트에 없는 연결, 100자 초과, 10개 초과 |
+| 400 | `widget_token_invalid:user_ref` | `delegation` 이 있는데 `user_ref` 가 없음 |
+| 400 | `widget_token_invalid:delegation_shared` | `delegation` 과 `share_key` 를 함께 보냄 |
+| 400 | `widget_token_invalid:delegation_chat_connection` | `connection_ids` 가 없거나, 고정 연결이 API 연결도 `AIMBASE` Claude CLI 연결도 아니거나, `exposed_tools` 가 빔 |
+| 400 | `widget_token_invalid:delegation_connection` | 대상이 이 테넌트의 HTTP 연결이 아니거나 `delegation.header` 가 없거나 막힌 이름 |
+| 400 | `widget_token_invalid:delegation_value` | 값이 비었거나, 보이는 ASCII 밖 글자, 512자 초과 |
+
+### 대화 요청 [PRD-691, PRD-693]
+
+`POST /api/v1/chat/completions`, `POST /api/v1/chat/sessions/{sessionId}/follow-ups` 가 위젯 토큰의 claim 을 따른다.
+
+| 상태 | 코드 | 경우 |
+|---|---|---|
+| 403 | `widget_connection_not_allowed` | `connection_ids` 가 있는 토큰이 목록 밖 연결이나 묶음을 보냄. 둘 다 없으면 첫 값으로 대화 |
+| 401 | `widget_delegation_missing` | `dlg` 가 있는 토큰인데 서버에 위임이 없음(대화 요청만) |
+| 400 | `widget_override_not_allowed` | `dlg` 가 있는 토큰이 `tool_mode`, `working_directory` 를 보내거나 `actions_enabled` 참(대화 요청만) |
+
+`dlg` 가 있는 토큰은 허용 자료 목록이 없으면 빈 목록으로 본다. 요청 `rag_source_id` 와 `GET /api/v1/knowledge-sources/{sourceId}/chunks/{chunkId}` 는 404 `rag_source_not_found`(BIZ-350).
+
+### http_request 도구 [PRD-692, PRD-693]
+
+입력은 그대로다. 위임 대상 연결(config `delegation` 이 있는 HTTP 연결)을 부르면 서버가 위임 값을 싣고 AI 가 쓴 같은 이름 머리글, Authorization, Proxy-Authorization, Cookie 를 버린다(BIZ-348). 도구 오류를 셋 더한다.
+
+| 오류 | 경우 |
+|---|---|
+| `delegation_missing` | 위임 대상 연결인데 이 대화에 묶인 위임이 없거나 끝났거나 대상이 다름 |
+| `delegation_method_not_allowed` | 방법이 `delegation.methods`(없으면 GET) 밖 |
+| `delegation_other_connection` | 위임이 묶인 대화에서 위임 대상이 아닌 HTTP 연결을 부름(BIZ-349) |
 
 ## 작성 가이드
 

@@ -188,6 +188,7 @@
 | CR-230 | [위젯 AI 화면 조작과 안내](CR-230_위젯_AI_화면_조작과_안내.md) | 신규 | High | - | 진행중 |
 | CR-231 | [운영 chaws bp-office 실행기와 연결 묶음](CR-231_운영_chaws_bp_office_실행기와_연결_묶음.md) | 변경 | Medium | 운영 chaws | 완료 |
 | CR-232 | [운영 chaws 사용 중단 모델 교체와 거부 계정 제외](CR-232_운영_chaws_사용_중단_모델_교체와_거부_계정_제외.md) | 변경 | Low | 운영 chaws | 완료 |
+| CR-233 | [bp-office AI 대화 조회 위임 싣기](CR-233_bp_office_AI_대화_조회_위임_싣기.md) | 신규 | High | - | 설계중 |
 
 ---
 
@@ -3149,6 +3150,18 @@ CR-074(NAT 우회) 통합 후 위젯에서 채팅 호출 시 헤더 매번 명�
 - **영향 범위**: 운영 chaws 의 bp_wms, bp_wes, bp_3plgw 연결과 연결 묶음. 실행기와 api 는 다시 띄우지 않았다
 - **영향 설계서**: 없음(운영 설정)
 - **상태**: 완료. wms 자동 실행 완료, wes-cs 대화 200
+
+### CR-233 | bp-office AI 대화 조회 위임 싣기
+- **대상 기능 ID**: PRD-690, PRD-691, PRD-692, PRD-693
+- **변경 타입**: 신규
+- **원본 요구사항**: [docs/origins/원본_요구사항_CR233_bp_office_AI_대화_조회_위임_20261209.md](origins/원본_요구사항_CR233_bp_office_AI_대화_조회_위임_20261209.md)
+- **변경 내용**: 위젯 토큰 발급에 조회 위임(`delegation`)과 대화 연결 고정(`connection_ids`)을 받는다. 위임 값은 Redis 에만 토큰 기한만큼 두고, 위임이 묶인 대화에서 http_request 가 위임 대상 HTTP 연결을 부를 때만 서버가 값을 머리글에 싣는다. 위임 대화는 연결 노출 도구 안에서만 돌고 다른 HTTP 연결, 요청의 도구 방식과 작업 폴더, 허용 자료 밖 자료를 쓰지 않는다. 설계 상세 [CR-233_bp_office_AI_대화_조회_위임_싣기.md](CR-233_bp_office_AI_대화_조회_위임_싣기.md)
+- **결정**: 2026-12-09 23:57:07 사용자 「1」
+- **영향 모듈**: `WidgetTokenController`, `JwtProvider`, `JwtAuthenticationFilter`, `ChatController`, `ChatWidgetController`, `OrchestratorEngine`, `HttpRequestTool`, 지식 자료 청크 원문 조회, 새 위임 저장 클래스. 실행기와 위젯 변경 없음
+- **영향도**: High (저장소 간 계약, 인증 경계)
+- **영향 범위**: PRD-001, PRD-002, PRD-648(허용 자료), CR-054 http_request, CR-129 노출 도구
+- **영향 설계서**: T1-1 v7.41, T1-3, T1-7, T1-10, T3-1, T3-2, T3-5. T1-5(상태 없음), T1-6(이벤트 없음), T2-1(Redis 기존), T2-2 는 확인 뒤 영향 없음
+- **상태**: 설계중
 
 ## CR 후보 (발번 전)
 
