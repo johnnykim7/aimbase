@@ -277,7 +277,7 @@ services:
       AIMBASE_RUNNER_ENABLED: "true"
       # 이 서버의 계정 폴더는 Aimbase 가 빌려준 계정이다. 소비앱 관리자가 토큰을 바꾸지 못하게 한다(CR-196).
       AIMBASE_RUNNER_TOKEN_MANAGED_BY: "platform"
-      AIMBASE_RUNNER_DEFAULT_MODEL: "claude-sonnet-5-5"
+      AIMBASE_RUNNER_DEFAULT_MODEL: "claude-opus-5-5"
       AIMBASE_RUNNER_MAX_WORKERS: "3"
       # 실행기 전체 프로세스 상한(CR-173 14절, CR-210). Claude 하나에 170MB 부터 300MB 라 java 와 합쳐 메모리 한도 안에 둔다.
       AIMBASE_RUNNER_MAX_PROCESSES: "3"
