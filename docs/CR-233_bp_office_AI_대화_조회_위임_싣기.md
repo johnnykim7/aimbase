@@ -319,4 +319,6 @@ FlowGuard AIMBASE 새 영역 「bp-office AI 대화 조회 위임」 에 둔다.
 
 06:25 bp-office 요청(CR-069 작업 20-2)으로 `bp-office-ai-assistant` 의 `system_prompt_override` 에 bp-office develop 9631e4ee `docs/자산/AI_대화/AI_도우미_지시문.md` 「지시문」 절 전체(2391자)를 넣었다. 지시문을 고칠 때는 bp-office 파일을 먼저 고치고 연결 지시문을 같은 글로 바꾼다. 위임 토큰 대화에서 AI 가 자기를 bp-office AI 도우미로 소개하고 할 수 없는 일(등록, 수정, 승인 등)과 볼 수 없는 자료를 말하는 것을 확인했다.
 
+07:25 bp-office 창이 진짜 위임으로 59 3224 화면에서 AI 도우미가 catalog, tasks 를 불러 둘 다 200 인 것을 확인했다. 같은 때 지시문을 bp-office 7bbcb083 판(2492자, 상태를 코드 대신 화면 이름으로 말하기, 날짜 적는 형식)으로 바꿨다.
+
 반영 중 본 기존 결함: 플랫폼 설정을 바꿀 때 남기는 감사 기록이 master DB 에 `audit_logs` 표가 없어 저장되지 않는다(설정 변경 자체는 됨). 이 CR 과 무관하다.
