@@ -1,6 +1,6 @@
 # Aimbase 운용 가이드
 
-> **v3.55.0** | 2026-12-09 | Aimbase v8.18.0 기준
+> **v3.56.0** | 2026-12-10 | Aimbase v8.18.0 기준
 
 Aimbase 플랫폼을 운영하기 위한 관리자 가이드입니다.
 소비앱 연동은 [aimbase-api-guide.md](aimbase-api-guide.md)를 참조하세요.
@@ -1238,6 +1238,25 @@ AXOPM 상용 서버(13.125.153.225, `/opt/axopm/aimbase`)의 Aimbase 입니다. 
 | CLI 연결이 「실행기를 찾지 못함」 | 실행기 기록의 `Aimbase registration` 줄. 403 이면 `agent.env` 의 실행기 전용 키가 이 서버 master 에 없는 것 |
 | 코치 답이 AXOPM 자료를 못 읽음 | 실행기 컨테이너에 `AXOPM_DB_` 환경변수 다섯이 있는지(`docker exec aimbase-aimbase-agent-1 env` 를 이름만 걸러 봅니다), `secrets/axopm-coach-db-password` 가 AXOPM MariaDB 읽기 전용 계정 비밀번호와 같은지. `agent.env` 를 고치면 실행기를 다시 만들어야 반영됩니다 |
 | 지식 검색이 비어 있음 | `rag-pipeline` 이 healthy 인지. 처음 검색 때 임베딩 모델을 받습니다(볼륨 `hf-cache`) |
+
+### 2-26. 위젯 조회 위임 [CR-233]
+
+붙이는 앱이 위젯 토큰에 조회 위임 값을 실어 보내면 AI 도우미가 그 앱 API 를 부를 때만 Aimbase 서버가 값을 머리글로 붙인다. 테넌트에 아래 둘을 둔다.
+
+| 순번 | 연결 | 설정 |
+|---|---|---|
+| 1 | 위임 대상 연결(`type` `HTTP`) | config `baseUrl`(Aimbase 서버에서 닿는 앱 API 주소), `delegation.header`(앱이 받는 머리글 이름), `delegation.methods`(없으면 `["GET"]`). 머리글 이름은 Authorization, Proxy-Authorization, Cookie, Host, Content-Length 를 쓸 수 없다. `auth` 는 두지 않는다. 위임이 실린 호출에는 싣지 않는다 |
+| 2 | AI 도우미 연결 | API 연결이거나 Claude CLI 연결(`anthropic-cli`, `tool_mode` `AIMBASE`). config `exposed_tools` 에 `http_request` 만 둔다. Codex 연결과 `NATIVE`, `HYBRID` 연결은 위임 토큰에 쓸 수 없다 |
+
+```json
+{ "baseUrl": "http://office-api:8080", "delegation": { "header": "X-Office-Delegation", "methods": ["GET"] } }
+```
+
+붙이는 앱 화면 주소를 `widget.allowed-origins` 에 넣는다(§ 2-5). 앱은 토큰 발급 때 `connection_ids` 에 2번 연결 ID 를, `delegation.connection_id` 에 1번 연결 ID 를 보낸다(API 가이드 § 44).
+
+- 위임 값은 Redis `widget:dlg:*` 에 토큰 기한만큼만 있다. Redis 를 비우면 열린 위젯 대화는 401 `widget_delegation_missing` 을 받고, 화면을 새로 열면 다시 된다
+- 위임이 실린 호출의 감사 기록에서 위임 머리글 값은 가린다
+- 2번 연결의 `exposed_tools` 를 늘리면 위임 대화가 쓰는 도구도 늘어난다. 늘리기 전에 그 도구가 위임 대상 밖 자료를 읽지 않는지 본다
 
 ---
 
@@ -2560,6 +2579,7 @@ psql -U platform -h localhost -p 5432 aimbase_master \
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.56.0 | 2026-12-10 | **CR-233 위젯 조회 위임** (§ 2-26). 위임 대상 HTTP 연결 config `delegation`(머리글, 방법)과 AI 도우미 연결 조건(API 연결 또는 `tool_mode` `AIMBASE` Claude CLI 연결, `exposed_tools` `http_request`) |
 | v3.55.0 | 2026-12-09 | **CR-231 운영 bp-office 실행기** (§ 2-10). chaws 실행기 `aimbase-agent-bp-office`(Claude CLI 와 Codex CLI), 연결 묶음 `cli-runner-bp-office-rr`, `cli-runner-bp-office-codex`, 연결 `cli-runner-bp-office-001`, 설치 스크립트 대상 `bp-office` 와 단계 `codex-login` |
 | v3.54.1 | 2026-12-05 | **CR-226 단계 첨부 PDF 전체 전달**. 워크플로우 단계 첨부 행에 PDF 상한 설정 세 개와 실패 머리, 실행 기록 `[첨부]` 줄의 쪽 수와 글자 수 |
 | v3.54.0 | 2026-12-05 | **CR-199 스킬 스크립트 단계** (§ 3-5). 워크플로우 단계 「스킬 스크립트」 로 스킬 묶음 스크립트를 돌려 값을 거르고 정리한다. stdout JSON 객체를 다음 단계가 `{{단계.output.칸}}` 으로 쓴다 |

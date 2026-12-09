@@ -128,7 +128,7 @@ API 연결은 OrchestratorEngine 이 도구 맥락에 대화 세션을 싣고, C
 
 | 순번 | 무엇 | 위임 대화에서 |
 |---|---|---|
-| 1 | 도구 | 연결 `exposed_tools` 와 요청 `tool_filter` 를 함께 만족하는 도구만 싣는다. 묶음이면 구성원 `exposed_tools` 모두에 있는 도구만. API 연결과 CLI 연결이 같다 |
+| 1 | 도구 | 연결 `exposed_tools` 와 요청 `tool_filter` 를 함께 만족하는 도구만 싣는다. 묶음이면 구성원 `exposed_tools` 모두에 있는 도구만. 둘을 함께 만족하는 도구가 하나도 없으면 400 `widget_override_not_allowed`(빈 허용 목록은 전체 허용으로 읽히므로 열지 않는다). API 연결과 CLI 연결이 같다 |
 | 2 | 요청 칸 `tool_mode`, `working_directory`, `actions_enabled` 참 | 400 `widget_override_not_allowed`. 대화를 열지 않는다 |
 | 3 | 지식 자료 | 토큰에 `rag_source_ids` 가 없으면 허용 자료가 빈 토큰으로 본다. 요청 `rag_source_id` 와 청크 원문 조회는 404 `rag_source_not_found`(CR-206 규칙을 빈 목록에 적용) |
 

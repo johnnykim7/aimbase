@@ -50,6 +50,15 @@ class ChatControllerScreenContextTest {
     @Mock private com.platform.session.RagSourceAccess ragSourceAccess;
     @Spy private ScreenContextMessages screenContextMessages =
             new ScreenContextMessages(new PromptTemplateService(mock(PromptTemplateRepository.class)));
+    /** CR-233: 위젯 토큰 잠금. 이 시험의 토큰은 연결 고정과 위임이 없어 요청 연결을 그대로 돌려준다 */
+    @Mock private com.platform.session.WidgetChatLock chatLock;
+
+    @org.junit.jupiter.api.BeforeEach
+    void passThroughChatLock() {
+        org.mockito.Mockito.lenient().when(chatLock.pin(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+                .thenAnswer(inv -> new com.platform.session.WidgetChatLock.Target(inv.getArgument(0), inv.getArgument(1)));
+    }
+
     @InjectMocks private ChatController controller;
 
     @Test

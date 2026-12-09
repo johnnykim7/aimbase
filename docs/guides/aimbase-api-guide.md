@@ -1,6 +1,6 @@
 # Aimbase REST API 통합 가이드
 
-> **v3.52.1** | 2026-12-05 | Aimbase v8.18.0 기준
+> **v3.53.0** | 2026-12-10 | Aimbase v8.18.0 기준
 
 Swagger만으로는 알 수 없는 시나리오별 흐름, 파라미터 조합, 주의사항을 다룹니다.
 
@@ -1538,6 +1538,8 @@ curl -X POST $AIMBASE/api/v1/sessions/issue-widget-token \
 **묻는 사람 이름과 함께 보기 키** [CR-194]: 요청에 `user_name`(100자 이하), `share_key`(함께 보기 키)를 더할 수 있고 토큰에 실린다. 모르는 칸은 무시한다. 쓰는 법은 § 38.
 
 **허용 자료** [CR-206]: 요청에 `rag_source_ids`(지식 자료 ID 목록, 20개 이하)를 더하면 토큰에 실리고, 그 토큰의 대화와 청크 원문 조회는 그 안의 자료만 씁니다. 첫 자료가 기본 자료입니다. 테넌트에 없는 자료가 있으면 400 `widget_token_invalid:rag_source_id`. 쓰는 법은 § 39.
+
+**대화 연결 고정과 조회 위임** [CR-233]: 요청에 `connection_ids`(이 토큰이 대화에 쓸 연결 ID 또는 연결 묶음 ID 목록)와 `delegation`(`connection_id`, `value`)을 더할 수 있습니다. 위임 값은 토큰에 싣지 않고 Aimbase 서버에만 둡니다. 쓰는 법은 § 44.
 
 ### 17-3. 위젯 토큰으로 Aimbase API 호출
 
@@ -3890,10 +3892,72 @@ curl -X POST /api/v1/connections \
 - 공용 실행기에서 회사 A 의 CLI 가 부르는 Aimbase 도구는 A 테넌트 자료만 봅니다
 - A 와 B 가 같은 대화 번호를 써도 실행기 일꾼과 계정 폴더가 섞이지 않습니다
 
+## 44. 위젯 대화 연결 고정과 조회 위임 [CR-233]
+
+붙이는 앱이 자기 API 의 조회 권한을 AI 대화에 넘길 때 씁니다. 브라우저와 AI 는 위임 값을 보지 못하고, AI 도우미가 그 앱 API 를 부를 때만 Aimbase 서버가 머리글로 붙입니다.
+
+### 44-1. 준비 (Aimbase 운영자)
+
+| 순번 | 무엇 | 값 |
+|---|---|---|
+| 1 | 위임 대상 연결 | `type` `HTTP`. config `baseUrl`, `delegation.header`(예 `X-Office-Delegation`), `delegation.methods`(없으면 GET 만). 고정 인증(`auth`)은 두지 않아도 됩니다. 위임이 실린 호출에는 싣지 않습니다 |
+| 2 | AI 도우미 연결 | API 연결이거나 `tool_mode` `AIMBASE` 인 Claude CLI 연결. config `exposed_tools` 에 `http_request` 만 둡니다 |
+| 3 | 허용 출처 | 플랫폼 설정 `widget.allowed-origins` 에 붙이는 앱 화면 주소 |
+
+설정 방법은 운용 가이드 「위젯 조회 위임」 을 봅니다.
+
+### 44-2. 토큰 발급
+
+```bash
+curl -X POST $AIMBASE/api/v1/sessions/issue-widget-token \
+  -H "X-API-Key: $MY_TENANT_API_KEY" \
+  -H "X-Tenant-Id: $MY_TENANT_ID" \
+  -H "Content-Type: application/json" \
+  -d '{
+        "project_id": "office",
+        "user_ref": "emp_1024",
+        "origin": "https://office.example.com",
+        "scopes": ["chat:stream"],
+        "connection_ids": ["office-assistant"],
+        "delegation": { "connection_id": "office-api", "value": "<앱이 만든 위임 값>" }
+      }'
+```
+
+| 칸 | 타입 | 뜻 |
+|---|---|---|
+| `connection_ids` | string[] | 이 토큰이 대화에 쓸 연결. 연결 ID 또는 연결 묶음 ID, 첫 값이 기본. 각 100자 이하, 10개 이하. 빈 값과 중복은 빼고 싣습니다 |
+| `delegation.connection_id` | string | 위임 대상 연결 ID |
+| `delegation.value` | string | 위임 값. 보이는 ASCII 글자(0x21 ~ 0x7E)만, 512자 이하 |
+
+응답은 § 17-2 와 같습니다. 토큰에는 `connection_ids` 와 위임 번호(`dlg`)만 실리고 위임 값은 없습니다. 위임은 토큰 기한이 끝나면 서버에서 사라지고, 토큰을 새로 받으면 새 위임이 다음 질문부터 쓰입니다.
+
+| 상태 | 코드 | 경우 |
+|---|---|---|
+| 400 | `widget_token_invalid:connection_id` | `connection_ids` 에 테넌트에 없는 연결, 100자 초과, 10개 초과 |
+| 400 | `widget_token_invalid:user_ref` | `delegation` 이 있는데 `user_ref` 가 없음 |
+| 400 | `widget_token_invalid:delegation_shared` | `delegation` 과 `share_key` 를 함께 보냄 |
+| 400 | `widget_token_invalid:delegation_chat_connection` | `connection_ids` 가 없거나, 그 연결(묶음이면 구성원 모두)이 AI 도우미 연결 조건(44-1 의 2)을 갖추지 못함 |
+| 400 | `widget_token_invalid:delegation_connection` | 대상이 위임 칸을 둔 HTTP 연결이 아님 |
+| 400 | `widget_token_invalid:delegation_value` | 값이 비었거나 글자, 길이를 어김 |
+| 503 | `widget_delegation_unavailable` | 서버가 위임을 저장하지 못함. 잠시 뒤 다시 발급합니다 |
+
+### 44-3. 대화
+
+| 상태 | 코드 | 경우 |
+|---|---|---|
+| 403 | `widget_connection_not_allowed` | `connection_ids` 가 있는 토큰이 목록 밖 연결이나 묶음을 보냄. 연결을 보내지 않으면 첫 값으로 대화합니다. 대화와 따라 질문이 해당합니다 |
+| 401 | `widget_delegation_missing` | 위임이 있는 토큰인데 서버에 위임이 없음. 화면을 새로 열어 토큰을 다시 받습니다 |
+| 400 | `widget_override_not_allowed` | 위임이 있는 토큰이 `tool_mode`, `working_directory` 를 보내거나 `actions_enabled` 참, 또는 요청 `tool_filter` 와 연결 `exposed_tools` 를 함께 만족하는 도구가 없음 |
+
+위임이 있는 토큰의 대화는 연결 `exposed_tools` 안의 도구만 쓰고, 토큰에 `rag_source_ids` 가 없으면 지식 자료를 쓰지 않습니다(`rag_source_id` 는 404 `rag_source_not_found`).
+
+AI 도우미가 http_request 로 위임 대상 연결을 부르면 서버가 AI 가 쓴 같은 이름의 머리글과 Authorization, Proxy-Authorization, Cookie 를 빼고 위임 값을 `delegation.header` 에 붙입니다. 위임이 없거나 `methods` 밖 방법이거나 다른 HTTP 연결을 부르면 호출하지 않고 AI 에게 도구 오류를 돌려줍니다. 위임 값은 지시문, 도구 결과, 대화 기록, 실행기 환경, 기록 파일 어디에도 남지 않습니다.
+
 ## 변경 이력
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.53.0 | 2026-12-10 | **CR-233 위젯 대화 연결 고정과 조회 위임** (§ 17-2, § 44). 위젯 토큰 발급에 `connection_ids`, `delegation` 칸. 위임 값은 서버에만 두고 AI 도우미가 위임 대상 HTTP 연결을 부를 때만 머리글로 붙인다. 오류 코드 `widget_connection_not_allowed`, `widget_delegation_missing`, `widget_override_not_allowed`, `widget_delegation_unavailable` 등 |
 | v3.52.1 | 2026-12-05 | **CR-226 워크플로우 단계 첨부 PDF 전체 전달** (§ 4-4). LLM_CALL 첨부 PDF 를 앞 20쪽, 32,000자로 자르지 않고 문서 전체를 싣는다. 상한(20MB, 100쪽, 150,000자)을 넘으면 `attachment_too_large:` 실패 |
 | v3.52.0 | 2026-12-05 | **CR-199 스킬 스크립트 단계** (§ 24-7). 새 단계 종류 `SKILL_SCRIPT`. 스킬 묶음 스크립트의 stdout JSON 객체를 `{{단계.output.칸}}` 으로 다음 단계에 넘긴다 |
 | v3.51.2 | 2026-12-04 | **CR-219 한도가 풀리는 시각** (§ 4-6, § 25-3). run 실패 결과 `error` 에 `resetsAt`(`kind` 가 `USAGE_LIMIT` 이고 시각을 알 때, ISO-8601 UTC)을 싣는다. Codex 한도 머리의 `resets_at` 을 문구의 시각으로 채운다. 경로와 다른 칸은 그대로 |

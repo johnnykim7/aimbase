@@ -56,6 +56,7 @@ public class ChatController {
     private final com.platform.llm.ConnectionAdapterFactory connectionAdapterFactory;
     private final com.platform.session.ConversationRewindService rewindService;
     private final com.platform.session.ChatWidgetSettingsService widgetSettings;
+    private final com.platform.session.WidgetChatLock chatLock;
     private final com.platform.image.ImageGenerationService imageGeneration;
     private final com.platform.image.ImageGenerationSettings imageSettings;
     private final com.platform.session.ChatProjectService chatProjectService;
@@ -95,7 +96,9 @@ public class ChatController {
                           com.platform.session.SharedConversationService sharedConversations,
                           com.platform.session.RagSourceAccess ragSourceAccess,
                           com.platform.orchestrator.ScreenContextMessages screenContextMessages,
-                          ScreenActionRelay screenActionRelay) {
+                          ScreenActionRelay screenActionRelay,
+                          com.platform.session.WidgetChatLock chatLock) {
+        this.chatLock = chatLock;
         this.ragSourceAccess = ragSourceAccess;
         this.screenContextMessages = screenContextMessages;
         this.screenActionRelay = screenActionRelay;
@@ -184,11 +187,15 @@ public class ChatController {
 
     @PostMapping("/completions")
     @Operation(summary = "채팅 완성 요청", description = "LLM 모델에 메시지를 전송하고 응답을 받는다. stream=true이면 SSE로 응답.")
-    public Object completions(@Valid @RequestBody ChatCompletionRequest request) {
+    public Object completions(@Valid @RequestBody ChatCompletionRequest incoming) {
+        // CR-233: 위젯 토큰의 연결 고정, 위임 토큰의 요청 칸 막기와 도구 상한(BIZ-346, BIZ-350)
+        ChatCompletionRequest request = lockWidgetRequest(incoming);
         // CR-045 L0: working_directory 화이트리스트 조기 차단 (400)
         validateWorkingDirectory(request.workingDirectory());
         // CR-194 BIZ-275: 들어갈 수 없는 대화는 응답을 시작하기 전에 거른다. 아직 없는 대화 번호(첫 질문)는 통과한다
         sessionAccess.requireIfExists(request.sessionId());
+        // CR-233 BIZ-347: 들어갈 수 있는 대화임을 확인한 뒤 이번 질문의 조회 위임을 그 대화에 묶는다
+        chatLock.bindTurn(request.sessionId());
         // CR-206 BIZ-290: 쓸 자료를 정한다. 토큰의 허용 목록 밖이거나 테넌트에 없는 자료면 응답을 시작하기 전에 404
         String ragSourceId = ragSourceAccess.resolve(request.ragSourceId());
         String screenKey = validScreenKey(request.screenKey());
@@ -575,6 +582,15 @@ public class ChatController {
             // CR-230: 붙이는 앱이 화면 조작을 켰다. 스트림 요청에만 화면 조작 도구를 붙인다(BIZ-330)
             @JsonProperty("screen_actions") Boolean screenActions
     ) {
+        /** CR-233: 위젯 토큰이 정한 대화 번호, 연결, 도구 고르기 칸으로 바꾼 사본. 나머지 칸은 그대로다. */
+        public ChatCompletionRequest locked(String newSessionId, String newConnectionId, String newConnectionGroupId,
+                                            ToolFilterDto newToolFilter) {
+            return new ChatCompletionRequest(model, newSessionId, messages, stream, actionsEnabled, newConnectionId,
+                    newConnectionGroupId, newToolFilter, toolChoice, responseFormat, workingDirectory, toolMode,
+                    systemPromptOverride, rewindFromSeq, thinking, image, chatProjectId, renderFeatures, fileCreate,
+                    documentEdit, screenKey, ragSourceId, screenContext, screenActions);
+        }
+
         /** CR-230 이전 23칸 호환(화면 조작 없음) */
         public ChatCompletionRequest(String model, String sessionId, List<MessageDto> messages, boolean stream,
                                      boolean actionsEnabled, String connectionId, String connectionGroupId,
@@ -1001,6 +1017,27 @@ public class ChatController {
     }
 
     private record AdapterResolution(String modelId, com.platform.llm.adapter.AdapterCapability capability) {}
+
+    /**
+     * CR-233: 위젯 토큰 요청을 토큰이 정한 범위로 맞춘다. 연결은 고정 목록 안으로(없으면 첫 값), 위임 토큰이면
+     * 도구 방식과 작업 폴더를 받지 않고 도구를 연결 노출 도구 안으로 줄인다. 위임 토큰의 새 대화는 묶을 세션이
+     * 있어야 하므로 여기서 대화 번호를 정한다(오케스트레이터가 정하는 것과 같은 모양).
+     */
+    private ChatCompletionRequest lockWidgetRequest(ChatCompletionRequest request) {
+        if (!com.platform.session.ChatOwner.isWidget(com.platform.session.ChatOwner.currentPrincipal())) return request;
+        chatLock.requireNoOverrides(request.toolMode(), request.workingDirectory(), request.actionsEnabled());
+        com.platform.session.WidgetChatLock.Target target =
+                chatLock.pin(request.connectionId(), request.connectionGroupId());
+        ToolFilterDto filter = request.toolFilter();
+        com.platform.session.WidgetChatLock.ToolCap cap = chatLock.capTools(target,
+                filter != null ? filter.allowedTools() : null, filter != null ? filter.excludeTools() : null);
+        if (cap != null) filter = new ToolFilterDto(cap.allowedTools(), cap.excludeTools());
+        String sessionId = request.sessionId();
+        if (chatLock.delegated() && (sessionId == null || sessionId.isBlank())) {
+            sessionId = UUID.randomUUID().toString();
+        }
+        return request.locked(sessionId, target.connectionId(), target.connectionGroupId(), filter);
+    }
 
     /** CR-194: 연결과 묶음을 같이 주면 묶음을 쓴다(CR-161 과 같은 순서). 둘 다 없으면 빈 목록. */
     private List<String> targetConnections(ChatCompletionRequest request) {

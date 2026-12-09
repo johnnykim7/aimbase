@@ -4557,7 +4557,7 @@ api(ADMIN, SUPER_ADMIN, 테넌트 키):
 |---|---|---|
 | 403 | `widget_connection_not_allowed` | `connection_ids` 가 있는 토큰이 목록 밖 연결이나 묶음을 보냄. 둘 다 없으면 첫 값으로 대화 |
 | 401 | `widget_delegation_missing` | `dlg` 가 있는 토큰인데 서버에 위임이 없음(대화 요청만) |
-| 400 | `widget_override_not_allowed` | `dlg` 가 있는 토큰이 `tool_mode`, `working_directory` 를 보내거나 `actions_enabled` 참(대화 요청만) |
+| 400 | `widget_override_not_allowed` | `dlg` 가 있는 토큰이 `tool_mode`, `working_directory` 를 보내거나 `actions_enabled` 참, 또는 요청 `tool_filter` 와 연결 `exposed_tools` 를 함께 만족하는 도구가 없음(대화 요청만) |
 
 `dlg` 가 있는 토큰은 허용 자료 목록이 없으면 빈 목록으로 본다. 요청 `rag_source_id` 와 `GET /api/v1/knowledge-sources/{sourceId}/chunks/{chunkId}` 는 404 `rag_source_not_found`(BIZ-350).
 
