@@ -76,6 +76,12 @@ public class ScreenActionRelay {
             "not_allowed", "그 요소는 화면 조작이 허용되지 않습니다(비밀번호 필드, 파일 필드, 가린 영역)",
             "no_option", "그 선택 목록에 같은 이름의 항목이 없습니다");
 
+    /**
+     * 위젯이 승인 표시를 보고 needs_approval 을 돌려줄 수 있는 동작. 입력칸에서 Enter 를 받으면 바로 처리하는 화면이 있어
+     * 누르기뿐 아니라 Enter 를 싣는 입력과 Enter 키도 묻는다(백오피스2 CR-1163 질의, 2026-12-10).
+     */
+    private static final Set<String> WIDGET_ASKS = Set.of(CLICK, TYPE, PRESS);
+
     /** 위젯에 넘기지 않는 입력. 승인은 서버가 묻는다. */
     private static final Set<String> SERVER_ONLY_ARGS = Set.of("confirm", "reason");
 
@@ -137,7 +143,7 @@ public class ScreenActionRelay {
         }
         Outcome outcome = dispatch(turn, action, args, approved);
         if (outcome.submitted() != null && NEEDS_APPROVAL.equals(outcome.submitted().status())
-                && CLICK.equals(action) && !approved) {
+                && WIDGET_ASKS.contains(action) && !approved) {
             String status = approvalGate.askScreen(turn, ScreenTools.CLICK,
                     cardInput(turn, args, outcome.submitted().label()));
             if (!ChatTurnRegistry.APPROVED.equals(status)) return refusal(status);

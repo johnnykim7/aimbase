@@ -544,3 +544,81 @@ describe("TC-CHT-208 위젯 창에 가린 요소의 위치 안내", () => {
     expect(cutOut({ left: 0, top: 0, width: 0, height: 466 }, widget)).toBe("");
   });
 });
+
+describe("TC-CHT-210 가린 글 제외", () => {
+  it("표 칸, 단추, aria-labelledby, 연결된 label 의 이름에 가린 글을 싣지 않는다", () => {
+    page(`
+      <table><tbody><tr><td>주문 A-1 <span data-aimbase-hidden>홍길동</span></td><td>완료</td></tr></tbody></table>
+      <button>받는 분 <b data-aimbase-hidden>010-1234-5678</b> 보기</button>
+      <span id="who">주문자</span><span id="tel" data-aimbase-hidden>010-9999-0000</span>
+      <input aria-labelledby="who tel">
+      <span id="addr">주소 <i data-aimbase-hidden>서울시 강남구</i></span>
+      <input aria-labelledby="addr">
+      <label for="memo">메모 <em data-aimbase-hidden>고객 요청</em></label><input id="memo">`);
+    const labels = read().items.map((i) => i.label);
+    expect(labels).toEqual(expect.arrayContaining(["주문 A-1", "완료", "받는 분 보기", "주문자", "주소", "메모"]));
+    expect(labels.join(" ")).not.toMatch(/홍길동|010-|서울시|고객 요청/);
+  });
+
+  it("열린 팝업과 알림 영역의 글에서도 가린 글을 제외한다", () => {
+    page(`
+      <div role="dialog">수령인 <span data-aimbase-hidden>김수령</span> 확인</div>
+      <p role="status">주문자 <span data-aimbase-hidden>이주문</span> 저장되었습니다.</p>`);
+    const state = read();
+    expect(state.dialogs).toEqual(["수령인 확인"]);
+    expect(state.notices).toEqual(["주문자 저장되었습니다."]);
+  });
+
+  it("가린 자손이 없는 요소는 지금과 같은 글을 읽는다", () => {
+    page(`<button>조회 <b>하기</b></button>`);
+    expect(item(read(), "조회 하기")).toBeDefined();
+  });
+});
+
+describe("TC-CHT-211 Enter 승인 표시", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  function listen(input: HTMLInputElement): string[] {
+    const seen: string[] = [];
+    for (const type of ["input", "keydown", "keyup"]) {
+      input.addEventListener(type, (e) => seen.push(`${type}${(e as KeyboardEvent).key ? `:${(e as KeyboardEvent).key}` : ""}`));
+    }
+    return seen;
+  }
+
+  it("승인 표시 아래 입력칸에 submit 이면 승인 전에는 글도 넣지 않고 needs_approval, 승인 뒤에는 쓰고 Enter 를 누른다", async () => {
+    page(`<div data-aimbase-confirm><input aria-label="위치"></div>`);
+    const input = document.querySelector("main input") as HTMLInputElement;
+    const seen = listen(input);
+    const ref = refOf("위치");
+    expect(await agent.run(req("type", { ref, text: "A-1", submit: true }))).toEqual({ status: "needs_approval", label: "위치 (Enter)" });
+    expect(input.value).toBe("");
+    expect(seen).toEqual([]);
+    expect((await settled(agent.run(req("type", { ref, text: "A-1", submit: true }, true)))).status).toBe("done");
+    expect(input.value).toBe("A-1");
+    expect(seen).toEqual(["input", "keydown:Enter", "keyup:Enter"]);
+  });
+
+  it("승인 표시 아래라도 submit 이 아니면 묻지 않고 쓴다", async () => {
+    page(`<div data-aimbase-confirm><input aria-label="위치"></div>`);
+    const out = await settled(agent.run(req("type", { ref: refOf("위치"), text: "A-1" })));
+    expect(out.status).toBe("done");
+    expect((document.querySelector("main input") as HTMLInputElement).value).toBe("A-1");
+  });
+
+  it("승인 표시 아래 요소에 Enter 키는 승인 전에는 내지 않고, 승인 뒤에는 낸다. 다른 키는 묻지 않는다", async () => {
+    page(`<input aria-label="위치" data-aimbase-confirm>`);
+    const input = document.querySelector("main input") as HTMLInputElement;
+    const seen = listen(input);
+    const ref = refOf("위치");
+    expect(await agent.run(req("press", { ref, key: "Enter" }))).toEqual({ status: "needs_approval", label: "위치 (Enter)" });
+    expect(seen).toEqual([]);
+    await settled(agent.run(req("press", { ref, key: "Enter" }, true)));
+    expect(seen).toEqual(["keydown:Enter", "keyup:Enter"]);
+    seen.length = 0;
+    await settled(agent.run(req("press", { ref, key: "Escape" })));
+    expect(seen).toEqual(["keydown:Escape", "keyup:Escape"]);
+  });
+});
