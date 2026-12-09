@@ -1,6 +1,7 @@
 package com.platform.mcp.server;
 
 import com.platform.config.PlatformSettingsService;
+import com.platform.orchestrator.screen.ScreenTools;
 import com.platform.tool.ToolExecutor;
 import com.platform.tool.ToolRegistry;
 import com.platform.tool.model.UnifiedToolDef;
@@ -137,6 +138,33 @@ class ServerMcpConfigTest {
         assertThat(added.subList(2, 4)).extracting(McpSchema.Tool::meta)
                 .containsOnly(Map.of("anthropic/maxResultSizeChars", 300_000));
         verify(mcpServer, times(2)).notifyToolsListChanged();
+    }
+
+    @Test
+    void cr230_데이터_통로의_화면_조작_도구만_처음부터_보이게_싣는다() {
+        // TC-CHT-206: 표시가 없으면 CLI 가 도구를 미뤄 두고, ToolSearch 를 쓰지 않는 모델은 화면 도구를 못 찾는다.
+        ApplicationContext ctx = mock(ApplicationContext.class);
+        McpSyncServer mcpServer = mock(McpSyncServer.class);
+        McpSyncServer dataServer = mock(McpSyncServer.class);
+        when(ctx.getBean("serverMcpServer", McpSyncServer.class)).thenReturn(mcpServer);
+        when(ctx.getBean("dataMcpServer", McpSyncServer.class)).thenReturn(dataServer);
+        ToolRegistry toolRegistry = mock(ToolRegistry.class);
+        when(toolRegistry.isBuiltinsRegistered()).thenReturn(true);
+        when(toolRegistry.getCliExposedTools()).thenReturn(List.of(stubTool("get_opportunity")));
+        List<String> data = new java.util.ArrayList<>(List.of("data_query"));
+        data.addAll(ScreenTools.NAMES);
+        for (String name : data) when(toolRegistry.getExecutor(name)).thenReturn(stubTool(name));
+
+        new ServerMcpConfig(toolRegistry, mock(ServerMcpToolDispatcher.class), ctx, settingsReturning(200_000))
+                .syncExposedTools();
+
+        Map<String, Object> screenMeta = Map.of("anthropic/maxResultSizeChars", 200_000, "anthropic/alwaysLoad", true);
+        Map<String, Object> plainMeta = Map.of("anthropic/maxResultSizeChars", 200_000);
+        Map<String, Map<String, Object>> metaByName = addedTools(dataServer, data.size()).stream()
+                .collect(java.util.stream.Collectors.toMap(McpSchema.Tool::name, McpSchema.Tool::meta));
+        assertThat(metaByName.get("data_query")).isEqualTo(plainMeta);
+        for (String name : ScreenTools.NAMES) assertThat(metaByName.get(name)).as(name).isEqualTo(screenMeta);
+        assertThat(addedTools(mcpServer, 1)).extracting(McpSchema.Tool::meta).containsOnly(plainMeta);
     }
 
     private static ServerMcpConfig newConfig(ApplicationContext ctx, PlatformSettingsService settings, String... tools) {

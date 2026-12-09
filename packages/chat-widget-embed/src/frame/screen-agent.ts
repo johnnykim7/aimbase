@@ -52,7 +52,7 @@ export interface ScreenAgentOptions {
   win: Window;
   /** 위젯 자신의 요소인지. 위젯은 읽지도 만지지도 않는다(BIZ-335) */
   isOwn(el: Element): boolean;
-  /** 말풍선이 가리지 않을 자리(열린 위젯 창). 없으면 null */
+  /** 말풍선이 가리지 않고 어둡게 하는 막과 테두리가 덮지 않을 자리(열린 위젯 창). 없으면 null */
   avoid?(): DOMRect | null;
   /** 말풍선 닫기 단추 이름 */
   closeLabel(): string;
@@ -622,8 +622,16 @@ export class ScreenAgent {
     Object.assign(shades[3].style, { left: px(right), top: px(top), width: px(vw - right), height: px(bottom - top) });
     Object.assign(box.style, { left: `${left}px`, top: `${top}px`, width: px(right - left), height: px(bottom - top) });
 
+    // 요소가 열린 위젯 창 밑에 있으면 막과 테두리가 위젯 창 위에 그려진다. 위젯 창 자리는 오려 내 위젯을 그대로 둔다(CR-230 9장 6행)
+    const avoid = this.opts.avoid?.() ?? null;
+    for (const el of [...shades, box]) {
+      const at = { left: parseFloat(el.style.left) || 0, top: parseFloat(el.style.top) || 0,
+        width: parseFloat(el.style.width) || 0, height: parseFloat(el.style.height) || 0 };
+      el.style.setProperty("clip-path", cutOut(at, avoid));
+    }
+
     const b = bubbleSpot(r, { width: bubble.offsetWidth || BUBBLE_WIDTH, height: bubble.offsetHeight || 40 },
-      { width: vw, height: vh }, this.opts.avoid?.() ?? null);
+      { width: vw, height: vh }, avoid);
     Object.assign(bubble.style, { left: `${b.left}px`, top: `${b.top}px` });
   }
 
@@ -646,6 +654,24 @@ export class ScreenAgent {
     this.clearHighlight();
     this.stopNotices();
   }
+}
+
+/**
+ * 화면 위 사각형 `at` 에서 `avoid` 와 겹치는 자리를 오려 내는 clip-path 값. 겹치지 않으면 빈 값이다.
+ * 경로 좌표는 `at` 의 왼쪽 위가 기준이다.
+ */
+export function cutOut(
+  at: { left: number; top: number; width: number; height: number },
+  avoid: { left: number; top: number; right: number; bottom: number } | null,
+): string {
+  if (!avoid || at.width <= 0 || at.height <= 0) return "";
+  const x1 = Math.max(avoid.left, at.left) - at.left;
+  const y1 = Math.max(avoid.top, at.top) - at.top;
+  const x2 = Math.min(avoid.right, at.left + at.width) - at.left;
+  const y2 = Math.min(avoid.bottom, at.top + at.height) - at.top;
+  if (x2 <= x1 || y2 <= y1) return "";
+  const n = (v: number) => Math.round(v * 100) / 100;
+  return `path(evenodd, "M0 0H${n(at.width)}V${n(at.height)}H0Z M${n(x1)} ${n(y1)}H${n(x2)}V${n(y2)}H${n(x1)}Z")`;
 }
 
 /**

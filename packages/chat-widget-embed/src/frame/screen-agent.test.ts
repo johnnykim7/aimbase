@@ -8,6 +8,7 @@ import {
   SETTLE_QUIET_MS,
   ScreenAgent,
   bubbleSpot,
+  cutOut,
   type ScreenItem,
   type ScreenOutcome,
   type ScreenRequest,
@@ -519,5 +520,27 @@ describe("TC-CHT-202 위치 안내", () => {
     expect(bubbleSpot({ left: 1200, top: 100, right: 1270, bottom: 130 }, bubble, vp, null)).toEqual({ left: 1280 - 8 - 280, top: 142 });
     const widget = { left: 860, top: 100, right: 1260, bottom: 700 };
     expect(bubbleSpot({ left: 900, top: 100, right: 980, bottom: 130 }, bubble, vp, widget)).toEqual({ left: 860 - 8 - 280, top: 142 });
+  });
+});
+
+describe("TC-CHT-208 위젯 창에 가린 요소의 위치 안내", () => {
+  const widget = { left: 780, top: 170, right: 1420, bottom: 770 };
+
+  it("막과 테두리에서 위젯 창과 겹친 자리만 오려 낸다", () => {
+    // 요소 둘레 테두리가 위젯 창 안에 통째로 있음
+    expect(cutOut({ left: 891, top: 466, width: 112, height: 44 }, widget))
+      .toBe('path(evenodd, "M0 0H112V44H0Z M0 0H112V44H0Z")');
+    // 요소 오른쪽 막이 위젯 창에 걸침
+    expect(cutOut({ left: 1003, top: 466, width: 437, height: 44 }, widget))
+      .toBe('path(evenodd, "M0 0H437V44H0Z M0 0H417V44H0Z")');
+    // 요소 위 막(화면 맨 위부터)이 위젯 창 윗부분과 겹침
+    expect(cutOut({ left: 0, top: 0, width: 1440, height: 466 }, widget))
+      .toBe('path(evenodd, "M0 0H1440V466H0Z M780 170H1420V466H780Z")');
+  });
+
+  it("겹치지 않거나 위젯 창이 닫혔으면 오려 내지 않는다", () => {
+    expect(cutOut({ left: 100, top: 100, width: 80, height: 30 }, widget)).toBe("");
+    expect(cutOut({ left: 891, top: 466, width: 112, height: 44 }, null)).toBe("");
+    expect(cutOut({ left: 0, top: 0, width: 0, height: 466 }, widget)).toBe("");
   });
 });

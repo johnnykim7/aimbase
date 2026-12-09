@@ -3,6 +3,7 @@ package com.platform.mcp.server;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.platform.config.PlatformSettingsService;
 import com.platform.mcp.agent.McpToolConversion;
+import com.platform.orchestrator.screen.ScreenTools;
 import com.platform.tool.builtin.SkillOpenTool;
 import com.platform.tool.DataChannelTools;
 import com.platform.tool.builtin.SkillReadTool;
@@ -31,6 +32,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
 
 /**
  * CR-072: 서버 측 MCP endpoint(/mcp/sse, /mcp/message) 구성.
@@ -55,6 +57,11 @@ import java.util.concurrent.ConcurrentHashMap;
  *
  * <p><b>CR-153</b>: 도구마다 결과 크기 상한({@code anthropic/maxResultSizeChars})을 싣는다. CLI 는 이 표시가
  * 없으면 큰 결과를 파일로 돌리는데, AIMBASE 모드는 Read 가 봉인돼 모델이 읽지 못한다(BIZ-125).</p>
+ *
+ * <p><b>CR-230</b>: /mcp-data 의 화면 조작 도구에는 {@code anthropic/alwaysLoad} 도 싣는다. CLI 는 MCP 도구를
+ * 미뤄 두고 모델이 ToolSearch 로 찾아야 부르게 하는데, 찾지 않는 모델(Opus 4.5)은 화면을 볼 수 없다고 답했다.
+ * 이 표시가 있으면 CLI 가 처음부터 도구를 모델에 보인다. 화면 조작을 켜지 않은 대화의 CLI 는 이 도구를
+ * --disallowedTools 로 빼므로 보이지 않는다.</p>
  */
 @Configuration
 @ConditionalOnProperty(name = "mcp.server-exposure.enabled", havingValue = "true", matchIfMissing = true)
@@ -71,6 +78,8 @@ public class ServerMcpConfig {
     static final int DEFAULT_RESULT_MAX_CHARS = 200_000;
     /** CLI 2.1.x 가 읽는 도구 목록 항목의 결과 크기 상한 키. 최대 500,000 까지 받는다. */
     static final String META_MAX_RESULT_SIZE_CHARS = "anthropic/maxResultSizeChars";
+    /** CR-230: CLI 가 이 도구를 미루지 않고 처음부터 모델에 보이게 하는 도구 목록 항목 키. */
+    static final String META_ALWAYS_LOAD = "anthropic/alwaysLoad";
 
     /** CR-147: /mcp-skills 에 싣는 도구. */
     static final List<String> SKILL_TOOLS = List.of(SkillOpenTool.NAME, SkillReadTool.NAME, SkillRunTool.NAME);
@@ -262,12 +271,12 @@ public class ServerMcpConfig {
         int resultMaxChars = resultMaxChars();
         boolean resized = resultMaxChars != publishedResultMaxChars;
         Map<String, Object> meta = Map.of(META_MAX_RESULT_SIZE_CHARS, resultMaxChars);
-        sync("serverMcpServer", desired, publishedTools, meta, resized);
+        sync("serverMcpServer", desired, publishedTools, name -> meta, resized);
 
         // CR-147: /mcp-skills 는 CLI 노출 도구 가운데 스킬 도구만 싣는다. 노출에서 빠지면 여기서도 빠진다.
         Map<String, ToolExecutor> skills = new HashMap<>(desired);
         skills.keySet().retainAll(SKILL_TOOLS);
-        sync("skillMcpServer", skills, publishedSkillTools, meta, resized);
+        sync("skillMcpServer", skills, publishedSkillTools, name -> meta, resized);
 
         // CR-183: /mcp-data 는 노출 목록이 아니라 등록된 통로 도구를 그대로 싣는다.
         // CR-182: create_file 도 함께다. 이번 CLI 에 연 도구는 호출 때 머리글로 가린다(dispatchData).
@@ -276,7 +285,9 @@ public class ServerMcpConfig {
             ToolExecutor tool = toolRegistry.getExecutor(name);
             if (tool != null) data.put(name, tool);
         }
-        sync("dataMcpServer", data, publishedDataTools, meta, resized);
+        Map<String, Object> screenMeta = Map.of(META_MAX_RESULT_SIZE_CHARS, resultMaxChars, META_ALWAYS_LOAD, true);
+        sync("dataMcpServer", data, publishedDataTools,
+                name -> ScreenTools.NAMES.contains(name) ? screenMeta : meta, resized);
         publishedResultMaxChars = resultMaxChars;
         return publishedTools.size();
     }
@@ -287,7 +298,7 @@ public class ServerMcpConfig {
     }
 
     private void sync(String serverBean, Map<String, ToolExecutor> desired, Set<String> publishedTools,
-                      Map<String, Object> meta, boolean resized) {
+                      Function<String, Map<String, Object>> metaFor, boolean resized) {
         McpSyncServer mcpServer = applicationContext.getBean(serverBean, McpSyncServer.class);
 
         boolean changed = false;
@@ -313,7 +324,7 @@ public class ServerMcpConfig {
             }
             ToolExecutor tool = entry.getValue();
             try {
-                McpSchema.Tool mcpTool = McpToolConversion.toMcpTool(tool, meta);
+                McpSchema.Tool mcpTool = McpToolConversion.toMcpTool(tool, metaFor.apply(name));
                 // CR-124 (SDK 2.0.0): 핸들러 2번째 인자가 Map → CallToolRequest 로 변경됨.
                 // CR-146: 실행기를 여기서 잡아 두면 바깥 MCP 재연결 뒤에도 닫힌 옛 연결을 부른다.
                 // 이름이 같으면 다시 싣지 않으므로 핸들러는 호출 때 이름으로 지금 실행기를 찾는다.
