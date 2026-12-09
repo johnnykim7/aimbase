@@ -54,7 +54,7 @@ services:
       CLAUDE_CODE_WORKING_DIRECTORY: /data/workspace
       AIMBASE_WORKSPACE_BASE: /data/workspace
       AIMBASE_WORKSPACE_WHITELIST: /data/workspace
-      AIMBASE_WORKSPACE_RUNNER_BASES: "cli-runner-bp-wes-cs=/data/workspace-wes-cs,cli-runner-bp-wes-assist=/data/workspace-wes-assist"
+      AIMBASE_WORKSPACE_RUNNER_BASES: "cli-runner-bp-wes-cs=/data/workspace-wes-cs,cli-runner-bp-wes-assist=/data/workspace-wes-assist,cli-runner-bp-office=/data/workspace-bp-office"
     mem_limit: 2g
     # 관리 API 는 맥에서 SSH 터널로만 부른다. bp-wms 는 aimbase-apps 망으로 부른다.
     ports: ["127.0.0.1:8280:8080"]
@@ -66,6 +66,8 @@ services:
       - ./workspace-wes-cs:/data/workspace-wes-cs
       # CR-194: 일반 화면용 실행기 작업 폴더. 같은 이유로 같은 경로에 붙인다.
       - ./workspace-wes-assist:/data/workspace-wes-assist
+      # CR-231: bp-office 실행기 작업 폴더. 같은 이유로 같은 경로에 붙인다.
+      - ./workspace-bp-office:/data/workspace-bp-office
     networks:
       default: {}
       aimbase-apps:
@@ -249,6 +251,62 @@ services:
         condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "curl -sf http://localhost:8306/v1/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+
+  # bp-office 전용 실행기(CR-231). 테넌트 bp_office 의 연결 묶음 cli-runner-bp-office-rr(Claude CLI)과
+  # cli-runner-bp-office-codex(Codex CLI)가 이리로 보낸다. bp-office DB(bp-postgres 의 bp_office)는 bp-office 가
+  # 작업마다 실어 보내는 역할별 읽기 계정으로 읽으므로 PG* 를 두지 않고 망 bp-infra_default 에만 붙인다.
+  # 다른 실행기의 대화와 조회 결과가 섞이지 않게 Claude 계정, Codex 계정, 작업 폴더를 모두 따로 둔다.
+  # 이미지 이름을 따로 둔다. ./deploy.sh chaws-agent-bp-office 로 올린다.
+  aimbase-agent-bp-office:
+    image: aimbase-aimbase-agent-bp-office:latest
+    build:
+      context: ./build/backend
+      dockerfile: aimbase-agent/Dockerfile
+    init: true
+    restart: unless-stopped
+    # 실행기 호출 키(AIMBASE_RUNNER_API_KEY)와 bp_office 테넌트 실행기 전용 키(AIMBASE_RUNNER_SERVER_MCP_API_KEY, AGENT_API_KEY 같은 값).
+    # 처음 세우기 전에는 파일이 없다. 없어도 다른 서비스를 올릴 때 compose 가 멈추지 않게 required 를 끈다.
+    env_file:
+      - path: agent-bp-office.env
+        required: false
+    environment:
+      AIMBASE_RUNNER_ENABLED: "true"
+      # 이 서버의 계정 폴더는 Aimbase 가 빌려준 계정이다. 소비앱 관리자가 토큰을 바꾸지 못하게 한다(CR-196).
+      AIMBASE_RUNNER_TOKEN_MANAGED_BY: "platform"
+      AIMBASE_RUNNER_DEFAULT_MODEL: "claude-sonnet-5-5"
+      AIMBASE_RUNNER_MAX_WORKERS: "3"
+      # 실행기 전체 프로세스 상한(CR-173 14절, CR-210). Claude 하나에 170MB 부터 300MB 라 java 와 합쳐 메모리 한도 안에 둔다.
+      AIMBASE_RUNNER_MAX_PROCESSES: "3"
+      AIMBASE_RUNNER_CODEX_MAX_PROCESSES: "2"
+      AIMBASE_RUNNER_TURN_TIMEOUT_SECONDS: "600"
+      AIMBASE_RUNNER_SERVER_MCP_BASE_URL: "http://api:8080"
+      AIMBASE_RUNNER_SERVER_MCP_AGENT_ID: "cli-runner-bp-office"
+      SERVER_PORT: "8302"
+      AGENT_NAME: "cli-runner-bp-office"
+      AGENT_AIMBASE_URL: "http://api:8080"
+      AGENT_TENANT_ID: "bp_office"
+      AGENT_MCP_PORT: "8303"
+      AGENT_TURN_ENABLED: "false"
+      AGENT_RUNNER_ENDPOINT: "http://aimbase-agent-bp-office:8302"
+    networks:
+      default: {}
+      bp-infra: {}
+    mem_limit: 3g
+    # Claude 계정 폴더 work01 부터, Codex 계정 폴더 bp-office. 연결마다 config.config_dir 로 폴더를 고른다.
+    volumes:
+      - ./claude-accounts-bp-office:/home/appuser/.claude-accounts
+      - ./codex-accounts-bp-office:/home/appuser/.codex-accounts
+      # api 가 같은 폴더를 같은 경로로 붙인다(CR-187).
+      - ./workspace-bp-office:/data/workspace-bp-office
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8302/v1/health || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 10

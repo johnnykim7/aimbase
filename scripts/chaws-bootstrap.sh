@@ -10,6 +10,8 @@
 #           BO2 일반 화면 AI 대화(위젯). 위젯이 계정 묶음을 받으므로 CS 와 같이 계정별 연결과 묶음을 둔다(CR-194 3.9)
 #   3plgw   테넌트 bp_3plgw, 실행기 aimbase-agent-3plgw(cli-runner-bp-3plgw), 비밀값 agent-3plgw.env,
 #           소비앱 키 secrets/bp-3plgw-api-key. 품고 변경 수리(CR-174). HTTP 연결은 http 단계
+#   bp-office  테넌트 bp_office, 실행기 aimbase-agent-bp-office(cli-runner-bp-office), 비밀값 agent-bp-office.env,
+#           소비앱 키 secrets/bp-office-api-key(CR-231). Claude 계정 묶음 -rr 과 연결 -001, Codex 연결 묶음 -codex
 # 59 도 같은 스크립트로 세운다. ./deploy.sh be 가 build/ 에 올리고 서버 폴더(/home/therecommerce/aimbase)에서 돌린다.
 # 비밀값 파일 배치가 다르다. chaws 는 api.env, agent*.env 로 나뉘고 59 는 compose 가 읽는 .env 하나와 실행기별
 # .env.runner-* 다. api.env 가 있으면 chaws 배치로 본다.
@@ -19,6 +21,7 @@
 #   connections  1년 토큰을 넣은 계정마다 연결 하나와 ROUND_ROBIN 묶음. 계정은 실행기의 claude-accounts 아래
 #                토큰 파일(oauth-token.json)이 있는 폴더다. 토큰을 새로 넣은 뒤 다시 돌리면 연결을 더하고 묶음 구성원을 맞춘다.
 #                ACCOUNTS="work01 work02" 처럼 주면 그 목록을 쓴다. 위젯 연결의 계정은 WIDGET_ACCOUNT(기본 work01)
+#                Codex 를 쓰는 대상(bp-office)은 Codex 로그인이 있으면 Codex 연결과 PRIORITY 묶음도 만든다
 #   widget       위젯 허용 주소(widget.allowed-origins)에 대상의 화면 주소. WIDGET_ORIGIN 으로 바꿀 수 있다
 #   http         (3plgw) HTTP 연결 bp-3plgw, github-bp-3plgw. 3PLGW 주소는 TPLGW_BASE_URL 로 준다
 #   workflow     워크플로우 정의(표준 입력)를 등록한다. wms 는 단계 opinion, compose 의 연결을 work01 로 바꾼다.
@@ -26,13 +29,14 @@
 #   prompt       연결 묶음(셋째 인자)의 연결마다 연결 안내문을 표준 입력의 글로 바꾼다. 다른 설정은 그대로 둔다.
 #                소비앱이 안내문을 보내지 않고 연결의 안내문을 쓰는 기능용이다(bp-wms 재배치 계획)
 #   smoke       소비앱이 부르는 길로 한 번 불러 본다. work01 토큰을 넣은 뒤에 한다. 3plgw 는 등록 상태와 실행기 도구를 본다
+#   codex-login  (bp-office) Codex 계정 폴더에 ChatGPT 구독 계정으로 로그인한다. 사람이 ssh -t 로 치고 찍힌 주소와 코드를 브라우저에 넣는다
 #   token        계정 하나에 1년 토큰(claude setup-token)을 넣는다(CR-196). 셋째 인자가 계정 폴더 이름이다.
 #                사람이 ssh -t 로 친다. 실행기는 토큰 파일이 없거나 기한이 지난 계정으로 CLI 를 띄우지 않는다.
 #                둘째 인자가 대상 이름이 아니면 실행기 compose 서비스 이름으로 본다(59 의 aimbase-agent-axopm 등)
 set -euo pipefail
 umask 077
 
-STEP="${1:?단계를 주세요: admin | tenant | connections | widget | http | workflow | prompt | smoke | token}"
+STEP="${1:?단계를 주세요: admin | tenant | connections | widget | http | workflow | prompt | smoke | codex-login | token}"
 TARGET="${2:-wms}"
 ACCOUNT="${3:-}"
 PROMPT_GROUP="${3:-}"
@@ -43,6 +47,12 @@ API="http://127.0.0.1:8280/api/v1"
 ADMIN_EMAIL="platform-admin@aimbase.local"
 ACCOUNTS="${ACCOUNTS:-}"
 WIDGET_CONNECTION=""
+# 계정 하나에 묶은 연결의 이름에 붙는 말. 위젯이 아닌 대상은 바꾼다.
+WIDGET_NAME="위젯"
+# Codex 연결(CR-210, CR-212). 대상이 CODEX_CONNECTION 을 정할 때만 만든다. 계정은 실행기의 .codex-accounts 아래 폴더다.
+CODEX_CONNECTION=""
+CODEX_MODEL="gpt-6-astra"
+CODEX_ACCOUNT=""
 # 연결 기본 모델과 위젯에서 고를 수 있는 모델(config.models, 「id=이름」 을 쉼표로). 대상이 정하지 않으면 지금 값이다.
 MODEL="claude-sonnet-4-5"
 MODELS=""
@@ -92,9 +102,21 @@ case "$TARGET" in
     TOOL_MODE="HYBRID"; EXPOSED_TOOLS="get_current_time"
     WORKFLOW_STEP_CONNECTION=""
     WIDGET_ORIGIN="${WIDGET_ORIGIN:-}" ;;
+  bp-office)
+    # bp-office 업무 AI(CR-231). 연결 설정은 59 의 cli-runner-bp-office-* 와 같다. CLI 가 bash 로 psql 을 불러
+    # bp-office 가 작업마다 실어 보내는 역할별 읽기 계정으로 bp_office DB 를 읽는다. 노출 도구는 59 와 같이 두지 않는다.
+    # 워크플로우 3개가 연결 -001 을 바로 쓴다(bp-office docs/자산/AI_워크플로우). 계정은 WIDGET_ACCOUNT 다.
+    TENANT="bp_office"; APP="bp-office"; LABEL="bp-office"; TAG="CR-231"
+    RUNNER="cli-runner-bp-office"; AGENT_SERVICE="aimbase-agent-bp-office"; AGENT_ENV="agent-bp-office.env"
+    TOOL_MODE="NATIVE"; EXPOSED_TOOLS=""
+    MODEL="claude-sonnet-5-5"
+    WIDGET_CONNECTION="$RUNNER-001"; WIDGET_NAME="단독"
+    CODEX_CONNECTION="$RUNNER-codex-001"; CODEX_ACCOUNT="bp-office"
+    WORKFLOW_STEP_CONNECTION=""
+    WIDGET_ORIGIN="${WIDGET_ORIGIN:-}" ;;
   *)
     if [ "$STEP" = token ]; then AGENT_SERVICE="$TARGET"; step_token; exit 0; fi
-    echo "대상: wms | wes-cs | wes-assist | 3plgw"; exit 1 ;;
+    echo "대상: wms | wes-cs | wes-assist | 3plgw | bp-office"; exit 1 ;;
 esac
 # 비밀값 배치. chaws 는 실행기마다 env 파일에 호출 키(AIMBASE_RUNNER_API_KEY)를 둔다.
 # 59 는 compose 가 .env 의 RUNNER_API_KEY(실행기 공유)와 실행기 전용 키 변수를 실행기 환경에 넣는다(docker-compose.prod.yml).
@@ -278,8 +300,10 @@ import json, sys
 cid, acct, name, runner, env_file, key_var, tool_mode, model, models = sys.argv[1:10]
 key = [l.split("=", 1)[1].strip() for l in open(env_file) if l.startswith(key_var + "=")][0]
 config = {"model": model, "tool_mode": tool_mode, "agent_name": runner,
-          "config_dir": f"/home/appuser/.claude-accounts/{acct}",
-          "exposed_tools": sys.argv[10:], "runner_api_key": key}
+          "config_dir": f"/home/appuser/.claude-accounts/{acct}", "runner_api_key": key}
+# 노출 도구를 주지 않는 대상은 칸을 두지 않는다. 비우면 api 가 서버의 CLI 노출 목록을 쓴다(CR-129).
+if sys.argv[10:]:
+    config["exposed_tools"] = sys.argv[10:]
 if models:
     config["models"] = [{"id": i.strip(), "label": l.strip()} for i, l in (m.split("=", 1) for m in models.split(","))]
 print(json.dumps({"id": cid, "name": name, "adapter": "anthropic-cli", "type": "llm", "config": config}))
@@ -298,7 +322,7 @@ step_connections() {
   for a in $ACCOUNTS; do
     ensure_connection "$RUNNER-$a" "$a" "$LABEL CLI $a"
   done
-  [ -z "$WIDGET_CONNECTION" ] || ensure_connection "$WIDGET_CONNECTION" "$WIDGET_ACCOUNT" "$LABEL 위젯 $WIDGET_ACCOUNT"
+  [ -z "$WIDGET_CONNECTION" ] || ensure_connection "$WIDGET_CONNECTION" "$WIDGET_ACCOUNT" "$LABEL $WIDGET_NAME $WIDGET_ACCOUNT"
   body=$(python3 - "$GROUP" "$RUNNER" "$LABEL" $ACCOUNTS <<'PY'
 import json, sys
 gid, runner, label, accts = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]
@@ -314,6 +338,58 @@ PY
     code=$(printf '%s' "$body" | call -X POST -d @- "$API/connection-groups")
     echo "[connections] 묶음 $GROUP 만들기 응답 $code"
   fi
+  [ -z "$CODEX_CONNECTION" ] || codex_connections
+}
+
+codex_home() { echo "/home/appuser/.codex-accounts/$CODEX_ACCOUNT"; }
+
+# Codex 로그인 파일(auth.json)이 있는지 실행기 안에서 본다. 계정 폴더는 실행 계정 999 소유다.
+codex_logged_in() {
+  docker compose exec -T "$AGENT_SERVICE" sh -c "[ -s '$(codex_home)/auth.json' ]"
+}
+
+# Codex 연결 하나와 그 연결만 담은 PRIORITY 묶음(CR-212 7절 3, 4). 묶음은 종류가 다른 연결을 받지 않는다.
+codex_connections() {
+  local cgroup="$RUNNER-codex" code body
+  if ! codex_logged_in; then
+    echo "[connections] Codex 로그인 전이라 $CODEX_CONNECTION 은 건너뜀. codex-login 단계 뒤 다시 돌린다"
+    return
+  fi
+  if [ "$(status "$API/connections/$CODEX_CONNECTION")" = 200 ]; then
+    echo "[connections] $CODEX_CONNECTION 있음"
+  else
+    code=$(python3 - "$CODEX_CONNECTION" "$LABEL Codex $CODEX_ACCOUNT" "$RUNNER" "$RUNNER_KEY_FILE" "$RUNNER_KEY_VAR" "$CODEX_MODEL" "$(codex_home)" <<'PY' | call -X POST -d @- "$API/connections"
+import json, sys
+cid, name, runner, env_file, key_var, model, home = sys.argv[1:8]
+key = [l.split("=", 1)[1].strip() for l in open(env_file) if l.startswith(key_var + "=")][0]
+config = {"model": model, "tool_mode": "AIMBASE", "agent_name": runner, "config_dir": home, "runner_api_key": key}
+print(json.dumps({"id": cid, "name": name, "adapter": "codex-cli", "type": "llm", "config": config}))
+PY
+)
+    echo "[connections] $CODEX_CONNECTION 만들기 응답 $code"
+  fi
+  body=$(python3 - "$cgroup" "$LABEL" "$CODEX_CONNECTION" <<'PY'
+import json, sys
+gid, label, cid = sys.argv[1:4]
+print(json.dumps({"id": gid, "name": f"{label} Codex 묶음", "adapter": "codex-cli", "strategy": "PRIORITY",
+                  "members": [{"connection_id": cid, "priority": 1}], "isDefault": False}))
+PY
+)
+  if [ "$(status "$API/connection-groups/$cgroup")" = 200 ]; then
+    code=$(printf '%s' "$body" | call -X PUT -d @- "$API/connection-groups/$cgroup")
+    echo "[connections] 묶음 $cgroup 구성원을 맞춤 응답 $code"
+  else
+    code=$(printf '%s' "$body" | call -X POST -d @- "$API/connection-groups")
+    echo "[connections] 묶음 $cgroup 만들기 응답 $code"
+  fi
+}
+
+# 사람이 ssh -t 로 친다. 찍힌 주소와 코드를 브라우저에 넣어 ChatGPT 구독 계정으로 로그인한다(CR-212 8.3).
+step_codex_login() {
+  [ -n "$CODEX_ACCOUNT" ] || { echo "[codex-login] 대상 $TARGET 은 Codex 를 쓰지 않음"; exit 1; }
+  [ -t 0 ] || { echo "[codex-login] 사람이 ssh -t 로 칩니다"; exit 1; }
+  docker compose exec -e CODEX_HOME="$(codex_home)" "$AGENT_SERVICE" codex login --device-auth
+  if codex_logged_in; then echo "[codex-login] $(codex_home) 로그인 파일 있음"; else echo "[codex-login] 로그인 파일이 없음"; exit 1; fi
 }
 
 # api 는 이 값을 5분까지 묵혀 두고 읽는다(PlatformSettingsService).
@@ -483,12 +559,43 @@ smoke_3plgw() {
   docker compose exec -T "$AGENT_SERVICE" sh -c 'curl -sf http://localhost:8304/v1/health >/dev/null && echo "[smoke] 실행기 health ok"; git --version; gh --version | head -1; [ -n "$GH_TOKEN" ] && gh auth status 2>&1 | grep -i "logged in" || echo "[smoke] GH_TOKEN 없음 또는 인증 실패"; [ -n "$TPLGW_INTERNAL_KEY" ] && echo "[smoke] TPLGW_INTERNAL_KEY 있음" || echo "[smoke] TPLGW_INTERNAL_KEY 없음"'
 }
 
+# 실행기가 bp-postgres 에 닿는지(비밀번호 없이 포트만), 소비앱 키로 워크플로우와 지식 소스 창구를 읽는지,
+# 두 묶음이 답하는지 본다. 역할별 읽기 계정은 bp-office 가 작업마다 실어 보내므로 여기서 쓰지 않는다.
+smoke_bp_office() {
+  docker compose exec -T "$AGENT_SERVICE" bash -c 'getent hosts postgres | head -1; if timeout 5 bash -c "</dev/tcp/postgres/5432"; then echo "[smoke] postgres:5432 닿음"; else echo "[smoke] postgres:5432 안 닿음"; fi'
+  local p g
+  for p in workflows knowledge-sources; do
+    echo "[smoke] 소비앱 키 GET $p $(app -o /dev/null -w '%{http_code}' "http://aimbase-api:8080/api/v1/$p")"
+  done
+  for g in "$GROUP" "$RUNNER-codex"; do
+    python3 - "$g" <<'PY' > secrets/.smoke.json
+import json, sys, time
+print(json.dumps({"connection_group_id": sys.argv[1], "stream": False,
+                  "messages": [{"role": "user", "content": "시험 %d. 17 더하기 25 는 얼마입니까? 숫자만 답하세요." % time.time_ns()}]},
+                 ensure_ascii=False))
+PY
+    app --max-time 330 -w '\n%{http_code}' -X POST -d @/s/.smoke.json http://aimbase-api:8080/api/v1/chat/completions > secrets/.smoke-run.txt
+    python3 - "$g" <<'PY'
+import json, sys
+body, _, code = open("secrets/.smoke-run.txt").read().rpartition("\n")
+print("[smoke]", sys.argv[1], "응답", code)
+try:
+    b = json.loads(body)
+except ValueError:
+    b = {"body": body}
+print("[smoke] 결과", json.dumps(b.get("data") or b, ensure_ascii=False)[:600])
+PY
+  done
+  rm -f secrets/.smoke.json secrets/.smoke-run.txt
+}
+
 step_smoke() {
   case "$TARGET" in
     wms) smoke_wms ;;
     wes-cs) smoke_runner_db connection_group_id "$GROUP" ;;
     wes-assist) smoke_runner_db connection_group_id "$GROUP" "$MODEL" ;;
     3plgw) smoke_3plgw ;;
+    bp-office) smoke_bp_office ;;
   esac
 }
 
@@ -501,6 +608,7 @@ case "$STEP" in
   workflow) step_workflow ;;
   prompt) step_prompt ;;
   smoke) step_smoke ;;
+  codex-login) step_codex_login ;;
   token) step_token ;;
   *) echo "단계: admin | tenant | connections | widget | http | workflow | prompt | smoke | token"; exit 1 ;;
 esac
