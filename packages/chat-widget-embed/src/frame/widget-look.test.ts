@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   bubbleOffset,
   bubbleOffsetPx,
-  floatingAnchor,
   headerNoticeText,
   normalizeCssColor,
   onPrimaryColor,
@@ -10,6 +9,7 @@ import {
   primaryColorCss,
   type ColorProbe,
 } from "./widget-look";
+import { bubbleRect, windowBesideBubble } from "./bubble-place";
 
 /** 브라우저 캔버스처럼 아는 색만 #rrggbb 로 맞추고 모르는 글은 앞 값을 둔다 */
 function fakeCanvas(known: Record<string, string>): ColorProbe {
@@ -36,8 +36,10 @@ describe("TC-CHT-179 위젯 속성 읽기", () => {
   });
 
   it("창 처음 자리는 오른쪽은 말풍선 여백, 아래는 말풍선 여백 + 70px", () => {
-    expect(floatingAnchor(bubbleOffset())).toEqual({ right: 20, bottom: 90 });
-    expect(floatingAnchor({ right: 40, bottom: 100 })).toEqual({ right: 40, bottom: 170 });
+    const vp = { width: 1280, height: 800 };
+    const at = (o: { right: number; bottom: number }) => windowBesideBubble(bubbleRect(null, o, vp), vp);
+    expect(at(bubbleOffset())).toMatchObject({ left: 1280 - 20 - 400, top: 800 - 90 - 600 });
+    expect(at({ right: 40, bottom: 100 })).toMatchObject({ left: 1280 - 40 - 400, top: 800 - 170 - 600 });
   });
 
   it("주 색은 캔버스가 맞춘 색만 받고 색이 아니면 null", () => {

@@ -6,12 +6,20 @@ import type { DisplayMode } from "../types";
 import type { DragPhase, FrameState } from "../frame/frame-protocol";
 import { DOCK_PANE_WIDTH_PX } from "../frame/panes";
 import { RESIZE_HANDLE_CSS } from "../frame/resize-handle-css";
-import { bubbleOffset, floatingAnchor, type BubbleOffset } from "../frame/widget-look";
+import { bubbleOffset, type BubbleOffset } from "../frame/widget-look";
+import {
+  bubbleRect,
+  moveBubble,
+  nearestPosition,
+  readBubblePosition,
+  storeBubblePosition,
+  windowBesideBubble,
+  type BubblePosition,
+} from "../frame/bubble-place";
 import {
   EDGES,
   FLOAT_MIN_WIDTH_PX,
   SIDE_DEFAULT_WIDTH_PX,
-  defaultFloatingRect,
   fitFloating,
   fitSideWidth,
   moveFloating,
@@ -28,9 +36,6 @@ import {
   type StorageLike,
   type Viewport,
 } from "../frame/window-rect";
-
-/** 버블 단추. 위젯 CSS 의 .bubble-btn 과 같다 */
-export const BUBBLE_SIZE_PX = 56;
 
 export type HostBox =
   | { kind: "hidden" }
@@ -51,15 +56,8 @@ export interface HostLayout {
   bubbleOffset?: BubbleOffset;
   /** bubble-button="off". 닫혀 있을 때 상자를 두지 않는다 */
   bubbleHidden?: boolean;
-}
-
-export function bubbleRect(vp: Viewport, offset: BubbleOffset = bubbleOffset()): Rect {
-  return {
-    left: vp.width - offset.right - BUBBLE_SIZE_PX,
-    top: vp.height - offset.bottom - BUBBLE_SIZE_PX,
-    width: BUBBLE_SIZE_PX,
-    height: BUBBLE_SIZE_PX,
-  };
+  /** 사람이 옮긴 단추 자리(CR-234). 없으면 말풍선 여백 자리 */
+  bubblePosition?: BubblePosition | null;
 }
 
 export function floatingMinWidth(docked: boolean): number {
@@ -69,14 +67,14 @@ export function floatingMinWidth(docked: boolean): number {
 /** display 와 상태로 상자를 정한다. 크게 보기는 CSS 가 가장자리 28px 안쪽을 채운다. */
 export function hostBox(l: HostLayout): HostBox {
   const { display, state, viewport: vp } = l;
-  const offset = l.bubbleOffset ?? bubbleOffset();
+  const bubble = bubbleRect(l.bubblePosition ?? null, l.bubbleOffset ?? bubbleOffset(), vp);
   if (display === "bubble" && !state.open) {
-    return l.bubbleHidden ? { kind: "hidden" } : { kind: "bubble", rect: bubbleRect(vp, offset) };
+    return l.bubbleHidden ? { kind: "hidden" } : { kind: "bubble", rect: bubble };
   }
   if (!state.open) return { kind: "hidden" };
   if (state.expanded) return { kind: "expanded" };
   if (display === "bubble") {
-    const base = l.floating ?? defaultFloatingRect(vp, floatingAnchor(offset));
+    const base = l.floating ?? windowBesideBubble(bubble, vp);
     const placed = state.docked ? widenForDock(base, DOCK_PANE_WIDTH_PX) : base;
     return { kind: "floating", rect: fitFloating(placed, vp, floatingMinWidth(state.docked)) };
   }
@@ -132,11 +130,16 @@ export class HostWindow {
   private readonly store = browserStorage();
   private floating: Rect | null;
   private sideWidth: number | null;
+  private bubble: BubblePosition | null;
   private state: FrameState;
   private shown: HostBox = { kind: "hidden" };
   private move: { rect: Rect; x: number; y: number } | null = null;
+  /** 단추 상자 끌기(CR-234). 손을 뗄 때까지 맞추지 않는다 */
+  private bubbleMove: { rect: Rect; x: number; y: number } | null = null;
   private resizing = false;
-  private readonly onViewport = () => this.apply();
+  private readonly onViewport = () => {
+    if (!this.bubbleMove) this.apply();
+  };
 
   constructor(
     parent: ShadowRoot,
@@ -148,6 +151,7 @@ export class HostWindow {
   ) {
     this.floating = display === "bubble" ? readFloatingRect(this.store) : null;
     this.sideWidth = display === "panel" ? readSideWidth(this.store) : null;
+    this.bubble = display === "bubble" ? readBubblePosition(this.store) : null;
     this.state = { open: display !== "bubble", expanded: false, docked: false };
 
     this.wrap = document.createElement("div");
@@ -176,21 +180,33 @@ export class HostWindow {
 
   setState(state: FrameState): void {
     this.state = state;
-    if (!this.move && !this.resizing) this.apply();
+    if (!this.move && !this.bubbleMove && !this.resizing) this.apply();
   }
 
   /** bubble-button 은 붙은 뒤 바꿔도 바로 따른다(CR-202) */
   setBubbleHidden(hidden: boolean): void {
     if (this.bubbleHidden === hidden) return;
     this.bubbleHidden = hidden;
-    if (!this.move && !this.resizing) this.apply();
+    if (!this.move && !this.bubbleMove && !this.resizing) this.apply();
   }
 
-  /** 전용 페이지 머리줄 끌기(CR-203). 떠 있는 창만 옮긴다 */
+  /** 전용 페이지 머리줄 끌기(CR-203)와 단추 끌기(CR-234). 그때 보이는 상자가 떠 있는 창이면 창을, 단추면 단추를 옮긴다 */
   drag(phase: DragPhase, x: number, y: number): void {
     if (phase === "start") {
-      if (this.shown.kind !== "floating") return;
-      this.move = { rect: this.shown.rect, x, y };
+      if (this.move || this.bubbleMove) return;
+      if (this.shown.kind === "floating") this.move = { rect: this.shown.rect, x, y };
+      if (this.shown.kind === "bubble") this.bubbleMove = { rect: this.shown.rect, x, y };
+      return;
+    }
+    const bubble = this.bubbleMove;
+    if (bubble) {
+      if (phase === "move") {
+        this.showBubble(moveBubble(bubble.rect, x - bubble.x, y - bubble.y, viewport()));
+        return;
+      }
+      this.bubbleMove = null;
+      this.commitBubble();
+      this.apply();
       return;
     }
     const start = this.move;
@@ -218,6 +234,7 @@ export class HostWindow {
       sideWidth: this.sideWidth,
       bubbleOffset: this.offset,
       bubbleHidden: this.bubbleHidden,
+      bubblePosition: this.bubble,
     });
     this.shown = b;
     this.box.className = `box ${b.kind}`;
@@ -248,6 +265,18 @@ export class HostWindow {
   private showFloating(r: Rect): void {
     this.shown = { kind: "floating", rect: r };
     this.place(r);
+  }
+
+  private showBubble(r: Rect): void {
+    this.shown = { kind: "bubble", rect: r };
+    this.place(r);
+  }
+
+  /** 손을 뗀 자리를 가까운 모서리 거리로 기억한다(BIZ-340) */
+  private commitBubble(): void {
+    if (this.shown.kind !== "bubble") return;
+    this.bubble = nearestPosition(this.shown.rect, viewport());
+    storeBubblePosition(this.store, this.bubble);
   }
 
   private beginResize(e: PointerEvent, edge: Edge, handle: HTMLElement): void {
