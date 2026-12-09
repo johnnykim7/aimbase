@@ -118,7 +118,11 @@ public class ChatFeatureSupport {
         return appendSystem(messages, guides);
     }
 
-    /** 어댑터가 시스템 메시지 글을 이어 붙이므로 앞에 빈 줄을 둔다. */
+    /**
+     * 어댑터가 시스템 메시지 글을 이어 붙이므로 앞에 빈 줄을 둔다.
+     * 요청마다 새로 붙이는 안내라 이번 질문 몫으로 단다. 연결에 시스템 안내 대체값이 있는 CLI 실행기는 이 표시가 없는
+     * 시스템 메시지를 보내지 않아, 표시 없이 붙이면 안내가 모델에 가지 않는다(CR-230 12/09 개발기 59).
+     */
     private static List<UnifiedMessage> appendSystem(List<UnifiedMessage> messages, List<String> guides) {
         List<UnifiedMessage> out = new ArrayList<>(messages);
         int lastSystem = -1;
@@ -126,7 +130,7 @@ public class ChatFeatureSupport {
             if (out.get(i).role() == UnifiedMessage.Role.SYSTEM) lastSystem = i;
         }
         String text = (lastSystem >= 0 ? "\n\n" : "") + String.join("\n\n", guides);
-        out.add(lastSystem + 1, UnifiedMessage.ofText(UnifiedMessage.Role.SYSTEM, text));
+        out.add(lastSystem + 1, UnifiedMessage.turnScopedSystem(text));
         return out;
     }
 
