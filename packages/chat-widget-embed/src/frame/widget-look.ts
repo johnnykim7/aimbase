@@ -6,8 +6,6 @@ import { pickText, type Locale, type LocalizedText } from "./i18n";
 
 /** 이 건 전 CSS 고정 자리와 같다 */
 export const BUBBLE_DEFAULT_OFFSET_PX = 20;
-/** 창 처음 자리의 아래 여백은 말풍선 아래 여백에 이만큼 더한다. 기본 20 + 70 이 이 건 전 자리 90 이다 */
-export const BUBBLE_TO_WINDOW_PX = 70;
 
 export interface BubbleOffset {
   right: number;
@@ -22,11 +20,6 @@ export function bubbleOffsetPx(raw: unknown): number {
 
 export function bubbleOffset(raw?: { right?: unknown; bottom?: unknown }): BubbleOffset {
   return { right: bubbleOffsetPx(raw?.right), bottom: bubbleOffsetPx(raw?.bottom) };
-}
-
-/** 기억한 자리가 없을 때 창을 여는 오른쪽, 아래 여백 */
-export function floatingAnchor(offset: BubbleOffset): BubbleOffset {
-  return { right: offset.right, bottom: offset.bottom + BUBBLE_TO_WINDOW_PX };
 }
 
 export type Rgb = [number, number, number];
