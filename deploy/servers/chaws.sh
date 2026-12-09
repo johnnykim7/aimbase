@@ -1,6 +1,6 @@
 # 운영 3PL 서버(CR-162). 운영 3PL 컨테이너와 같은 서버라 그쪽 폴더와 compose 를 쓰지 않는다. 화면은 없다.
 # deploy/release.sh 가 읽는다. 대상 이름은 chaws-be, chaws-agent, chaws-agent-wes-cs, chaws-agent-wes-assist,
-# chaws-agent-3plgw, chaws-tts, chaws-bootstrap, chaws-init 이고 chaws 만 주면 GROUP 을 차례로 올린다.
+# chaws-agent-3plgw, chaws-agent-bp-office, chaws-tts, chaws-bootstrap, chaws-init 이고 chaws 만 주면 GROUP 을 차례로 올린다.
 
 # 안내에 쓰는 서버 이름
 LABEL="운영 3PL 서버"
@@ -48,6 +48,15 @@ server_check() {
       srv_warn "grep -Eq '^PGPASSWORD=.+' agent-$t-db.env" \
         "agent-$t-db.env 에 ${t//-/_}_ai 비밀번호가 없습니다. 실행기는 뜨지만 조회가 운영 3PL DB 에 붙지 못합니다."
       ;;
+    aimbase-agent-bp-office)
+      # CR-231 bp-office 실행기. DB 접속값은 bp-office 가 작업마다 실어 보내므로 DB 비밀값 파일이 없다.
+      srv_require "[ -d claude-accounts-bp-office ] && [ -d codex-accounts-bp-office ] && [ -d workspace-bp-office ]" \
+        "claude-accounts-bp-office, codex-accounts-bp-office, workspace-bp-office 폴더가 없습니다. ./deploy.sh chaws-init 을 먼저 실행하세요."
+      srv_require "docker network inspect bp-infra_default >/dev/null 2>&1" \
+        "운영 3PL 망 bp-infra_default 가 없습니다. 실행기가 bp-office DB 에 닿지 못합니다."
+      srv_require "grep -Eq '^AIMBASE_RUNNER_API_KEY=.+' agent-bp-office.env && grep -Eq '^AIMBASE_RUNNER_SERVER_MCP_API_KEY=.+' agent-bp-office.env && grep -Eq '^AGENT_API_KEY=.+' agent-bp-office.env" \
+        "agent-bp-office.env 에 실행기 키가 없습니다. bootstrap admin bp-office, bootstrap tenant bp-office 를 먼저 실행하세요(운용 가이드 § 2-10)."
+      ;;
   esac
 }
 
@@ -70,6 +79,9 @@ server_init() {
       && mkdir -p claude-accounts/work01 claude-accounts/work02 claude-accounts/work03 workspace aimbase-storage \
          claude-accounts-wes-cs/work01 claude-accounts-wes-cs/work02 workspace-wes-cs \
          claude-accounts-wes-assist/work01 claude-accounts-wes-assist/work02 claude-accounts-wes-assist/work03 workspace-wes-assist \
-      && chown -R 999 claude-accounts workspace aimbase-storage claude-accounts-wes-cs workspace-wes-cs claude-accounts-wes-assist workspace-wes-assist'"
+         claude-accounts-bp-office/work01 claude-accounts-bp-office/work02 claude-accounts-bp-office/work03 \
+         codex-accounts-bp-office/bp-office workspace-bp-office \
+      && chown -R 999 claude-accounts workspace aimbase-storage claude-accounts-wes-cs workspace-wes-cs claude-accounts-wes-assist workspace-wes-assist \
+         claude-accounts-bp-office codex-accounts-bp-office workspace-bp-office'"
   echo "[chaws-init] 완료"
 }
