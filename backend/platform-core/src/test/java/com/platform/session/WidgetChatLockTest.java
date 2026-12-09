@@ -197,12 +197,12 @@ class WidgetChatLockTest {
     @DisplayName("TC-CHT-217 위임 토큰은 질문마다 세션에 묶고, 서버에 위임이 없으면 401")
     void bindTurn() {
         widget(Map.of(ChatOwner.USER_REF_KEY, "u-1", ChatOwner.DELEGATION_KEY, "dlg-1"));
-        when(delegations.bindSession(TENANT, "s-1", "dlg-1")).thenReturn(true);
-        lock.bindTurn("s-1");
-        verify(delegations).bindSession(TENANT, "s-1", "dlg-1");
+        when(delegations.bindSession(TENANT, "s-1", "dlg-1", List.of("http_request"))).thenReturn(true);
+        lock.bindTurn("s-1", List.of("http_request"));
+        verify(delegations).bindSession(TENANT, "s-1", "dlg-1", List.of("http_request"));
 
-        when(delegations.bindSession(TENANT, "s-2", "dlg-1")).thenReturn(false);
-        assertThatThrownBy(() -> lock.bindTurn("s-2")).isInstanceOfSatisfying(ChatRejectedException.class, e -> {
+        when(delegations.bindSession(TENANT, "s-2", "dlg-1", List.of("http_request"))).thenReturn(false);
+        assertThatThrownBy(() -> lock.bindTurn("s-2", List.of("http_request"))).isInstanceOfSatisfying(ChatRejectedException.class, e -> {
             assertThat(e.getStatus()).isEqualTo(HttpStatus.UNAUTHORIZED);
             assertThat(e.getMessage()).contains(WidgetChatLock.DELEGATION_MISSING);
         });
@@ -212,11 +212,11 @@ class WidgetChatLockTest {
     @DisplayName("TC-CHT-217 위임 없는 위젯 토큰은 묶음을 지우고, Redis 가 멈춰도 대화를 막지 않는다")
     void unbindForPlainWidget() {
         widget(Map.of(ChatOwner.USER_REF_KEY, "u-1"));
-        lock.bindTurn("s-1");
+        lock.bindTurn("s-1", null);
         verify(delegations).unbindSession(TENANT, "s-1");
 
         org.mockito.Mockito.doThrow(new IllegalStateException("redis down")).when(delegations).unbindSession(TENANT, "s-2");
-        lock.bindTurn("s-2");
+        lock.bindTurn("s-2", null);
     }
 
     // ─── TC-CHT-220 도구 상한 ───
@@ -263,20 +263,19 @@ class WidgetChatLockTest {
     // ─── TC-CHT-221 요청 칸 막기 ───
 
     @Test
-    @DisplayName("TC-CHT-221 위임 토큰은 tool_mode, working_directory, actions_enabled 를 받지 않는다")
+    @DisplayName("TC-CHT-221 위임 토큰은 tool_mode, working_directory 를 받지 않는다")
     void overridesRejected() {
         widget(Map.of(ChatOwner.USER_REF_KEY, "u-1", ChatOwner.DELEGATION_KEY, "dlg-1"));
-        rejects(() -> lock.requireNoOverrides("NATIVE", null, false), WidgetChatLock.OVERRIDE_NOT_ALLOWED);
-        rejects(() -> lock.requireNoOverrides(null, "/tmp", false), WidgetChatLock.OVERRIDE_NOT_ALLOWED);
-        rejects(() -> lock.requireNoOverrides(null, null, true), WidgetChatLock.OVERRIDE_NOT_ALLOWED);
-        lock.requireNoOverrides(null, " ", false);
+        rejects(() -> lock.requireNoOverrides("NATIVE", null), WidgetChatLock.OVERRIDE_NOT_ALLOWED);
+        rejects(() -> lock.requireNoOverrides(null, "/tmp"), WidgetChatLock.OVERRIDE_NOT_ALLOWED);
+        lock.requireNoOverrides(null, " ");
     }
 
     @Test
     @DisplayName("TC-CHT-221 위임 없는 토큰은 요청 칸을 지금처럼 받는다")
     void overridesAllowedWithoutDelegation() {
         widget(Map.of(ChatOwner.USER_REF_KEY, "u-1"));
-        lock.requireNoOverrides("NATIVE", "/tmp", true);
+        lock.requireNoOverrides("NATIVE", "/tmp");
     }
 
     // ─── 도움 ───

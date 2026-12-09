@@ -176,10 +176,13 @@ public class WidgetChatLock {
         return ChatOwner.currentDelegationId() != null;
     }
 
-    /** 위임 토큰은 도구 방식, 작업 폴더, 액션 켜기를 받지 않는다(BIZ-350). */
-    public void requireNoOverrides(String toolMode, String workingDirectory, boolean actionsEnabled) {
+    /**
+     * 위임 토큰은 도구 방식과 작업 폴더를 받지 않는다(BIZ-350). 도구 켜기는 받는다. 위임 대화는 서버가 도구를 켜고
+     * 싣는 도구는 {@link #capTools} 가 연결 상한 안으로 좁힌다.
+     */
+    public void requireNoOverrides(String toolMode, String workingDirectory) {
         if (!delegated()) return;
-        if (ChatKeys.blankToNull(toolMode) != null || ChatKeys.blankToNull(workingDirectory) != null || actionsEnabled) {
+        if (ChatKeys.blankToNull(toolMode) != null || ChatKeys.blankToNull(workingDirectory) != null) {
             throw badRequest(OVERRIDE_NOT_ALLOWED);
         }
     }
@@ -188,8 +191,10 @@ public class WidgetChatLock {
      * 이번 질문의 위임을 대화 세션에 묶는다(BIZ-347). 위임 토큰은 위임이 서버에 없으면 401 이고 대화를 열지 않는다.
      * 위임이 없는 위젯 토큰은 앞선 위임 토큰이 남긴 묶음을 지운다. 이 지우기는 위임을 쓰지 않는 소비앱에도 도므로
      * Redis 가 멈춰도 그 대화를 막지 않는다.
+     *
+     * @param tools 이 대화가 쓸 수 있는 도구. 위임 토큰이면 {@link #capTools} 가 정한 허용 목록을 넘긴다(BIZ-350)
      */
-    public void bindTurn(String sessionId) {
+    public void bindTurn(String sessionId, List<String> tools) {
         UserPrincipal principal = ChatOwner.currentPrincipal();
         if (!ChatOwner.isWidget(principal) || sessionId == null || sessionId.isBlank()) return;
         String tenantId = TenantContext.getTenantId();
@@ -202,7 +207,7 @@ public class WidgetChatLock {
             }
             return;
         }
-        if (!delegations.bindSession(tenantId, sessionId, delegationId)) {
+        if (!delegations.bindSession(tenantId, sessionId, delegationId, tools)) {
             throw new ChatRejectedException(HttpStatus.UNAUTHORIZED, DELEGATION_MISSING);
         }
     }

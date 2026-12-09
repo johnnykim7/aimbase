@@ -126,6 +126,29 @@ class ChatWidgetAccessTest {
         org.assertj.core.api.Assertions.catchThrowable(() -> chatController.completions(request("s-new", null, false)));
 
         assertThat(sent.getValue().ragSourceId()).isEqualTo("kb_a");
+        assertThat(sent.getValue().actionsEnabled()).isFalse();
+        assertThat(sent.getValue().toolFilter()).isNull();
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("TC-CHT-221 위임 대화는 서버가 도구를 켜고 연결 상한 도구만 붙인 도구로 싣는다")
+    void delegated_turn_turns_tools_on_within_the_ceiling() {
+        signIn(widget("u-78"));
+        when(chatLock.delegated()).thenReturn(true);
+        when(chatLock.capTools(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any()))
+                .thenReturn(new com.platform.session.WidgetChatLock.ToolCap(List.of("http_request"), List.of("bash")));
+        ArgumentCaptor<com.platform.orchestrator.ChatRequest> sent =
+                ArgumentCaptor.forClass(com.platform.orchestrator.ChatRequest.class);
+        when(orchestrator.chat(sent.capture())).thenThrow(new UnsupportedOperationException("stop"));
+
+        org.assertj.core.api.Assertions.catchThrowable(() -> chatController.completions(request("", null, false)));
+
+        assertThat(sent.getValue().actionsEnabled()).isTrue();
+        assertThat(sent.getValue().toolFilter().allowedTools()).containsExactly("http_request");
+        assertThat(sent.getValue().toolFilter().excludeTools()).contains("bash");
+        assertThat(sent.getValue().toolFilter().attachedTools()).containsExactly("http_request");
+        assertThat(sent.getValue().sessionId()).isNotBlank();
     }
 
     private static ChatController.ChatCompletionRequest request(String sessionId, String ragSourceId, boolean stream) {

@@ -58,6 +58,7 @@ class ToolApprovalGateTest {
     private CancellationRegistry cancellation;
     private MovableClock clock;
     private ToolApprovalGate gate;
+    private com.platform.session.WidgetDelegationStore delegations;
     private final AtomicReference<PendingApprovalEntity> saved = new AtomicReference<>();
     private final List<StreamEvent> events = new CopyOnWriteArrayList<>();
 
@@ -77,8 +78,10 @@ class ToolApprovalGateTest {
             return row;
         });
         when(approvals.findById(any())).thenAnswer(inv -> Optional.ofNullable(saved.get()));
+        delegations = mock(com.platform.session.WidgetDelegationStore.class);
+        lenient().when(delegations.toolAllowed(any(), any(), any())).thenReturn(true);
         gate = new ToolApprovalGate(policyEngine, turns, approvals, settings, cancellation,
-                mock(ToolRegistry.class), clock, 5L, 15_000L);
+                mock(ToolRegistry.class), delegations, clock, 5L, 15_000L);
     }
 
     private void requireApproval() {
@@ -108,6 +111,21 @@ class ToolApprovalGateTest {
     private StreamEvent.ApprovalResolved resolved() {
         return events.stream().filter(e -> e instanceof StreamEvent.ApprovalResolved)
                 .map(e -> (StreamEvent.ApprovalResolved) e).findFirst().orElseThrow();
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("TC-CHT-220 위임 대화는 연결 상한 밖 도구를 정책을 보기 전에 막는다")
+    void 위임_대화는_연결_밖_도구를_막는다() {
+        com.platform.tenant.TenantContext.setTenantId("bp_office");
+        try {
+            when(delegations.toolAllowed("bp_office", SESSION, "bash")).thenReturn(false);
+            Verdict v = gate.check("bash", Map.of(), "tu-1", SESSION);
+            assertThat(v.proceed()).isFalse();
+            assertThat(v.refusal()).isEqualTo(ToolApprovalGate.MSG_DELEGATED_TOOL);
+            verify(policyEngine, never()).evaluateToolCall(any(), any());
+        } finally {
+            com.platform.tenant.TenantContext.clear();
+        }
     }
 
     @Test

@@ -195,7 +195,8 @@ public class ChatController {
         // CR-194 BIZ-275: 들어갈 수 없는 대화는 응답을 시작하기 전에 거른다. 아직 없는 대화 번호(첫 질문)는 통과한다
         sessionAccess.requireIfExists(request.sessionId());
         // CR-233 BIZ-347: 들어갈 수 있는 대화임을 확인한 뒤 이번 질문의 조회 위임을 그 대화에 묶는다
-        chatLock.bindTurn(request.sessionId());
+        chatLock.bindTurn(request.sessionId(),
+                request.toolFilter() != null ? request.toolFilter().allowedTools() : null);
         // CR-206 BIZ-290: 쓸 자료를 정한다. 토큰의 허용 목록 밖이거나 테넌트에 없는 자료면 응답을 시작하기 전에 404
         String ragSourceId = ragSourceAccess.resolve(request.ragSourceId());
         String screenKey = validScreenKey(request.screenKey());
@@ -252,6 +253,11 @@ public class ChatController {
                     request.toolFilter().excludeTools(),
                     null
             );
+            // 스트림 도구 고리는 세션에 열린 도구만 싣고 나머지는 도구 찾기로 열게 한다. 위임 대화는 연결 상한 밖 도구를
+            // 모두 빼므로 도구 찾기도 없다. 상한 도구를 붙인 도구로 실어 처음부터 보이게 한다(BIZ-350)
+            if (chatLock.delegated()) {
+                toolFilter = ToolFilterContext.withAttached(toolFilter, request.toolFilter().allowedTools());
+            }
         }
 
         ChatRequest chatRequest = new ChatRequest(
@@ -584,8 +590,8 @@ public class ChatController {
     ) {
         /** CR-233: 위젯 토큰이 정한 대화 번호, 연결, 도구 고르기 칸으로 바꾼 사본. 나머지 칸은 그대로다. */
         public ChatCompletionRequest locked(String newSessionId, String newConnectionId, String newConnectionGroupId,
-                                            ToolFilterDto newToolFilter) {
-            return new ChatCompletionRequest(model, newSessionId, messages, stream, actionsEnabled, newConnectionId,
+                                            ToolFilterDto newToolFilter, boolean newActionsEnabled) {
+            return new ChatCompletionRequest(model, newSessionId, messages, stream, newActionsEnabled, newConnectionId,
                     newConnectionGroupId, newToolFilter, toolChoice, responseFormat, workingDirectory, toolMode,
                     systemPromptOverride, rewindFromSeq, thinking, image, chatProjectId, renderFeatures, fileCreate,
                     documentEdit, screenKey, ragSourceId, screenContext, screenActions);
@@ -1025,7 +1031,7 @@ public class ChatController {
      */
     private ChatCompletionRequest lockWidgetRequest(ChatCompletionRequest request) {
         if (!com.platform.session.ChatOwner.isWidget(com.platform.session.ChatOwner.currentPrincipal())) return request;
-        chatLock.requireNoOverrides(request.toolMode(), request.workingDirectory(), request.actionsEnabled());
+        chatLock.requireNoOverrides(request.toolMode(), request.workingDirectory());
         com.platform.session.WidgetChatLock.Target target =
                 chatLock.pin(request.connectionId(), request.connectionGroupId());
         ToolFilterDto filter = request.toolFilter();
@@ -1036,7 +1042,9 @@ public class ChatController {
         if (chatLock.delegated() && (sessionId == null || sessionId.isBlank())) {
             sessionId = UUID.randomUUID().toString();
         }
-        return request.locked(sessionId, target.connectionId(), target.connectionGroupId(), filter);
+        // API 연결은 도구를 켜야 도구 고리를 돈다. 위임 대화는 위임 대상 연결을 부르려고 여는 대화라 서버가 켠다(BIZ-350)
+        boolean actionsEnabled = request.actionsEnabled() || chatLock.delegated();
+        return request.locked(sessionId, target.connectionId(), target.connectionGroupId(), filter, actionsEnabled);
     }
 
     /** CR-194: 연결과 묶음을 같이 주면 묶음을 쓴다(CR-161 과 같은 순서). 둘 다 없으면 빈 목록. */

@@ -10,6 +10,7 @@ import org.springframework.stereotype.Component;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.Base64;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 
@@ -53,6 +54,9 @@ public class WidgetDelegationStore {
         }
     }
 
+    /** 대화 세션의 위임 묶음. 위임 번호와 그 대화가 쓸 수 있는 도구(연결 상한)다(BIZ-350). */
+    record SessionBinding(@JsonProperty("dlg") String delegationId, @JsonProperty("tools") List<String> tools) {}
+
     /**
      * 위임을 두고 위임 번호를 돌려준다.
      *
@@ -86,16 +90,22 @@ public class WidgetDelegationStore {
     }
 
     /**
-     * 대화 세션에 위임 번호를 묶는다. 수명은 위임의 남은 수명이라 위임이 끝나면 묶음도 같이 사라진다.
+     * 대화 세션에 위임 번호와 그 대화가 쓸 도구를 묶는다. 수명은 위임의 남은 수명이라 위임이 끝나면 묶음도 같이 사라진다.
      *
      * @return 위임이 없어(기한이 지났거나 Redis 가 비워졌거나) 묶지 못했으면 false
      */
-    public boolean bindSession(String tenantId, String sessionId, String delegationId) {
+    public boolean bindSession(String tenantId, String sessionId, String delegationId, List<String> tools) {
         if (tenantId == null || sessionId == null || delegationId == null) return false;
         Long remainingMs = redis.getExpire(DELEGATION_PREFIX + delegationId, TimeUnit.MILLISECONDS);
         // -2 는 키 없음, -1 은 수명 없음. 수명 없는 위임은 만들지 않으므로 둘 다 없는 것으로 본다
         if (remainingMs == null || remainingMs <= 0) return false;
-        redis.opsForValue().set(sessionKey(tenantId, sessionId), delegationId, Duration.ofMillis(remainingMs));
+        String json;
+        try {
+            json = objectMapper.writeValueAsString(new SessionBinding(delegationId, tools == null ? List.of() : tools));
+        } catch (Exception e) {
+            throw new IllegalStateException("delegation binding not serializable", e);
+        }
+        redis.opsForValue().set(sessionKey(tenantId, sessionId), json, Duration.ofMillis(remainingMs));
         return true;
     }
 
@@ -106,10 +116,40 @@ public class WidgetDelegationStore {
 
     /** 대화 세션에 묶인 위임. 다른 테넌트의 위임은 없는 것으로 본다(BIZ-348). */
     public Optional<Delegation> forSession(String tenantId, String sessionId) {
+        return binding(tenantId, sessionId)
+                .flatMap(b -> find(b.delegationId()))
+                .filter(d -> tenantId.equals(d.tenantId()));
+    }
+
+    /**
+     * 이 대화 세션에서 도구를 실행해도 되는지(BIZ-350). 위임이 묶인 세션은 묶을 때 정한 도구만 된다.
+     * CLI 실행기는 서버 도구 목록을 통째로 받으므로 도구 실행 관문에서 이것으로 막는다.
+     * 묶음이 없는 세션과 세션 밖 호출은 지금처럼 된다. Redis 를 읽지 못하면 위임 대화인지 알 수 없어 막지 않는다.
+     * 그때는 위임 값도 실을 수 없어(http_request 가 위임 대상 연결을 부르지 않는다) 새 자료가 들어오지 않는다.
+     */
+    public boolean toolAllowed(String tenantId, String sessionId, String toolName) {
+        if (tenantId == null || sessionId == null || sessionId.isBlank()) return true;
+        try {
+            return binding(tenantId, sessionId).map(b -> b.tools() != null && b.tools().contains(toolName))
+                    .orElse(true);
+        } catch (RuntimeException e) {
+            log.warn("[CR-233] 위임 묶음을 읽지 못해 도구를 막지 않았다 session={} tool={}: {}",
+                    sessionId, toolName, e.getClass().getSimpleName());
+            return true;
+        }
+    }
+
+    private Optional<SessionBinding> binding(String tenantId, String sessionId) {
         if (tenantId == null || sessionId == null || sessionId.isBlank()) return Optional.empty();
-        String delegationId = redis.opsForValue().get(sessionKey(tenantId, sessionId));
-        if (delegationId == null) return Optional.empty();
-        return find(delegationId).filter(d -> tenantId.equals(d.tenantId()));
+        String json = redis.opsForValue().get(sessionKey(tenantId, sessionId));
+        if (json == null) return Optional.empty();
+        try {
+            return Optional.of(objectMapper.readValue(json, SessionBinding.class));
+        } catch (Exception e) {
+            // 읽지 못하는 묶음은 위임 대화로 보고 도구를 하나도 열지 않는다
+            log.warn("[CR-233] 위임 묶음을 읽지 못했다 session={}: {}", sessionId, e.getClass().getSimpleName());
+            return Optional.of(new SessionBinding(null, List.of()));
+        }
     }
 
     public static String shortId(String delegationId) {

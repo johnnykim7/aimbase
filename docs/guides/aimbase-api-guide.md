@@ -3947,9 +3947,9 @@ curl -X POST $AIMBASE/api/v1/sessions/issue-widget-token \
 |---|---|---|
 | 403 | `widget_connection_not_allowed` | `connection_ids` 가 있는 토큰이 목록 밖 연결이나 묶음을 보냄. 연결을 보내지 않으면 첫 값으로 대화합니다. 대화와 따라 질문이 해당합니다 |
 | 401 | `widget_delegation_missing` | 위임이 있는 토큰인데 서버에 위임이 없음. 화면을 새로 열어 토큰을 다시 받습니다 |
-| 400 | `widget_override_not_allowed` | 위임이 있는 토큰이 `tool_mode`, `working_directory` 를 보내거나 `actions_enabled` 참, 또는 요청 `tool_filter` 와 연결 `exposed_tools` 를 함께 만족하는 도구가 없음 |
+| 400 | `widget_override_not_allowed` | 위임이 있는 토큰이 `tool_mode`, `working_directory` 를 보내거나 요청 `tool_filter` 와 연결 `exposed_tools` 를 함께 만족하는 도구가 없음 |
 
-위임이 있는 토큰의 대화는 연결 `exposed_tools` 안의 도구만 쓰고, 토큰에 `rag_source_ids` 가 없으면 지식 자료를 쓰지 않습니다(`rag_source_id` 는 404 `rag_source_not_found`).
+위임이 있는 토큰의 대화는 서버가 도구를 켜고(`actions_enabled` 를 보내지 않아도 됩니다) 연결 `exposed_tools` 안의 도구만 쓰며(CLI 연결도 그 밖 도구는 실행하지 않습니다), 토큰에 `rag_source_ids` 가 없으면 지식 자료를 쓰지 않습니다(`rag_source_id` 는 404 `rag_source_not_found`).
 
 AI 도우미가 http_request 로 위임 대상 연결을 부르면 서버가 AI 가 쓴 같은 이름의 머리글과 Authorization, Proxy-Authorization, Cookie 를 빼고 위임 값을 `delegation.header` 에 붙입니다. 위임이 없거나 `methods` 밖 방법이거나 다른 HTTP 연결을 부르면 호출하지 않고 AI 에게 도구 오류를 돌려줍니다. 위임 값은 지시문, 도구 결과, 대화 기록, 실행기 환경, 기록 파일 어디에도 남지 않습니다.
 

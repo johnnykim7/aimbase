@@ -10,6 +10,7 @@ import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -60,22 +61,41 @@ class WidgetDelegationStoreTest {
         when(redis.getExpire(WidgetDelegationStore.DELEGATION_PREFIX + "dlg-1", TimeUnit.MILLISECONDS)).thenReturn(90_000L);
         when(redis.getExpire(WidgetDelegationStore.DELEGATION_PREFIX + "gone", TimeUnit.MILLISECONDS)).thenReturn(-2L);
 
-        assertThat(store.bindSession("bp_office", "s-1", "dlg-1")).isTrue();
-        verify(values).set(WidgetDelegationStore.SESSION_PREFIX + "bp_office:s-1", "dlg-1", Duration.ofMillis(90_000L));
+        assertThat(store.bindSession("bp_office", "s-1", "dlg-1", List.of("http_request"))).isTrue();
+        verify(values).set(WidgetDelegationStore.SESSION_PREFIX + "bp_office:s-1",
+                "{\"dlg\":\"dlg-1\",\"tools\":[\"http_request\"]}", Duration.ofMillis(90_000L));
 
-        assertThat(store.bindSession("bp_office", "s-2", "gone")).isFalse();
+        assertThat(store.bindSession("bp_office", "s-2", "gone", List.of("http_request"))).isFalse();
         verify(values, never()).set(eq(WidgetDelegationStore.SESSION_PREFIX + "bp_office:s-2"), anyString(), any(Duration.class));
     }
 
     @Test
     @DisplayName("TC-CHT-217 세션의 위임은 같은 테넌트 것만 돌려준다")
     void forSessionChecksTenant() throws Exception {
-        when(values.get(WidgetDelegationStore.SESSION_PREFIX + "bp_office:s-1")).thenReturn("dlg-1");
+        when(values.get(WidgetDelegationStore.SESSION_PREFIX + "bp_office:s-1"))
+                .thenReturn("{\"dlg\":\"dlg-1\",\"tools\":[\"http_request\"]}");
         when(values.get(WidgetDelegationStore.DELEGATION_PREFIX + "dlg-1"))
                 .thenReturn(objectMapper.writeValueAsString(new Delegation("other_tenant", "u-1", "office", "v")));
 
         assertThat(store.forSession("bp_office", "s-1")).isEmpty();
         assertThat(store.forSession("bp_office", null)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("TC-CHT-220 위임이 묶인 세션은 묶을 때 정한 도구만 실행하고, 묶음이 없거나 Redis 를 읽지 못하면 막지 않는다")
+    void toolAllowedFollowsBinding() {
+        when(values.get(WidgetDelegationStore.SESSION_PREFIX + "bp_office:s-1"))
+                .thenReturn("{\"dlg\":\"dlg-1\",\"tools\":[\"http_request\"]}");
+        when(values.get(WidgetDelegationStore.SESSION_PREFIX + "bp_office:s-bad")).thenReturn("not-json");
+        when(values.get(WidgetDelegationStore.SESSION_PREFIX + "bp_office:s-down"))
+                .thenThrow(new IllegalStateException("redis down"));
+
+        assertThat(store.toolAllowed("bp_office", "s-1", "http_request")).isTrue();
+        assertThat(store.toolAllowed("bp_office", "s-1", "bash")).isFalse();
+        assertThat(store.toolAllowed("bp_office", "s-bad", "http_request")).isFalse();
+        assertThat(store.toolAllowed("bp_office", "s-free", "bash")).isTrue();
+        assertThat(store.toolAllowed("bp_office", null, "bash")).isTrue();
+        assertThat(store.toolAllowed("bp_office", "s-down", "bash")).isTrue();
     }
 
     @Test

@@ -91,7 +91,7 @@
 
 | 토큰 | Redis `widget:dlg:{위임 번호}` | 결과 |
 |---|---|---|
-| `dlg` 있음 | 있음 | `widget:dlg-session:{테넌트}:{세션}` 에 위임 번호를 둔다. 수명은 위임의 남은 수명 |
+| `dlg` 있음 | 있음 | `widget:dlg-session:{테넌트}:{세션}` 에 위임 번호와 이 대화가 쓸 도구(3.5 의 1번 허용 목록)를 둔다. 수명은 위임의 남은 수명 |
 | `dlg` 있음 | 없음(서버가 Redis 를 비웠음) | 401 `widget_delegation_missing`. 대화를 열지 않는다. 화면을 새로 열면 새 토큰을 받는다 |
 | `dlg` 없음 | - | 그 세션의 묶음을 지운다 |
 
@@ -128,9 +128,10 @@ API 연결은 OrchestratorEngine 이 도구 맥락에 대화 세션을 싣고, C
 
 | 순번 | 무엇 | 위임 대화에서 |
 |---|---|---|
-| 1 | 도구 | 연결 `exposed_tools` 와 요청 `tool_filter` 를 함께 만족하는 도구만 싣는다. 묶음이면 구성원 `exposed_tools` 모두에 있는 도구만. 둘을 함께 만족하는 도구가 하나도 없으면 400 `widget_override_not_allowed`(빈 허용 목록은 전체 허용으로 읽히므로 열지 않는다). API 연결과 CLI 연결이 같다 |
-| 2 | 요청 칸 `tool_mode`, `working_directory`, `actions_enabled` 참 | 400 `widget_override_not_allowed`. 대화를 열지 않는다 |
-| 3 | 지식 자료 | 토큰에 `rag_source_ids` 가 없으면 허용 자료가 빈 토큰으로 본다. 요청 `rag_source_id` 와 청크 원문 조회는 404 `rag_source_not_found`(CR-206 규칙을 빈 목록에 적용) |
+| 1 | 도구 | 연결 `exposed_tools` 와 요청 `tool_filter` 를 함께 만족하는 도구만 싣는다. 묶음이면 구성원 `exposed_tools` 모두에 있는 도구만. 둘을 함께 만족하는 도구가 하나도 없으면 400 `widget_override_not_allowed`(빈 허용 목록은 전체 허용으로 읽히므로 열지 않는다). 허용 도구는 붙인 도구로도 실어 스트림 도구 고리(세션에 열린 도구만 싣는다)에서도 처음부터 보인다. 실행 단계에서도 막는다. 도구 실행 승인 관문(API 도구 고리와 CLI 의 서버 도구 창구가 함께 지난다)이 세션 묶음의 도구 밖이면 실행하지 않고 AI 에게 「이 대화는 연결에 지정된 도구만 쓸 수 있어 실행하지 않았습니다」를 돌려준다. CLI 실행기는 모든 권한 허용으로 돌아 서버 도구 목록을 통째로 받으므로 CLI 상한은 이 관문이 지킨다. API 연결과 CLI 연결이 같다 |
+| 2 | 요청 칸 `tool_mode`, `working_directory` | 400 `widget_override_not_allowed`. 대화를 열지 않는다 |
+| 3 | 도구 켜기(`actions_enabled`) | 서버가 켠다. 요청 값은 보지 않는다. API 연결은 도구를 켜야 도구 고리를 돌아 http_request 를 부를 수 있다. 싣는 도구는 1번 상한 안이다(로컬 확인에서 찾아 고침, 12장) |
+| 4 | 지식 자료 | 토큰에 `rag_source_ids` 가 없으면 허용 자료가 빈 토큰으로 본다. 요청 `rag_source_id` 와 청크 원문 조회는 404 `rag_source_not_found`(CR-206 규칙을 빈 목록에 적용) |
 
 `system_prompt_override` 는 막지 않는다. 지시문을 바꿔도 자료는 위임 값으로만 오고 범위는 bp-office 가 판정한다.
 
@@ -166,7 +167,7 @@ API 연결은 OrchestratorEngine 이 도구 맥락에 대화 세션을 싣고, C
 | 키 | 값 | 수명 |
 |---|---|---|
 | `widget:dlg:{위임 번호}` | 테넌트 id, user_ref, 대상 연결 id, 위임 값 | 토큰 기한 |
-| `widget:dlg-session:{테넌트}:{세션}` | 위임 번호 | 위임의 남은 수명 |
+| `widget:dlg-session:{테넌트}:{세션}` | `{"dlg": 위임 번호, "tools": [이 대화가 쓸 도구]}` | 위임의 남은 수명 |
 
 HTTP 연결 config 에 `delegation` 칸이 는다(JSONB, 기존 연결은 칸이 없어 지금과 같다).
 
@@ -192,7 +193,7 @@ bp-office 요청서 5절에 이 순서로 회신한다. 연결 번호와 주소�
 | 4 | 허용 출처, 브라우저용 주소, bp-office 에 닿는 주소 | 4절 반영 뒤 |
 | 5 | CR 번호 | aimbase CR-233 |
 
-bp-office 가 맞출 것: 토큰 발급 때 `connection_ids` 에 AI 도우미 연결 ID 를 넣고, 대화 요청에 다른 연결을 보내지 않는다. 함께 보기 키를 보내지 않는다. 대화 요청에 `tool_mode`, `working_directory`, `actions_enabled` 를 싣지 않는다.
+bp-office 가 맞출 것: 토큰 발급 때 `connection_ids` 에 AI 도우미 연결 ID 를 넣고, 대화 요청에 다른 연결을 보내지 않는다. 함께 보기 키를 보내지 않는다. 대화 요청에 `tool_mode`, `working_directory` 를 싣지 않는다. 도구 켜기는 서버가 정하므로 보내지 않아도 된다.
 
 ## 8. 예외·경계 상황
 
@@ -208,9 +209,10 @@ bp-office 가 맞출 것: 토큰 발급 때 `connection_ids` 에 AI 도우미 �
 | 6 | 실제 기기 화면 크기(태블릿, 좁은 PC 폭)에서 어떻게 보이나 | 해당 없음: 화면이 바뀌지 않는다. 오류는 위젯의 지금 오류 표시로 나온다 | - |
 | 7 | 상대 서버와 맞춘 약속은 몇 판이고, 바뀌면 어디가 따라 바뀌나 | 토큰 발급 칸은 판 1(이 문서 3.1). 머리글 이름은 Aimbase 대상 연결 설정에 있어 이름이 바뀌면 bp-office 서버와 그 설정을 함께 바꾼다. 모르는 칸 무시 규칙(CR-194)으로 bp-office 가 먼저 칸을 보내도 Aimbase 반영 전에는 지금처럼 발급되고 위임만 실리지 않는다 | 저장 대기 |
 | 8 | 이 CR 이 따라야 하는 기존 규칙은 무엇이고 그대로 되나 | BIZ-170(대화 주인 user_ref)으로 위임 대화의 주인을 정한다. BIZ-290(허용 자료)은 위임 토큰에서 빈 목록에도 적용한다. BIZ-241(도구 실행 전 승인)은 그대로 지나고, http_request 승인 정책이 있으면 승인 뒤 실행할 때 위임을 싣는다. BIZ-099(CLI 어댑터는 허용 테넌트만)는 bp_office 가 허용 테넌트라 그대로다. BIZ-020 감사 기록은 남기되 값은 가린다 | 저장 대기 |
-| 9 | AI 가 지시문이나 자료 속 글에 속아 다른 곳으로 보내려 하면 | 노출 도구가 http_request 하나라 다른 도구가 없다. http_request 는 위임 대상이 아닌 HTTP 연결을 부르지 못하고(`delegation_other_connection`), 위임 대상 연결은 GET 만 받는다. CLI 내장 도구는 `AIMBASE` 방식에서 열리지 않는다 | 저장 대기 |
+| 9 | AI 가 지시문이나 자료 속 글에 속아 다른 곳으로 보내려 하면 | 실행할 수 있는 도구가 http_request 하나다. CLI 는 서버 도구 목록을 다 보지만 실행 관문이 그 밖 도구를 막는다. http_request 는 위임 대상이 아닌 HTTP 연결을 부르지 못하고(`delegation_other_connection`), 위임 대상 연결은 GET 만 받는다. CLI 내장 도구는 `AIMBASE` 방식에서 셸, 웹, 쓰기가 닫히고 실행기 작업 폴더 안 찾기(Glob, Grep)만 열린다 | 저장 대기 |
 | 10 | AI 가 위임 머리글이나 Authorization 을 직접 쓰면 | 서버가 버리고 위임 값만 싣는다. bp-office 에는 AI 가 쓴 값이 가지 않는다 | 저장 대기 |
 | 11 | 브라우저가 고정 목록 밖 연결이나 다른 도구 방식을 보내면 | 403 `widget_connection_not_allowed`, 400 `widget_override_not_allowed` 이고 대화가 열리지 않는다 | 저장 대기 |
+| 12 | 질문 도중 도구를 실행할 때 Redis 를 읽지 못하면 | 위임 대화인지 알 수 없어 실행 관문은 막지 않는다(위임을 쓰지 않는 모든 대화의 도구가 Redis 때문에 멈추지 않게). 그때 http_request 는 위임을 찾지 못해 위임 대상 연결을 부르지 않으므로 bp-office 의 새 자료는 들어오지 않는다. 질문을 여는 때에는 Redis 가 없으면 401 이라 위임 대화가 시작되지 않는다 | 저장 대기 |
 
 ## 9. 기획서 화면 대조
 
@@ -255,3 +257,34 @@ FlowGuard AIMBASE 새 영역 「bp-office AI 대화 조회 위임」 에 둔다.
 | 6 | 가이드 반영(api 가이드, 위젯 붙이기 가이드, 운용 가이드) | 문서 |
 | 7 | 개발기 59 반영과 4절 연결, 허용 출처 등록(사용자 승인) | bp-office 회신 |
 | 8 | 운영 chaws 반영(사용자 승인) | bp-office 회신 |
+
+## 12. 로컬 확인 결과
+
+2026-12-10 00:24 ~ 00:51. 작업 폴더 bootRun(local, 18233, Redis 도커 `cr233-redis` 16233), 맥 PG 테넌트 `cr233_local`(이 확인용으로 새로 만듦), 같은 작업 폴더의 실행기 jar(17233, 19233, 프로젝트 밖 폴더, Java 21, 실제 `claude`, 계정 폴더 `~/.claude-runner-local`), 가짜 bp-office API(18234, 받은 머리글을 적음), 위임 대상이 아닌 가짜 HTTP 서버(18236), 가짜 OpenAI 호환 LLM(18235, 정해 둔 도구 호출을 돌려줌).
+
+연결: `office-api`(HTTP, `delegation` X-Office-Delegation GET), `other-http`(HTTP, 위임 칸 없음), `assistant-api`(openai_compatible, `exposed_tools` `[http_request]`), `plain-api`(노출 도구 없음), `assistant-cli`(anthropic-cli, AIMBASE, claude-sonnet-4-6, `exposed_tools` `[http_request]`), `native-cli`(anthropic-cli, NATIVE).
+
+| 순번 | 확인 | 결과 | 판정 |
+|---|---|---|---|
+| 1 | 토큰 발급 거절 | `connection_ids` 없음, 노출 도구 없는 연결, NATIVE CLI 연결은 `delegation_chat_connection`. `share_key` 는 `delegation_shared`, 공백 든 값은 `delegation_value`, 위임 칸 없는 대상은 `delegation_connection`, `user_ref` 없음은 `user_ref`, 없는 연결은 `connection_id`. 모두 400 | OK |
+| 2 | 토큰 내용 | claim 에 `connection_ids`, `dlg`(43자)만 있고 위임 값은 없음 | OK |
+| 3 | API 연결 GET | 가짜 bp-office 가 `X-Office-Delegation` 에 위임 값을 받음. LLM 이 받은 도구는 http_request 하나 | OK |
+| 4 | AI 가 쓴 머리글 | AI 가 위임 머리글(소문자), Authorization, Cookie, X-Trace 를 실어도 bp-office 에는 서버의 위임 값과 X-Trace 만 감 | OK |
+| 5 | 방법, 다른 연결 | POST 는 `delegation_method_not_allowed`, 다른 HTTP 연결은 `delegation_other_connection`. 두 경우 모두 가짜 서버에 호출 없음 | OK |
+| 6 | 요청 칸 | 목록 밖 연결 403 `widget_connection_not_allowed`. `tool_mode`, `working_directory`, 도구 상한과 겹치지 않는 `tool_filter` 는 400 `widget_override_not_allowed`. `actions_enabled` 참은 받음 | OK |
+| 7 | 위임 없는 연결 고정 토큰 | 위임 대상 연결을 부르면 `delegation_missing`, 다른 도구는 지금처럼 실행 | OK |
+| 8 | 새 토큰 | 같은 대화에서 새 토큰의 질문은 새 위임 값이 실림 | OK |
+| 9 | Redis 에서 위임이 사라짐 | 다음 질문 401 `widget_delegation_missing`, bp-office 호출 없음 | OK |
+| 10 | 실제 Claude CLI 연결 | http_request 로 부른 GET 에 위임 값이 실림. 허용 밖 서버 도구(get_current_time)는 실행 관문이 막음(api 기록 `CR-233 위임 대화에서 연결 밖 도구를 막음`) | OK |
+| 11 | API 연결이 목록에 없는 도구 이름을 부름 | 실행 관문이 막고 AI 에게 「이 대화는 연결에 지정된 도구만 쓸 수 있어 실행하지 않았습니다」 | OK |
+| 12 | 위임 값이 남는 곳 | api 기록 3회분, 실행기 기록, LLM 이 받은 요청 전부, CLI 계정 폴더(대화 기록 포함), 실행기 작업 폴더, 테넌트 DB 451칸과 master DB 90칸의 글 칸, Redis 의 위임 키 밖 값에서 0건 | OK |
+| 13 | API 연결 스트림 | 가짜 LLM 연결(openai_compatible)은 스트림에서 원래 도구를 싣지 않는 연결이라 이 방식으로 보지 못함. 허용 도구를 붙인 도구로 싣는 것은 단위시험(TC-CHT-221)으로 봄 | 확인 못 함 |
+
+로컬 확인에서 찾아 고친 것 세 가지.
+
+| 순번 | 찾은 것 | 고친 것 |
+|---|---|---|
+| 1 | API 연결은 요청에 도구 켜기가 있어야 도구 고리를 도는데, 설계가 위임 대화의 도구 켜기를 400 으로 막아 API 연결 AI 도우미는 도구를 하나도 받지 못함 | 위임 대화는 서버가 도구를 켠다. 싣는 도구는 연결 상한 안이다(3.5 의 3번) |
+| 2 | 스트림 도구 고리는 세션에 열린 도구만 싣고 나머지는 도구 찾기로 열게 하는데, 위임 대화는 도구 찾기도 상한 밖이라 아무 도구도 보이지 않음 | 허용 도구를 붙인 도구로도 실어 처음부터 보이게 한다(3.5 의 1번) |
+| 3 | CLI 실행기는 모든 권한 허용으로 돌아 `exposed_tools` 가 허용 목록일 뿐 실행을 막지 못함. 위임 대화의 CLI 가 허용 밖 서버 도구를 실제로 실행함 | 세션 묶음에 허용 도구를 두고 도구 실행 승인 관문이 그 밖 실행을 막는다(3.5 의 1번, 8장 9번, 12번) |
+
