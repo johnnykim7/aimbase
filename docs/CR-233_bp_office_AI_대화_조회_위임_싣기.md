@@ -189,9 +189,11 @@ bp-office 요청서 5절에 이 순서로 회신한다. 연결 번호와 주소�
 |---|---|---|
 | 1 | 칸 이름과 모양, 판 | 3.1 의 `connection_ids`, `delegation.connection_id`, `delegation.value`. 판 1. 머리글 이름은 bp-office 가 보내지 않고 Aimbase 의 대상 연결 설정에 둔다 |
 | 2 | 어느 도구로, CLI 실행기 연결도 같은지 | http_request. 서버에서 실행되어 API, CLI 연결이 같다. CLI 연결은 `tool_mode` `AIMBASE` 여야 위임 토큰이 발급된다 |
-| 3 | AI 도우미 연결 번호(개발기, 운영) | 4절 반영 뒤 |
-| 4 | 허용 출처, 브라우저용 주소, bp-office 에 닿는 주소 | 4절 반영 뒤 |
+| 3 | AI 도우미 연결 번호(개발기, 운영) | 개발기 `bp-office-ai-assistant`(Claude CLI, bp-office 실행기, `tool_mode` `AIMBASE`, 노출 도구 http_request 하나, DB 접속 정보 없음). 위임 대상 연결 `bp-office-api`. 운영 chaws 는 반영 승인 뒤 |
+| 4 | 허용 출처, 브라우저용 주소, bp-office 에 닿는 주소 | 개발기 허용 출처 `http://59.8.160.12:3224`. 브라우저 주소 `http://59.8.160.12:3200`, 위젯 스크립트 `/widget/v1/aimbase-chat.umd.global.js`. Aimbase 가 부르는 bp-office API `http://bp-office-api:8224`(bp-office-api 가 `aimbase_default` 망에 들어와야 닿는다, 13절). 운영 chaws 는 반영 승인 뒤 |
 | 5 | CR 번호 | aimbase CR-233 |
+
+토큰 발급은 소비앱 키 `X-API-Key` 와 `X-Tenant-Id: bp_office` 머리글을 함께 보낸다.
 
 bp-office 가 맞출 것: 토큰 발급 때 `connection_ids` 에 AI 도우미 연결 ID 를 넣고, 대화 요청에 다른 연결을 보내지 않는다. 함께 보기 키를 보내지 않는다. 대화 요청에 `tool_mode`, `working_directory` 를 싣지 않는다. 도구 켜기는 서버가 정하므로 보내지 않아도 된다.
 
@@ -288,3 +290,27 @@ FlowGuard AIMBASE 새 영역 「bp-office AI 대화 조회 위임」 에 둔다.
 | 2 | 스트림 도구 고리는 세션에 열린 도구만 싣고 나머지는 도구 찾기로 열게 하는데, 위임 대화는 도구 찾기도 상한 밖이라 아무 도구도 보이지 않음 | 허용 도구를 붙인 도구로도 실어 처음부터 보이게 한다(3.5 의 1번) |
 | 3 | CLI 실행기는 모든 권한 허용으로 돌아 `exposed_tools` 가 허용 목록일 뿐 실행을 막지 못함. 위임 대화의 CLI 가 허용 밖 서버 도구를 실제로 실행함 | 세션 묶음에 허용 도구를 두고 도구 실행 승인 관문이 그 밖 실행을 막는다(3.5 의 1번, 8장 9번, 12번) |
 
+
+## 13. 개발기 59 반영 결과
+
+2026-12-10 05:40 ~ 05:46. 사용자 05:34 승인. origin/dev c617b014(CR-234 와 병합, 설계서 충돌은 두 CR 을 모두 남기고 판을 하나씩 올림)를 이 작업 폴더에서 `./deploy.sh be` 로 올렸다.
+
+| 순번 | 무엇 | 결과 |
+|---|---|---|
+| 1 | 위임 대상 연결 `bp-office-api` | `baseUrl` `http://bp-office-api:8224`, `delegation` X-Office-Delegation GET, 고정 인증 없음 |
+| 2 | AI 도우미 연결 `bp-office-ai-assistant` | anthropic-cli, `agent_name` cli-runner-bp-office, `config_dir` work03(기존 `cli-runner-bp-office-001` 과 같음), `tool_mode` AIMBASE, `exposed_tools` `[http_request]`, 모델 claude-sonnet-5-5. 실행기 키는 서버 안에서 실행기 환경 값을 옮겨 넣음 |
+| 3 | `widget.allowed-origins` | `http://59.8.160.12:3224` 를 더함(12개) |
+
+확인(임시 소비앱 키를 만들어 쓰고 지움, 위임 값은 매번 새로 만든 시험 값).
+
+| 순번 | 확인 | 결과 | 판정 |
+|---|---|---|---|
+| 1 | 3224 출처로 위임 토큰 발급 | 200, api 기록 `[CR-233] 조회 위임 저장 id=앞 8자.. connection=bp-office-api ttl=600s` | OK |
+| 2 | 목록 밖 연결(`cli-runner-bp-office-001`) | 403 `widget_connection_not_allowed` | OK |
+| 3 | `tool_mode` 칸 | 400 `widget_override_not_allowed` | OK |
+| 4 | AI 도우미가 http_request 로 GET | 실제 CLI 가 서버 도구 http_request 로 `http://bp-office-api:8224/actuator/health` 를 부름. 연결 오류(io_error) | 망 막힘 |
+| 5 | 위임 값이 남는 곳 | api 기록, bp-office 실행기 기록, 실행기의 계정 폴더와 작업 폴더, 59 의 claude-accounts 와 workspace 에서 0건 | OK |
+
+4번은 59 의 bp-office-api 가 `bp-auth_default`, `bp-office_default` 망에만 있어 Aimbase api 에서 이름이 풀리지 않고, 호스트 주소(172.17.0.1, 59.8.160.12, host.docker.internal 의 8224)는 시간 초과다. 59 의 다른 소비앱(bp-wms, bp-3plgw)은 자기 compose 에서 `aimbase_default` 망에 들어온다. bp-office compose 에 같은 망을 더해 달라고 bp-office 창에 요청했다. 들어온 뒤 머리글이 실려 200 이 오는지 다시 본다.
+
+반영 중 본 기존 결함: 플랫폼 설정을 바꿀 때 남기는 감사 기록이 master DB 에 `audit_logs` 표가 없어 저장되지 않는다(설정 변경 자체는 됨). 이 CR 과 무관하다.
