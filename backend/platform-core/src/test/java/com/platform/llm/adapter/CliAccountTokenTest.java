@@ -104,6 +104,21 @@ class CliAccountTokenTest {
         }
     }
 
+    /** CR-237 TC-TOK-031: 단일 커넥션에서 인증 충돌도 토큰 예외로 올라 비실시간 503 이다. */
+    @Test
+    void tc_tok_031_chatRunnerBodyWithAuthConflictBecomesTokenFailure() {
+        String conflict = "cli_account_auth_conflict:/root/.claude-accounts/api";
+        when(client.chat(any(), any(), any(), any(), any(), any(), anyBoolean(), any(), isNull(), isNull()))
+                .thenThrow(new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR,
+                        "Runner /v1/chat 실패: {\"error\":\"" + conflict + "\"}"));
+
+        assertThatThrownBy(() -> adapter.chat(request()).get())
+                .isInstanceOf(ExecutionException.class)
+                .cause()
+                .isInstanceOf(CliAccountTokenException.class)
+                .hasMessage(conflict);
+    }
+
     @Test
     void headStopsAtJsonQuoteAndIgnoresOtherText() {
         RuntimeException chain = new RuntimeException("outer",

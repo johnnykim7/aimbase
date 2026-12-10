@@ -7,6 +7,7 @@ import java.util.regex.Pattern;
 
 /**
  * CR-196 BIZ-283: CLI 계정에 1년 토큰이 없거나 기한이 지나 실행기가 CLI 를 띄우지 않았다.
+ * CR-237 BIZ-352: 계정 폴더에 1년 토큰과 API 키가 함께 있어 띄우지 않은 것도 같다({@code cli_account_auth_conflict:<계정 폴더>}).
  * 실행기에는 닿았으므로 {@code cli_runner_unreachable:} 로 감싸지 않는다.
  *
  * <p>메시지는 실행기가 낸 머리 그대로다. {@code cli_account_token_missing:<계정 폴더>} 또는

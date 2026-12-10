@@ -1020,4 +1020,30 @@ class ClaudeCliWorkerTest {
         assertThat(lines.get(1)).doesNotContain(ClaudeAccountTokenTest.TOKEN);
         assertThatThrownBy(() -> worker.setOauthToken("x")).isInstanceOf(IllegalStateException.class);
     }
+
+    @Test
+    @DisplayName("TC-TOK-029 API 키 계정의 CLI 는 ANTHROPIC_API_KEY 만 받고 명령 인자에는 값이 없다")
+    void cr237_cli_gets_api_key_by_env_not_args() throws IOException {
+        Path dump = tempDir.resolve("auth-key-" + System.nanoTime() + ".txt");
+        Path stub = writeStub("""
+                #!/bin/bash
+                { echo "key=${ANTHROPIC_API_KEY:-unset}"; echo "oauth=${CLAUDE_CODE_OAUTH_TOKEN:-unset}"; echo "args=$*"; } > '%s'
+                while IFS= read -r line; do
+                  if [ -z "$line" ]; then continue; fi
+                  echo '{"type":"system","subtype":"init","session_id":"sess-key"}'
+                  echo '{"type":"result","subtype":"success","result":"ok","session_id":"sess-key","total_cost_usd":0.0,"usage":{"input_tokens":1,"output_tokens":1}}'
+                done
+                """.formatted(dump));
+        worker = new ClaudeCliWorker(stub.toString(), null, null, false, null, Duration.ofSeconds(10));
+        worker.setAccountAuth(new ClaudeAccountAuth("ANTHROPIC_API_KEY", ClaudeAccountAuthTest.API_KEY));
+        worker.start();
+
+        worker.turnFirst(List.of(UnifiedMessage.ofText(UnifiedMessage.Role.USER, "go")));
+
+        List<String> lines = Files.readAllLines(dump);
+        assertThat(lines.get(0)).isEqualTo("key=" + ClaudeAccountAuthTest.API_KEY);
+        assertThat(lines.get(1)).isEqualTo("oauth=unset");
+        assertThat(lines.get(2)).doesNotContain(ClaudeAccountAuthTest.API_KEY);
+        assertThatThrownBy(() -> worker.setAccountAuth(null)).isInstanceOf(IllegalStateException.class);
+    }
 }

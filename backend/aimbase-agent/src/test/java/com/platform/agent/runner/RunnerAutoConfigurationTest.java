@@ -1,5 +1,6 @@
 package com.platform.agent.runner;
 
+import com.platform.runner.claudecli.ClaudeAccountAuth;
 import com.platform.runner.claudecli.ClaudeAccountToken;
 import com.platform.runner.claudecli.ClaudeCliException;
 import com.platform.runner.claudecli.ClaudeCliWorkerPool;
@@ -39,6 +40,22 @@ class RunnerAutoConfigurationTest {
 
         write("2027-11-16T06:30:00+09:00");
         assertThat(factory.create(null, null, false, dir.toString())).isNotNull();
+    }
+
+    @Test
+    @DisplayName("TC-TOK-030 API 키 계정은 워커를 만들고, 1년 토큰과 함께 있으면 conflict")
+    void runner_factory_accepts_api_key_account() throws Exception {
+        ClaudeCliWorkerPool.WorkerFactory factory =
+                RunnerAutoConfiguration.workerFactory(new RunnerProperties(), null, NOW);
+
+        Files.writeString(dir.resolve(ClaudeAccountAuth.API_KEY_FILE_NAME),
+                "{\"api_key\": \"sk-ant-api03-unit\", \"issued_at\": \"2026-12-10T19:40:00+09:00\"}");
+        assertThat(factory.create(null, null, false, dir.toString())).isNotNull();
+
+        write("2027-11-16T06:30:00+09:00");
+        assertThatThrownBy(() -> factory.create(null, null, false, dir.toString()))
+                .isInstanceOf(ClaudeCliException.class)
+                .hasMessage(ClaudeAccountAuth.CONFLICT_PREFIX + dir);
     }
 
     private void write(String expiresAt) throws Exception {

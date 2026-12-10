@@ -42,11 +42,12 @@ public class ConnectionGroupSelector {
     public static final String ACCOUNT_LIMITED_PREFIX = "cli_account_limited:";
     public static final String GROUP_UNAVAILABLE_PREFIX = "connection_group_unavailable:";
     /**
-     * CR-196 BIZ-283: 계정에 1년 토큰이 없거나 기한이 지났다. cli-runner ClaudeAccountToken.MISSING_PREFIX,
-     * EXPIRED_PREFIX 와 같은 값. 실행기는 CLI 를 띄우기 전에 거절하므로 다른 계정으로 넘겨도 같은 일을 두 번 하지 않는다.
+     * CR-196 BIZ-283: 계정에 1년 토큰이 없거나 기한이 지났다. CR-237 BIZ-352: 계정 폴더에 1년 토큰과 API 키가 함께 있다.
+     * cli-runner ClaudeAccountToken.MISSING_PREFIX, EXPIRED_PREFIX, ClaudeAccountAuth.CONFLICT_PREFIX 와 같은 값.
+     * 실행기는 CLI 를 띄우기 전에 거절하므로 다른 계정으로 넘겨도 같은 일을 두 번 하지 않는다.
      */
     public static final List<String> ACCOUNT_TOKEN_PREFIXES =
-            List.of("cli_account_token_missing:", "cli_account_token_expired:");
+            List.of("cli_account_token_missing:", "cli_account_token_expired:", "cli_account_auth_conflict:");
     /**
      * CR-213 BIZ-313: 조직 설정으로 계정의 Claude Code 사용이 막혔다. cli-runner ClaudeCliWorker.ACCOUNT_DISABLED_PREFIX
      * 와 같은 값. 계정의 관리자가 풀어야 하므로 토큰 실패와 같은 간격으로 다시 본다.

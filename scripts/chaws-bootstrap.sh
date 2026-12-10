@@ -18,9 +18,10 @@
 # 비밀값은 secrets/ 와 실행기 비밀값 파일에만 쓰고 화면과 명령 인자에 싣지 않는다. 이미 된 일은 건너뛴다.
 #   admin        첫 관리자(tenant_admins)와 CLI 허용 테넌트에 대상 테넌트
 #   tenant       대상 테넌트와 DB, 실행기 호출 키와 실행기 전용 키(실행기 비밀값 파일), 소비앱 키
-#   connections  1년 토큰을 넣은 계정마다 연결 하나와 ROUND_ROBIN 묶음. 계정은 실행기의 claude-accounts 아래
-#                토큰 파일(oauth-token.json)이 있는 폴더다. 토큰을 새로 넣은 뒤 다시 돌리면 연결을 더하고 묶음 구성원을 맞춘다.
-#                ACCOUNTS="work01 work02" 처럼 주면 그 목록을 쓴다. 위젯 연결의 계정은 WIDGET_ACCOUNT(기본 work01)
+#   connections  계정마다 연결 하나와 ROUND_ROBIN 묶음. 계정은 실행기의 claude-accounts 아래 1년 토큰 파일
+#                (oauth-token.json)이나 API 키 파일(api-key.json, CR-237)이 있는 폴더다. 계정을 더한 뒤 다시 돌리면
+#                연결을 더하고 묶음 구성원을 맞춘다. ACCOUNTS="work01 work02" 처럼 주면 그 목록을 쓴다.
+#                위젯 연결(-001)의 계정은 WIDGET_ACCOUNT, 주지 않으면 목록에 work01 이 있으면 work01, 없으면 첫 계정
 #                Codex 를 쓰는 대상(bp-office)은 Codex 로그인이 있으면 Codex 연결과 PRIORITY 묶음도 만든다
 #   widget       위젯 허용 주소(widget.allowed-origins)에 대상의 화면 주소. WIDGET_ORIGIN 으로 바꿀 수 있다
 #   http         (3plgw) HTTP 연결 bp-3plgw, github-bp-3plgw. 3PLGW 주소는 TPLGW_BASE_URL 로 준다
@@ -30,13 +31,16 @@
 #                소비앱이 안내문을 보내지 않고 연결의 안내문을 쓰는 기능용이다(bp-wms 재배치 계획)
 #   smoke       소비앱이 부르는 길로 한 번 불러 본다. work01 토큰을 넣은 뒤에 한다. 3plgw 는 등록 상태와 실행기 도구를 본다
 #   codex-login  (bp-office) Codex 계정 폴더에 ChatGPT 구독 계정으로 로그인한다. 사람이 ssh -t 로 치고 찍힌 주소와 코드를 브라우저에 넣는다
+#   api-key      설치 설정의 Claude API 키(환경변수 CLAUDE_API_KEY)를 계정 폴더 API_KEY_ACCOUNT(기본 api)에 넣는다(CR-237).
+#                구독 계정 로그인 없이 API 키만 있는 설치용이다. 실행기가 떠 있어야 한다. 값은 명령 인자로 주지 않는다
+#                (set -a; . <설치 설정 파일>; set +a; bash build/chaws-bootstrap.sh api-key bp-office)
 #   token        계정 하나에 1년 토큰(claude setup-token)을 넣는다(CR-196). 셋째 인자가 계정 폴더 이름이다.
 #                사람이 ssh -t 로 친다. 실행기는 토큰 파일이 없거나 기한이 지난 계정으로 CLI 를 띄우지 않는다.
 #                둘째 인자가 대상 이름이 아니면 실행기 compose 서비스 이름으로 본다(59 의 aimbase-agent-axopm 등)
 set -euo pipefail
 umask 077
 
-STEP="${1:?단계를 주세요: admin | tenant | connections | widget | http | workflow | prompt | smoke | codex-login | token}"
+STEP="${1:?단계를 주세요: admin | tenant | connections | widget | http | workflow | prompt | smoke | codex-login | api-key | token}"
 TARGET="${2:-wms}"
 ACCOUNT="${3:-}"
 PROMPT_GROUP="${3:-}"
@@ -106,6 +110,7 @@ case "$TARGET" in
     # bp-office 업무 AI(CR-231). 연결 설정은 59 의 cli-runner-bp-office-* 와 같다. CLI 가 bash 로 psql 을 불러
     # bp-office 가 작업마다 실어 보내는 역할별 읽기 계정으로 bp_office DB 를 읽는다. 노출 도구는 59 와 같이 두지 않는다.
     # 워크플로우 3개가 연결 -001 을 바로 쓴다(bp-office docs/자산/AI_워크플로우). 계정은 WIDGET_ACCOUNT 다.
+    # 회사마다 세우는 설치 묶음(bp-office CR-066)도 이 대상으로 첫 준비를 한다. API 키만 있으면 api-key 단계 뒤 connections(CR-237).
     TENANT="bp_office"; APP="bp-office"; LABEL="bp-office"; TAG="CR-231"
     RUNNER="cli-runner-bp-office"; AGENT_SERVICE="aimbase-agent-bp-office"; AGENT_ENV="agent-bp-office.env"
     TOOL_MODE="NATIVE"; EXPOSED_TOOLS=""
@@ -126,7 +131,7 @@ else
   LAYOUT=dotenv; API_ENV=.env; AGENT_ENV=".env.runner-$TARGET"; RUNNER_KEY_FILE=.env; RUNNER_KEY_VAR=RUNNER_API_KEY
   case "$TARGET" in wms) RUNNER_MCP_KEY_VAR=SERVER_MCP_API_KEY ;; 3plgw) RUNNER_MCP_KEY_VAR=BP_3PLGW_SERVER_MCP_API_KEY ;; *) RUNNER_MCP_KEY_VAR="" ;; esac
 fi
-WIDGET_ACCOUNT="${WIDGET_ACCOUNT:-work01}"
+WIDGET_ACCOUNT="${WIDGET_ACCOUNT:-}"
 APP_KEY_FILE="secrets/$APP-api-key"
 GROUP="$RUNNER-rr"
 WORKFLOW_CONNECTION="$RUNNER-work01"
@@ -269,9 +274,10 @@ PY
 }
 
 # 계정 폴더는 실행 계정 999 소유라 서버 계정으로는 못 읽는다. 실행기 컨테이너 안에서 센다.
+# 1년 토큰이나 API 키가 있는 폴더가 계정이다. 둘 다 있으면 실행기가 거절한다(CR-237 BIZ-352).
 token_accounts() {
   docker compose exec -T "$AGENT_SERVICE" sh -c \
-    'for d in /home/appuser/.claude-accounts/*/; do [ -s "${d}oauth-token.json" ] && basename "$d"; done; true' \
+    'for d in /home/appuser/.claude-accounts/*/; do { [ -s "${d}oauth-token.json" ] || [ -s "${d}api-key.json" ]; } && basename "$d"; done; true' \
     | sort | paste -sd ' ' -
 }
 
@@ -315,8 +321,14 @@ PY
 step_connections() {
   if [ -z "$ACCOUNTS" ]; then
     ACCOUNTS=$(token_accounts)
-    [ -n "${ACCOUNTS// /}" ] || { echo "[connections] 1년 토큰을 넣은 계정이 없음. token 단계 뒤 다시 돌린다"; exit 1; }
-    echo "[connections] 토큰을 넣은 계정: $ACCOUNTS"
+    [ -n "${ACCOUNTS// /}" ] || { echo "[connections] 1년 토큰이나 API 키를 넣은 계정이 없음. token 또는 api-key 단계 뒤 다시 돌린다"; exit 1; }
+    echo "[connections] 1년 토큰이나 API 키를 넣은 계정: $ACCOUNTS"
+  fi
+  if [ -z "$WIDGET_ACCOUNT" ]; then
+    case " $ACCOUNTS " in
+      *" work01 "*) WIDGET_ACCOUNT=work01 ;;
+      *) read -r WIDGET_ACCOUNT _ <<< "$ACCOUNTS" ;;
+    esac
   fi
   login_tenant
   for a in $ACCOUNTS; do
@@ -382,6 +394,48 @@ PY
     code=$(printf '%s' "$body" | call -X POST -d @- "$API/connection-groups")
     echo "[connections] 묶음 $cgroup 만들기 응답 $code"
   fi
+}
+
+# 설치 설정의 Claude API 키를 실행기 계정 폴더에 넣는다(CR-237 BIZ-352). 실행기는 그 폴더의 api-key.json 으로 CLI 를 띄운다.
+# 값은 환경변수로 받아 표준 입력으로만 컨테이너에 넘긴다. 같은 값이 있으면 건너뛰고 다른 값이면 바꾼다.
+# 1년 토큰이 있는 폴더에는 넣지 않는다. 둘 다 있으면 실행기가 그 계정을 거절한다.
+API_KEY_PY=$(cat <<'PY'
+import datetime, json, os, sys
+d = sys.argv[1]
+key = sys.stdin.read().strip()
+kf, tf = os.path.join(d, "api-key.json"), os.path.join(d, "oauth-token.json")
+def current():
+    try:
+        v = json.load(open(kf)).get("api_key")
+    except Exception:
+        return None
+    return v if isinstance(v, str) else None
+if os.path.isfile(tf) and os.path.getsize(tf) > 0:
+    print(f"[api-key] {d} 에 1년 토큰이 있어 넣지 않음. 다른 폴더를 API_KEY_ACCOUNT 로 준다"); sys.exit(1)
+if not key:
+    if current():
+        print(f"[api-key] {d} API 키 있음"); sys.exit(0)
+    print("[api-key] CLAUDE_API_KEY 가 없음. 설치 설정 파일을 환경으로 읽고 다시 부른다"); sys.exit(1)
+if not (key.startswith("sk-ant-api") and len(key) > len("sk-ant-api") and not any(c.isspace() for c in key)):
+    print("[api-key] CLAUDE_API_KEY 모양이 틀림(sk-ant-api 로 시작). 아무것도 쓰지 않음"); sys.exit(1)
+before = current()
+if before == key:
+    print(f"[api-key] {d} 같은 API 키 있음"); sys.exit(0)
+os.makedirs(d, mode=0o700, exist_ok=True)
+tmp = kf + ".new"
+if os.path.exists(tmp):
+    os.remove(tmp)
+with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
+    issued = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+    f.write(json.dumps({"api_key": key, "issued_at": issued}) + "\n")
+os.replace(tmp, kf)
+print(f"[api-key] {d} 에 API 키를 {'바꿈' if before else '넣음'}")
+PY
+)
+step_api_key() {
+  local acct="${API_KEY_ACCOUNT:-api}"
+  printf '%s' "${CLAUDE_API_KEY:-}" | docker compose exec -T "$AGENT_SERVICE" \
+    python3 -c "$API_KEY_PY" "/home/appuser/.claude-accounts/$acct"
 }
 
 # 사람이 ssh -t 로 친다. 찍힌 주소와 코드를 브라우저에 넣어 ChatGPT 구독 계정으로 로그인한다(CR-212 8.3).
@@ -568,6 +622,11 @@ smoke_bp_office() {
     echo "[smoke] 소비앱 키 GET $p $(app -o /dev/null -w '%{http_code}' "http://aimbase-api:8080/api/v1/$p")"
   done
   for g in "$GROUP" "$RUNNER-codex"; do
+    # API 키만 있는 설치는 Codex 로그인 전이라 Codex 묶음이 없다(CR-237).
+    if [ "$g" = "$RUNNER-codex" ] && [ "$(app -o /dev/null -w '%{http_code}' "http://aimbase-api:8080/api/v1/connection-groups/$g")" != 200 ]; then
+      echo "[smoke] 묶음 $g 없음(Codex 로그인 전). 건너뜀"
+      continue
+    fi
     python3 - "$g" <<'PY' > secrets/.smoke.json
 import json, sys, time
 print(json.dumps({"connection_group_id": sys.argv[1], "stream": False,
@@ -609,6 +668,7 @@ case "$STEP" in
   prompt) step_prompt ;;
   smoke) step_smoke ;;
   codex-login) step_codex_login ;;
+  api-key) step_api_key ;;
   token) step_token ;;
-  *) echo "단계: admin | tenant | connections | widget | http | workflow | prompt | smoke | token"; exit 1 ;;
+  *) echo "단계: admin | tenant | connections | widget | http | workflow | prompt | smoke | codex-login | api-key | token"; exit 1 ;;
 esac

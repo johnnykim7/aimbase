@@ -161,8 +161,8 @@ public class ClaudeCliWorker implements AutoCloseable {
      * 짧아, 사용자가 정하기 전에 호출이 끊기고 모델이 시간 초과로 답을 끝낸다. null 이면 CLI 기본값을 쓴다.
      */
     private volatile Duration mcpToolTimeout;
-    /** CR-196: 계정의 1년 토큰. null 이면 CLI 가 계정 폴더의 로그인으로 인증한다(단위시험 전용). */
-    private volatile String oauthToken;
+    /** CR-196, CR-237: 계정 인증(1년 토큰 또는 API 키). null 이면 CLI 가 계정 폴더의 로그인으로 인증한다(단위시험 전용). */
+    private volatile ClaudeAccountAuth accountAuth;
     /** CR-152: 이 워커가 CLI 에 넘긴 MCP 서버 이름. 턴을 시작할 때 모두 connected 여야 한다. */
     private volatile Set<String> requiredMcpServers = Set.of();
     static final String ENV_MCP_NONBLOCKING = "MCP_CONNECTION_NONBLOCKING";
@@ -311,10 +311,15 @@ public class ClaudeCliWorker implements AutoCloseable {
      * 그보다 앞서는 인증 값은 CLI 환경에서 뺀다. 워커 팩토리가 {@link ClaudeAccountToken#load} 로 읽어 넣는다.
      */
     public void setOauthToken(String token) {
+        setAccountAuth(token == null ? null : ClaudeAccountAuth.oauth(token));
+    }
+
+    /** CR-237 BIZ-352: start() 호출 전, CLI 가 쓸 계정 인증 설정. 워커 공장이 {@link ClaudeAccountAuth#load} 로 읽어 넣는다. */
+    public void setAccountAuth(ClaudeAccountAuth auth) {
         if (process != null) {
-            throw new IllegalStateException("Worker already started; cannot set oauthToken after start()");
+            throw new IllegalStateException("Worker already started; cannot set account auth after start()");
         }
-        this.oauthToken = token;
+        this.accountAuth = auth;
     }
 
     /** CR-185: start() 호출 전, CLI 가 MCP 도구 호출 하나를 기다릴 상한 설정. */
@@ -382,9 +387,13 @@ public class ClaudeCliWorker implements AutoCloseable {
 
     /** CR-196: 토큰을 넘기고, 공식 인증 순서에서 그보다 앞서는 값은 CLI 환경에서 뺀다. 토큰이 없으면 손대지 않는다. */
     static void applyOauthToken(Map<String, String> env, String token) {
-        if (token == null) return;
-        ClaudeAccountToken.OVERRIDING_ENV.forEach(env::remove);
-        env.put(ClaudeAccountToken.ENV_NAME, token);
+        applyAccountAuth(env, token == null ? null : ClaudeAccountAuth.oauth(token));
+    }
+
+    /** CR-237: 고른 인증 하나만 CLI 환경에 넣고 다른 인증 값은 뺀다. 인증이 없으면 손대지 않는다. */
+    static void applyAccountAuth(Map<String, String> env, ClaudeAccountAuth auth) {
+        if (auth == null) return;
+        auth.applyTo(env);
     }
 
     /** 프로세스 기동 + 파서/드레인 스레드 시작. 반환 후 turn*() 호출 가능 상태. */
@@ -399,7 +408,7 @@ public class ClaudeCliWorker implements AutoCloseable {
             pb.environment().put("CLAUDE_CONFIG_DIR", configDir);
         }
         pb.environment().remove("CLAUDECODE");   // 중첩 세션 방지
-        applyOauthToken(pb.environment(), oauthToken);
+        applyAccountAuth(pb.environment(), accountAuth);
         // CR-152: 넘긴 MCP 서버가 있으면 연결이 끝난 뒤에 첫 턴을 시작하게 한다.
         if (!requiredMcpServers.isEmpty()) {
             pb.environment().put(ENV_MCP_NONBLOCKING, "false");

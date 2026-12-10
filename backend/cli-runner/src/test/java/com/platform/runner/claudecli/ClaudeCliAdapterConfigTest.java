@@ -113,4 +113,21 @@ class ClaudeCliAdapterConfigTest {
         ClaudeAccountTokenTest.writeToken(dir, ClaudeAccountTokenTest.TOKEN, "2099-01-01T00:00:00+09:00");
         assertThat(factory.create(null, null, false, dir.toString())).isNotNull();
     }
+
+    @Test
+    @DisplayName("TC-TOK-030 내장 공장도 API 키 계정은 워커를 만들고, 토큰과 함께 있으면 conflict")
+    void cr237_worker_factory_accepts_api_key_account(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir)
+            throws Exception {
+        ClaudeCliAdapterConfig cfg = new ClaudeCliAdapterConfig();
+        ClaudeCliWorkerPool.WorkerFactory factory =
+                cfg.workerFactory(java.time.Duration.ofSeconds(5), null, java.time.Clock.systemUTC());
+
+        ClaudeAccountAuthTest.writeApiKey(dir, ClaudeAccountAuthTest.API_KEY);
+        assertThat(factory.create(null, null, false, dir.toString())).isNotNull();
+
+        ClaudeAccountTokenTest.writeToken(dir, ClaudeAccountTokenTest.TOKEN, "2099-01-01T00:00:00+09:00");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> factory.create(null, null, false, dir.toString()))
+                .isInstanceOf(ClaudeCliException.class)
+                .hasMessage(ClaudeAccountAuth.CONFLICT_PREFIX + dir);
+    }
 }

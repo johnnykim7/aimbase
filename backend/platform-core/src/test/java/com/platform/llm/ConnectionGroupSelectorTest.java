@@ -114,6 +114,23 @@ class ConnectionGroupSelectorTest {
         }
     }
 
+    /** CR-237 TC-TOK-031: 1년 토큰과 API 키가 함께 있는 계정은 토큰 실패처럼 빼고 다음 멤버로 넘긴다. */
+    @Test
+    void tc_tok_031_authConflictAccountIsSkipped() {
+        String head = "cli_account_auth_conflict:/home/appuser/.claude-accounts/api";
+        List<String> calls = new ArrayList<>();
+        RuntimeException wrapped = new RuntimeException("LLM call failed: x",
+                new RuntimeException("Runner /v1/chat 실패: {\"error\":\"" + head + "\"}"));
+        String used = selector.execute(GROUP, "s1", id -> {
+            calls.add(id);
+            if (id.equals("w01")) throw wrapped;
+            return id;
+        });
+        assertThat(used).isEqualTo("w02");
+        assertThat(calls).containsExactly("w01", "w02");
+        assertThat(selector.getCircuitBreakerState("w01")).isEqualTo("OPEN");
+    }
+
     /** CR-213 TC-CG-126: 조직이 계정의 Claude Code 사용을 막은 멤버는 토큰 실패처럼 빼고 다음 멤버로 넘긴다. 5분 뒤 다시 본다. */
     @Test
     void tc_cg_126_disabledAccountIsSkipped() {

@@ -1,6 +1,6 @@
 # Aimbase REST API 통합 가이드
 
-> **v3.53.0** | 2026-12-10 | Aimbase v8.18.0 기준
+> **v3.53.1** | 2026-12-10 | Aimbase v8.18.0 기준
 
 Swagger만으로는 알 수 없는 시나리오별 흐름, 파라미터 조합, 주의사항을 다룹니다.
 
@@ -763,6 +763,7 @@ DELETE /api/v1/workflows/{id}
 | 503 | RAG 사이드카 미기동 | 사이드카 상태 확인 (port 8002) |
 | 503 | `connection_group_unavailable:retry_after=<시각>` 연결 묶음에 고를 커넥션이 없음 (CR-161) | `retry_after` 뒤에 다시 요청 (§ 25-3) |
 | 503 | `cli_account_token_missing:`, `cli_account_token_expired:` 단일 CLI 커넥션의 계정에 1년 토큰이 없거나 기한이 지남 (CR-196) | 다시 보내도 같다. Aimbase 담당에게 알린다. 연결 묶음을 쓰면 다른 계정으로 넘어간다 (§ 25-3) |
+| 503 | `cli_account_auth_conflict:` 단일 CLI 커넥션의 계정 폴더에 1년 토큰과 API 키가 함께 있음 (CR-237) | 다시 보내도 같다. Aimbase 담당에게 알린다. 연결 묶음이면 그 커넥션을 빼고 다음으로 넘긴다 |
 | 503 | `cli_account_disabled:` 단일 CLI 커넥션의 계정이 조직 설정으로 Claude Code 를 쓸 수 없음 (CR-213) | 다시 보내도 같다. Aimbase 담당에게 알린다. 연결 묶음을 쓰면 다른 계정으로 넘어간다 (§ 25-3) |
 
 ---
@@ -2483,6 +2484,7 @@ LLM_CALL, AGENT_CALL 단계 config 에 `skills` 를 적습니다. 워크플로�
 | 2 | `cli_account_limited:resets_at=<epoch 초>:type=<한도 종류>:` | CLI 계정 한도. 그룹이 아닌 단일 커넥션 요청이면 그대로 돌려준다. Codex 는 한도 문구의 `try again at <시각>` 을 실행기 시간대로 읽어 채우고 읽지 못하면 비운다 (CR-219) | 503 |
 | 3 | `cli_account_token_missing:<계정 폴더>` | CLI 계정에 1년 토큰이 없다. 그룹은 그 커넥션을 5분 빼고 다음으로 넘기고, 단일 커넥션 요청이면 그대로 돌려준다. 다시 보내도 같고 Aimbase 담당이 토큰을 넣어야 풀린다 (CR-196) | 503 |
 | 4 | `cli_account_token_expired:<계정 폴더>:expires_at=<ISO-8601>` | CLI 계정의 1년 토큰 기한이 지났다. 나머지는 3 과 같다 (CR-196) | 503 |
+| 5 | `cli_account_auth_conflict:<계정 폴더>` | CLI 계정 폴더에 1년 토큰과 API 키가 함께 있다. 나머지는 3 과 같다 (CR-237) | 503 |
 | 5 | `cli_account_disabled:<계정 폴더>: <CLI 안내>` | CLI 계정의 조직이 Claude Code 구독 사용을 막았다. 그룹은 그 커넥션을 5분 빼고 다음으로 넘기고, 단일 커넥션 요청이면 그대로 돌려준다. 다시 보내도 같고 그 계정의 관리자가 조직 설정이나 구독을 고쳐야 풀린다 (CR-213) | 503 |
 
 실시간은 SSE `error` 이벤트로 끝납니다. 워크플로우 단계는 단계 실패로 남고 메시지는 위와 같습니다.
@@ -3957,6 +3959,7 @@ AI 도우미가 http_request 로 위임 대상 연결을 부르면 서버가 AI 
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.53.1 | 2026-12-10 | **CR-237 CLI 계정 인증 충돌 오류** (§ 5, § 25-3). 오류 머리 `cli_account_auth_conflict`. 계정 폴더에 1년 토큰과 API 키가 함께 있으면 실행기가 거절하고, 연결 묶음은 그 커넥션을 5분 빼고 다음으로 넘긴다 |
 | v3.53.0 | 2026-12-10 | **CR-233 위젯 대화 연결 고정과 조회 위임** (§ 17-2, § 44). 위젯 토큰 발급에 `connection_ids`, `delegation` 칸. 위임 값은 서버에만 두고 AI 도우미가 위임 대상 HTTP 연결을 부를 때만 머리글로 붙인다. 오류 코드 `widget_connection_not_allowed`, `widget_delegation_missing`, `widget_override_not_allowed`, `widget_delegation_unavailable` 등 |
 | v3.52.1 | 2026-12-05 | **CR-226 워크플로우 단계 첨부 PDF 전체 전달** (§ 4-4). LLM_CALL 첨부 PDF 를 앞 20쪽, 32,000자로 자르지 않고 문서 전체를 싣는다. 상한(20MB, 100쪽, 150,000자)을 넘으면 `attachment_too_large:` 실패 |
 | v3.52.0 | 2026-12-05 | **CR-199 스킬 스크립트 단계** (§ 24-7). 새 단계 종류 `SKILL_SCRIPT`. 스킬 묶음 스크립트의 stdout JSON 객체를 `{{단계.output.칸}}` 으로 다음 단계에 넘긴다 |

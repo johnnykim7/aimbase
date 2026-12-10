@@ -1,6 +1,6 @@
 package com.platform.agent.runner;
 
-import com.platform.runner.claudecli.ClaudeAccountToken;
+import com.platform.runner.claudecli.ClaudeAccountAuth;
 import com.platform.runner.claudecli.ClaudeCliAdapterConfig;
 import com.platform.runner.claudecli.ClaudeCliWorker;
 import com.platform.runner.claudecli.ClaudeCliWorkerPool;
@@ -63,11 +63,12 @@ public class RunnerAutoConfiguration {
     }
 
     /**
-     * CR-196 BIZ-283: 계정 폴더의 1년 토큰을 읽어 CLI 에 넘긴다. 토큰이 없거나 기한이 지난 계정은 워커를 만들지 않는다.
+     * CR-196 BIZ-283, CR-237 BIZ-352: 계정 폴더의 1년 토큰이나 API 키를 읽어 CLI 에 넘긴다. 인증이 없거나 기한이 지났거나
+     * 둘 다 있는 계정은 워커를 만들지 않는다.
      */
     static ClaudeCliWorkerPool.WorkerFactory workerFactory(RunnerProperties props, String mcpConfig, Clock clock) {
         return (model, resumeSessionId, forkSession, configDir) -> {
-            ClaudeAccountToken token = ClaudeAccountToken.load(configDir, clock);
+            ClaudeAccountAuth auth = ClaudeAccountAuth.load(configDir, clock);
             ClaudeCliWorker worker = new ClaudeCliWorker(
                     props.getClaudeBinary(),
                     model,
@@ -76,7 +77,7 @@ public class RunnerAutoConfiguration {
                     configDir,
                     Duration.ofSeconds(props.getTurnTimeoutSeconds()),  // CR-106: 설정화 (기본 300s)
                     mcpConfig);
-            worker.setOauthToken(token.token());
+            worker.setAccountAuth(auth);
             worker.setMcpConnectTimeout(Duration.ofSeconds(props.getMcpConnectTimeoutSeconds()));  // CR-152
             worker.setMcpToolTimeout(Duration.ofSeconds(props.getMcpToolTimeoutSeconds()));  // CR-185
             return worker;
