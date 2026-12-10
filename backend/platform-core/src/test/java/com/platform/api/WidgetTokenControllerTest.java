@@ -35,6 +35,11 @@ class WidgetTokenControllerTest {
     @Mock private PlatformSettingsService settings;
     @Mock private HttpServletRequest request;
     @Mock private KnowledgeSourceRepository sources;
+    @Mock private com.platform.repository.ConnectionRepository connections;
+    @Mock private com.platform.llm.ConnectionGroupSelector groups;
+    @Mock private com.platform.session.WidgetDelegationStore delegations;
+    @Mock private com.platform.tool.ToolRegistry toolRegistry;
+    private com.platform.session.WidgetChatLock chatLock;
 
     private JwtProvider jwtProvider;
     private WidgetTokenController controller;
@@ -44,7 +49,8 @@ class WidgetTokenControllerTest {
         jwtProvider = new JwtProvider(
                 "cr058-widget-controller-test-secret-which-is-long-enough-1234",
                 1800_000L, 604800_000L);
-        controller = new WidgetTokenController(jwtProvider, settings, new RagSourceAccess(sources));
+        chatLock = new com.platform.session.WidgetChatLock(connections, groups, delegations, toolRegistry);
+        controller = new WidgetTokenController(jwtProvider, settings, new RagSourceAccess(sources), chatLock);
         TenantContext.setTenantId("tenant-abc");
     }
 
@@ -264,6 +270,56 @@ class WidgetTokenControllerTest {
         Claims claims = jwtProvider.extractClaims(issue(req));
 
         assertThat(claims.containsKey("rag_source_ids")).isFalse();
+    }
+
+    @Test
+    @DisplayName("TC-CHT-215 위임 토큰은 claim 에 연결 고정 목록과 위임 번호만 싣고 위임 값은 싣지 않는다")
+    void issues_token_with_delegation_id_not_value() {
+        stubAllowed();
+        com.platform.domain.ConnectionEntity assist = new com.platform.domain.ConnectionEntity();
+        assist.setId("assist");
+        assist.setAdapter("anthropic-cli");
+        assist.setType("llm");
+        assist.setConfig(Map.of("tool_mode", "AIMBASE", "exposed_tools", List.of("http_request")));
+        com.platform.domain.ConnectionEntity office = new com.platform.domain.ConnectionEntity();
+        office.setId("office");
+        office.setAdapter("http");
+        office.setType("HTTP");
+        office.setConfig(Map.of("baseUrl", "http://office", "delegation", Map.of("header", "X-Office-Delegation")));
+        when(connections.existsById("assist")).thenReturn(true);
+        when(connections.findById("assist")).thenReturn(java.util.Optional.of(assist));
+        when(connections.findById("office")).thenReturn(java.util.Optional.of(office));
+        when(delegations.save(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq(600L))).thenReturn("dlg-id-123");
+        WidgetTokenController.IssueRequest req = new WidgetTokenController.IssueRequest();
+        req.origin = "https://oms.com";
+        req.userRef = "u-1";
+        req.ttlSeconds = 600L;
+        req.connectionIds = List.of("assist");
+        req.delegation = new WidgetTokenController.DelegationRequest();
+        req.delegation.connectionId = "office";
+        req.delegation.value = "secret-delegation-value";
+
+        String token = issue(req);
+        Claims claims = jwtProvider.extractClaims(token);
+
+        assertThat(claims.get("connection_ids", List.class)).containsExactly("assist");
+        assertThat(claims.get("dlg", String.class)).isEqualTo("dlg-id-123");
+        assertThat(claims.toString()).doesNotContain("secret-delegation-value");
+        org.mockito.Mockito.verify(delegations).save(
+                new com.platform.session.WidgetDelegationStore.Delegation("tenant-abc", "u-1", "office", "secret-delegation-value"), 600L);
+    }
+
+    @Test
+    @DisplayName("TC-CHT-215 연결 고정 없는 위임은 400 이고 토큰을 만들지 않는다")
+    void rejects_delegation_without_pinned_connection() throws Exception {
+        stubAllowed();
+        WidgetTokenController.IssueRequest req = new com.fasterxml.jackson.databind.ObjectMapper().readValue(
+                "{\"origin\":\"https://oms.com\",\"user_ref\":\"u-1\",\"delegation\":{\"connection_id\":\"office\",\"value\":\"v\"}}",
+                WidgetTokenController.IssueRequest.class);
+
+        assertThatThrownBy(() -> controller.issueWidgetToken(req, request))
+                .isInstanceOf(ChatRejectedException.class).hasMessage("widget_token_invalid:delegation_chat_connection");
+        org.mockito.Mockito.verifyNoInteractions(delegations);
     }
 
     private void stubAllowed() {

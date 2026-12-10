@@ -275,6 +275,15 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             if (userName != null) widgetInfo.put(com.platform.session.ChatOwner.USER_NAME_KEY, userName);
             String shareKey = claims.get("share_key", String.class);
             if (shareKey != null) widgetInfo.put(com.platform.session.ChatOwner.SHARE_KEY_KEY, shareKey);
+            // CR-233: 조회 위임은 user_ref 가 있는 토큰에만 발급된다(BIZ-345)
+            String delegationId = claims.get(com.platform.session.ChatOwner.DELEGATION_KEY, String.class);
+            if (delegationId != null) widgetInfo.put(com.platform.session.ChatOwner.DELEGATION_KEY, delegationId);
+        }
+        // CR-233: 대화 연결 고정은 사람과 무관하게 둔다(BIZ-346)
+        @SuppressWarnings("unchecked")
+        List<String> connectionIds = claims.get(com.platform.session.ChatOwner.CONNECTION_IDS_KEY, List.class);
+        if (connectionIds != null && !connectionIds.isEmpty()) {
+            widgetInfo.put(com.platform.session.ChatOwner.CONNECTION_IDS_KEY, List.copyOf(connectionIds));
         }
         // CR-206: 허용 자료 목록은 사람이 아니라 사무소 단위라 user_ref 가 없어도 둔다(BIZ-290)
         @SuppressWarnings("unchecked")

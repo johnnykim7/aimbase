@@ -8,6 +8,8 @@ import com.platform.policy.PolicyEngine;
 import com.platform.policy.PolicyEngine.ToolCallDecision;
 import com.platform.repository.PendingApprovalRepository;
 import com.platform.session.CancellationRegistry;
+import com.platform.session.WidgetDelegationStore;
+import com.platform.tenant.TenantContext;
 import com.platform.tool.ToolExecutor;
 import com.platform.tool.ToolRegistry;
 import org.slf4j.Logger;
@@ -48,6 +50,7 @@ public class ToolApprovalGate {
     static final String MSG_REJECTED = "사용자가 실행을 거절했습니다";
     static final String MSG_TIMEOUT = "승인 시간이 지나 실행하지 않았습니다";
     static final String MSG_CANCELLED = "응답이 중지되어 실행하지 않았습니다";
+    static final String MSG_DELEGATED_TOOL = "이 대화는 연결에 지정된 도구만 쓸 수 있어 실행하지 않았습니다";
 
     /** proceed 면 실행한다. 아니면 refusal 을 도구 결과로 돌려준다. */
     public record Verdict(boolean proceed, String refusal) {
@@ -63,19 +66,23 @@ public class ToolApprovalGate {
     private final ToolRegistry toolRegistry;
     private final Clock clock;
     private final TurnWaiter waiter;
+    private final WidgetDelegationStore delegations;
 
     @Autowired
     public ToolApprovalGate(PolicyEngine policyEngine, ChatTurnRegistry turns,
                             PendingApprovalRepository approvals, PlatformSettingsService settings,
-                            CancellationRegistry cancellationRegistry, @Lazy ToolRegistry toolRegistry) {
-        this(policyEngine, turns, approvals, settings, cancellationRegistry, toolRegistry,
+                            CancellationRegistry cancellationRegistry, @Lazy ToolRegistry toolRegistry,
+                            WidgetDelegationStore delegations) {
+        this(policyEngine, turns, approvals, settings, cancellationRegistry, toolRegistry, delegations,
                 Clock.systemUTC(), 1000L, 15_000L);
     }
 
     ToolApprovalGate(PolicyEngine policyEngine, ChatTurnRegistry turns,
                      PendingApprovalRepository approvals, PlatformSettingsService settings,
                      CancellationRegistry cancellationRegistry, ToolRegistry toolRegistry,
+                     WidgetDelegationStore delegations,
                      Clock clock, long sliceMillis, long keepAliveMillis) {
+        this.delegations = delegations;
         this.policyEngine = policyEngine;
         this.turns = turns;
         this.approvals = approvals;
@@ -92,6 +99,12 @@ public class ToolApprovalGate {
     }
 
     public Verdict check(String toolName, Map<String, Object> input, String toolUseId, String sessionId) {
+        // CR-233 BIZ-350: 위임 대화는 연결 상한 도구만 실행한다. API 도구 고리와 CLI 의 서버 도구 창구가 모두 여기를 지난다.
+        // CLI 실행기는 모든 권한 허용으로 돌아 서버 도구 목록을 통째로 부를 수 있으므로 실행 단계에서 막는다.
+        if (!delegations.toolAllowed(TenantContext.getTenantId(), sessionId, toolName)) {
+            log.info("CR-233 위임 대화에서 연결 밖 도구를 막음: tool={}, session={}", toolName, sessionId);
+            return Verdict.refuse(MSG_DELEGATED_TOOL);
+        }
         ToolCallDecision decision = policyEngine.evaluateToolCall(toolName, sessionId);
         switch (decision.action()) {
             case ALLOW:

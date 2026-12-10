@@ -80,6 +80,17 @@ public class JwtProvider {
     public String generateWidgetToken(String tenantId, String projectId, String userRef, String userName,
                                       String shareKey, List<String> scopes, String origin, long ttlSeconds,
                                       List<String> ragSourceIds) {
+        return generateWidgetToken(tenantId, projectId, userRef, userName, shareKey, scopes, origin, ttlSeconds,
+                ragSourceIds, null, null);
+    }
+
+    /**
+     * CR-233: 대화 연결 고정 목록(BIZ-346)과 조회 위임 번호(BIZ-345)를 같이 싣는다. 위임 값은 토큰에 싣지 않는다.
+     * 비면 claim 을 두지 않는다.
+     */
+    public String generateWidgetToken(String tenantId, String projectId, String userRef, String userName,
+                                      String shareKey, List<String> scopes, String origin, long ttlSeconds,
+                                      List<String> ragSourceIds, List<String> connectionIds, String delegationId) {
         Date now = new Date();
         Map<String, Object> claims = new HashMap<>();
         claims.put("tenant_id", tenantId);
@@ -88,6 +99,8 @@ public class JwtProvider {
         if (userName != null) claims.put("user_name", userName);
         if (shareKey != null) claims.put("share_key", shareKey);
         if (ragSourceIds != null && !ragSourceIds.isEmpty()) claims.put("rag_source_ids", ragSourceIds);
+        if (connectionIds != null && !connectionIds.isEmpty()) claims.put("connection_ids", connectionIds);
+        if (delegationId != null) claims.put("dlg", delegationId);
         claims.put("scopes", scopes);
         if (origin != null) claims.put("origin", origin);
         claims.put("type", "widget");
