@@ -35,13 +35,16 @@ public class ChatWidgetController {
     private final ChatWidgetSettingsService widgetSettings;
     private final MessageFeedbackService feedbackService;
     private final FollowUpService followUpService;
+    private final com.platform.session.WidgetChatLock chatLock;
 
     public ChatWidgetController(ChatWidgetSettingsService widgetSettings,
                                 MessageFeedbackService feedbackService,
-                                FollowUpService followUpService) {
+                                FollowUpService followUpService,
+                                com.platform.session.WidgetChatLock chatLock) {
         this.widgetSettings = widgetSettings;
         this.feedbackService = feedbackService;
         this.followUpService = followUpService;
+        this.chatLock = chatLock;
     }
 
     @GetMapping("/widget-settings")
@@ -92,8 +95,10 @@ public class ChatWidgetController {
     public ApiResponse<Map<String, Object>> followUps(@AuthenticationPrincipal UserPrincipal principal,
                                                       @PathVariable String sessionId,
                                                       @RequestBody FollowUpRequest body) {
+        // CR-233 BIZ-346: 연결을 고정한 토큰은 따라 질문도 고정 목록 안의 연결로만 만든다
+        com.platform.session.WidgetChatLock.Target target = chatLock.pin(body.connectionId(), body.connectionGroupId());
         return ApiResponse.ok(followUpService.generate(requester(principal), sessionId,
-                body.turnId(), body.connectionId(), body.connectionGroupId()));
+                body.turnId(), target.connectionId(), target.connectionGroupId()));
     }
 
     /** 위젯 토큰은 user_ref(없으면 subject), 로그인은 사용자 id. 세션 주인 대조와 평가 주인에 쓴다. */

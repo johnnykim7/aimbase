@@ -323,6 +323,9 @@ class HttpRequestToolTest {
         try (var ctx = new org.springframework.context.annotation.AnnotationConfigApplicationContext()) {
             ctx.getBeanFactory().registerSingleton("connectionRepository", connectionRepository);
             ctx.getBeanFactory().registerSingleton("objectMapper", new ObjectMapper());
+            // CR-233: 조회 위임 저장소도 생성자로 받는다
+            ctx.getBeanFactory().registerSingleton("widgetDelegationStore",
+                    mock(com.platform.session.WidgetDelegationStore.class));
             ctx.register(HttpRequestTool.class);
             ctx.refresh();
 

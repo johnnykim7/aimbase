@@ -147,6 +147,18 @@ class RagSourceAccessTest {
         verifyNoInteractions(sources);
     }
 
+    @Test
+    @org.junit.jupiter.api.DisplayName("TC-CHT-221 위임 토큰은 허용 자료가 없으면 빈 목록으로 보아 요청 자료와 청크 원문이 404")
+    void delegated_token_without_list_reads_no_source() {
+        signIn(new UserPrincipal("u-1", null, "tenant-a", ChatOwner.WIDGET_ROLE,
+                Map.of(ChatOwner.USER_REF_KEY, "u-1", ChatOwner.DELEGATION_KEY, "dlg-1")));
+
+        assertThat(access.resolve(null)).isNull();
+        assertRejected(() -> access.resolve("kb_a"), HttpStatus.NOT_FOUND, RagSourceAccess.NOT_FOUND);
+        assertRejected(() -> access.requireReadable("kb_a"), HttpStatus.NOT_FOUND, RagSourceAccess.NOT_FOUND);
+        verifyNoInteractions(sources);
+    }
+
     private static UserPrincipal widget(List<String> ragSourceIds) {
         Map<String, Object> info = ragSourceIds == null ? Map.of() : Map.of(ChatOwner.RAG_SOURCE_IDS_KEY, ragSourceIds);
         return new UserPrincipal("widget-sub", null, "tenant-a", ChatOwner.WIDGET_ROLE, info);

@@ -56,6 +56,8 @@ public class RagSourceAccess {
         List<String> allowed = ChatOwner.currentRagSourceIds();
         if (allowed.isEmpty()) {
             if (id == null) return null;
+            // CR-233 BIZ-350: 조회 위임 토큰은 허용 자료가 없으면 빈 목록으로 본다
+            if (ChatOwner.currentDelegationId() != null) throw notFound();
         } else if (id == null) {
             id = allowed.get(0);
         } else if (!allowed.contains(id)) {
@@ -68,6 +70,7 @@ public class RagSourceAccess {
     /** 청크 원문 조회. 허용 목록이 있는 토큰은 목록 안 자료만 읽는다. 자료가 있는지는 창구가 본다. */
     public void requireReadable(String sourceId) {
         List<String> allowed = ChatOwner.currentRagSourceIds();
+        if (allowed.isEmpty() && ChatOwner.currentDelegationId() != null) throw notFound();
         if (!allowed.isEmpty() && !allowed.contains(sourceId)) throw notFound();
     }
 

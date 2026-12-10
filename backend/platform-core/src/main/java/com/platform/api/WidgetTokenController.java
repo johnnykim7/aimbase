@@ -8,6 +8,7 @@ import com.platform.config.PlatformSettingsService;
 import com.platform.session.ChatKeys;
 import com.platform.session.ChatRejectedException;
 import com.platform.session.RagSourceAccess;
+import com.platform.session.WidgetChatLock;
 import com.platform.tenant.TenantContext;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
@@ -34,12 +35,14 @@ public class WidgetTokenController {
     private final JwtProvider jwtProvider;
     private final PlatformSettingsService settings;
     private final RagSourceAccess ragSources;
+    private final WidgetChatLock chatLock;
 
     public WidgetTokenController(JwtProvider jwtProvider, PlatformSettingsService settings,
-                                 RagSourceAccess ragSources) {
+                                 RagSourceAccess ragSources, WidgetChatLock chatLock) {
         this.jwtProvider = jwtProvider;
         this.settings = settings;
         this.ragSources = ragSources;
+        this.chatLock = chatLock;
     }
 
     @PostMapping("/issue-widget-token")
@@ -112,10 +115,17 @@ public class WidgetTokenController {
         // 6) CR-206: 허용 자료 목록. 모두 이 테넌트의 지식 자료여야 한다(BIZ-290)
         List<String> ragSourceIds = ragSources.forToken(req.ragSourceIds);
 
-        // 7) 발급
+        // 7) CR-233: 대화 연결 고정(BIZ-346)과 조회 위임(BIZ-345). 위임 값은 서버에만 두고 토큰에는 위임 번호만 싣는다
+        List<String> connectionIds = chatLock.connectionsForToken(req.connectionIds);
+        String delegationId = chatLock.delegationForToken(tenantId, userRef, shareKey, connectionIds,
+                req.delegation != null ? req.delegation.connectionId : null,
+                req.delegation != null ? req.delegation.value : null,
+                req.delegation != null, ttl);
+
+        // 8) 발급
         String token = jwtProvider.generateWidgetToken(
                 tenantId, req.projectId, req.userRef, userName, shareKey, grantedScopes, req.origin, ttl,
-                ragSourceIds);
+                ragSourceIds, connectionIds, delegationId);
         Instant expiresAt = Instant.now().plusSeconds(ttl);
         long refreshAfter = Math.max(60, ttl - 300); // exp - 5min
 
@@ -150,5 +160,23 @@ public class WidgetTokenController {
         /** CR-206: 허용 자료 ID 목록. 첫 자료가 기본 자료(BIZ-290) */
         @JsonProperty("rag_source_ids")
         public List<String> ragSourceIds;
+        /** CR-233: 대화 연결 고정. 연결 ID 또는 연결 묶음 ID, 첫 값이 기본(BIZ-346) */
+        @JsonProperty("connection_ids")
+        public List<String> connectionIds;
+        /** CR-233: 조회 위임(BIZ-345) */
+        public DelegationRequest delegation;
+    }
+
+    /** CR-233: 조회 위임. 값은 Aimbase 서버에만 두고 응답과 토큰에 싣지 않는다. */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class DelegationRequest {
+        @JsonProperty("connection_id")
+        public String connectionId;
+        public String value;
+
+        @Override
+        public String toString() {
+            return "DelegationRequest[connection_id=" + connectionId + "]";
+        }
     }
 }

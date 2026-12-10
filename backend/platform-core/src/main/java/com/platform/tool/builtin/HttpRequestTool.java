@@ -8,6 +8,9 @@ import com.platform.repository.ConnectionRepository;
 import com.platform.tool.EnhancedToolExecutor;
 import com.platform.tool.PermissionLevel;
 import com.platform.tool.RetryPolicy;
+import com.platform.session.WidgetChatLock;
+import com.platform.session.WidgetDelegationStore;
+import com.platform.tenant.TenantContext;
 import com.platform.tool.ToolContext;
 import com.platform.tool.ToolContractMeta;
 import com.platform.tool.ToolResult;
@@ -51,29 +54,45 @@ public class HttpRequestTool implements EnhancedToolExecutor {
     private static final int DEFAULT_TIMEOUT_MS = 30_000;
     private static final int MAX_TIMEOUT_MS = 120_000;
     private static final int AUDIT_BODY_SUMMARY_LIMIT = 1024;
+    /** CR-233: 위임 대상 연결을 부를 때 AI 가 쓴 것을 버리는 머리글(위임 머리글 이름은 연결마다 따로 본다) */
+    private static final Set<String> DELEGATION_STRIPPED_HEADERS = Set.of("authorization", "proxy-authorization", "cookie");
+    static final String DELEGATION_MISSING_MESSAGE = "delegation_missing: this conversation has no valid data delegation "
+            + "for this connection. Tell the user to reload the page and ask again.";
+    static final String DELEGATION_OTHER_CONNECTION_MESSAGE = "delegation_other_connection: in this conversation only "
+            + "the delegated connection can be called.";
 
     private ConnectionRepository connectionRepository;
     private ObjectMapper objectMapper;
     private HttpClient httpClient;
+    /** CR-233: 대화 세션에 묶인 조회 위임. 없으면(단위시험) 위임 대상 연결은 언제나 위임 없음이다 */
+    private WidgetDelegationStore delegations;
 
     protected HttpRequestTool() {
         this.connectionRepository = null;
         this.objectMapper = null;
         this.httpClient = null;
+        this.delegations = null;
     }
 
     /** CR-164: 생성자가 여럿이면 Spring 은 표시가 없을 때 기본 생성자를 골라 연결 조회가 비어 버린다. */
     @Autowired
-    public HttpRequestTool(ConnectionRepository connectionRepository, ObjectMapper objectMapper) {
+    public HttpRequestTool(ConnectionRepository connectionRepository, ObjectMapper objectMapper,
+                           WidgetDelegationStore delegations) {
         this(connectionRepository, objectMapper, HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(10))
-                .build());
+                .build(), delegations);
     }
 
     HttpRequestTool(ConnectionRepository connectionRepository, ObjectMapper objectMapper, HttpClient httpClient) {
+        this(connectionRepository, objectMapper, httpClient, null);
+    }
+
+    HttpRequestTool(ConnectionRepository connectionRepository, ObjectMapper objectMapper, HttpClient httpClient,
+                    WidgetDelegationStore delegations) {
         this.connectionRepository = connectionRepository;
         this.objectMapper = objectMapper;
         this.httpClient = httpClient;
+        this.delegations = delegations;
     }
 
     @Override
@@ -169,9 +188,30 @@ public class HttpRequestTool implements EnhancedToolExecutor {
                     .withDuration(System.currentTimeMillis() - start);
         }
 
+        // CR-233: 조회 위임(BIZ-348, BIZ-349). 위임 대상 연결은 이 대화에 묶인 위임으로만, 위임이 묶인 대화는
+        // 위임 대상 연결만 부른다. 위임 대상 연결에는 연결의 고정 인증을 싣지 않는다.
+        String delegationHeader = WidgetChatLock.delegationHeaderOf(connection).orElse(null);
+        WidgetDelegationStore.Delegation delegation = boundDelegation(ctx);
+        if (delegationHeader != null) {
+            if (delegation == null || !connectionId.equals(delegation.connectionId())) {
+                log.info("[CR-233] 위임 없는 위임 대상 호출 거절 connection={} session={}", connectionId,
+                        ctx != null ? ctx.sessionId() : null);
+                return ToolResult.error(DELEGATION_MISSING_MESSAGE).withDuration(System.currentTimeMillis() - start);
+            }
+            Set<String> methods = WidgetChatLock.delegationMethodsOf(connection);
+            if (!methods.contains(method)) {
+                return ToolResult.error("delegation_method_not_allowed: this connection only accepts " + methods)
+                        .withDuration(System.currentTimeMillis() - start);
+            }
+        } else if (delegation != null) {
+            log.info("[CR-233] 위임 대화의 다른 HTTP 연결 호출 거절 connection={} session={}", connectionId, ctx.sessionId());
+            return ToolResult.error(DELEGATION_OTHER_CONNECTION_MESSAGE).withDuration(System.currentTimeMillis() - start);
+        }
+        boolean delegated = delegationHeader != null;
+
         Map<String, String> query = new LinkedHashMap<>(asStringMap(input.get("query")));
-        String authQueryName = apiKeyName(config, "query");
-        putAuthQuery(query, config, authQueryName);
+        String authQueryName = delegated ? null : apiKeyName(config, "query");
+        if (!delegated) putAuthQuery(query, config, authQueryName);
         // CR-197: 실제 호출 주소에는 키가 실리므로 기록과 오류 문구에는 키를 가린 주소만 쓴다.
         String displayUri = buildUrl(baseUrl, path, maskQuery(query, authQueryName));
 
@@ -192,13 +232,20 @@ public class HttpRequestTool implements EnhancedToolExecutor {
         Map<String, Object> userHeaders = asStringKeyMap(input.get("headers"));
         userHeaders.forEach((k, v) -> {
             if (k != null && v != null) {
+                // CR-233: AI 가 쓴 위임 머리글과 인증 머리글은 버린다. 다른 사람 행세를 막는다
+                if (delegated && strippedForDelegation(k, delegationHeader)) return;
                 String hv = v.toString();
                 builder.header(k, hv);
                 requestHeaders.put(k, hv);
             }
         });
 
-        injectAuth(builder, displayUri, config, requestHeaders);
+        if (delegated) {
+            builder.header(delegationHeader, delegation.value());
+            requestHeaders.put(delegationHeader, delegation.value());
+        } else {
+            injectAuth(builder, displayUri, config, requestHeaders);
+        }
 
         String bodyString = null;
         Object body = input.get("body");
@@ -232,7 +279,7 @@ public class HttpRequestTool implements EnhancedToolExecutor {
         int status = response.statusCode();
         // CR-197: 받는 쪽이 요청 주소를 응답에 되돌려 주면(법제처 상세 링크의 OC=<키>) 키가 단계 결과와
         // 실행 조회 API 로 바깥에 나간다. 연결 인증값과 같은 글자는 응답 머리값, 본문, 감사 요약에서 가린다.
-        List<String> secrets = authSecrets(config);
+        List<String> secrets = delegated ? List.of(delegation.value()) : authSecrets(config);
         String responseBody = redact(response.body(), secrets);
         Map<String, String> responseHeaders = new LinkedHashMap<>();
         flattenHeaders(response.headers().map()).forEach((k, v) -> responseHeaders.put(k, redact(v, secrets)));
@@ -275,7 +322,8 @@ public class HttpRequestTool implements EnhancedToolExecutor {
         auditPayload.put("method", method);
         auditPayload.put("uri", displayUri);
         auditPayload.put("status", status);
-        auditPayload.put("requestHeaders", maskHeaders(requestHeaders, apiKeyName(config, "header")));
+        auditPayload.put("requestHeaders", maskHeaders(requestHeaders,
+                delegated ? delegationHeader : apiKeyName(config, "header")));
         auditPayload.put("requestBody", bodyString == null ? null : truncate(bodyString, AUDIT_BODY_SUMMARY_LIMIT));
         auditPayload.put("responseSummary", truncate(responseBody, AUDIT_BODY_SUMMARY_LIMIT));
 
@@ -493,6 +541,27 @@ public class HttpRequestTool implements EnhancedToolExecutor {
             return null;
         }
         return Optional.ofNullable(auth.get("name")).map(Object::toString).orElse("X-Api-Key");
+    }
+
+    /**
+     * CR-233: 도구 맥락의 대화 세션에 묶인 조회 위임. 저장소를 읽지 못하면 없는 것으로 본다. 그러면 위임 대상 연결은
+     * 부르지 못하고(닫힘), 다른 연결은 지금처럼 부른다. 위임 대화는 묶을 때 저장소를 읽어야 시작되므로
+     * 저장소가 멈춘 동안 새 위임 대화는 열리지 않는다.
+     */
+    private WidgetDelegationStore.Delegation boundDelegation(ToolContext ctx) {
+        if (delegations == null || ctx == null || ctx.sessionId() == null) return null;
+        String tenantId = ctx.tenantId() != null ? ctx.tenantId() : TenantContext.getTenantId();
+        try {
+            return delegations.forSession(tenantId, ctx.sessionId()).orElse(null);
+        } catch (RuntimeException e) {
+            log.warn("[CR-233] 조회 위임을 읽지 못했다 session={}: {}", ctx.sessionId(), e.getClass().getSimpleName());
+            return null;
+        }
+    }
+
+    private static boolean strippedForDelegation(String name, String delegationHeader) {
+        String lower = name.trim().toLowerCase(Locale.ROOT);
+        return DELEGATION_STRIPPED_HEADERS.contains(lower) || lower.equals(delegationHeader.toLowerCase(Locale.ROOT));
     }
 
     private Map<String, String> maskHeaders(Map<String, String> headers, String authHeaderName) {
