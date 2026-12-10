@@ -1,6 +1,6 @@
 # T1-5. FSM 상태 정의서
 
-> 설계 버전: 1.7 | 최종 수정: 2026-12-06 | 관련 CR: CR-001, CR-164, CR-166, CR-167, CR-174, CR-185, CR-217, CR-230
+> 설계 버전: 1.8 | 최종 수정: 2026-12-10 | 관련 CR: CR-001, CR-164, CR-166, CR-167, CR-174, CR-185, CR-217, CR-230, CR-235
 
 > **프로젝트**: Aimbase
 > **작성일**: 2026-03-10 (역설계)
@@ -138,6 +138,7 @@ stateDiagram-v2
     pending_approval --> running : 승인 (approved=true)
     pending_approval --> failed : 거부 (approved=false)
     pending_approval --> failed : 승인 시한 초과 (감시기, CR-174)
+    running --> failed : 살아 있음 기록 끊김 (감시기, CR-235)
 ```
 
 ### running | 실행 중
@@ -145,6 +146,7 @@ stateDiagram-v2
 - **진입 조건**: 워크플로우 실행 요청 / 승인 후 재개
 - **허용 다음 상태**: `pending_approval`, `completed`, `failed`
 - **관련 기능 ID**: PRD-043
+- **비고**: 실행 스레드는 그 실행을 시작한 서버 안에만 있다. 그 서버가 `heartbeat_at` 을 고치고(BIZ-352), 서버가 내려가 기록이 끊기면 감시기가 `failed`(사유 `heartbeat_lost`)로 닫는다(BIZ-353) [CR-235]
 
 ### pending_approval | 승인 대기
 - **설명**: HUMAN_INPUT 스텝에서 승인을 기다리는 상태
@@ -161,7 +163,7 @@ stateDiagram-v2
 
 ### failed | 실패
 - **설명**: 스텝 실행 실패, 승인 거부, 승인 시한 초과로 종료된 상태
-- **진입 조건**: 재시도 횟수 초과 / 승인 거부 / 승인 시한 초과(`error.reason = approval_timeout`, CR-174)
+- **진입 조건**: 재시도 횟수 초과 / 승인 거부 / 승인 시한 초과(`error.reason = approval_timeout`, CR-174) / 살아 있음 기록 끊김(`error.reason = heartbeat_lost`, CR-235)
 - **허용 다음 상태**: 없음 (종결 상태)
 - **관련 기능 ID**: PRD-044
 

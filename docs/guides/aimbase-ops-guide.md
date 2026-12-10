@@ -797,6 +797,8 @@ SELECT config_key, config_value FROM global_config WHERE config_key LIKE 'tts.%'
 | `aimbase.workflow.callback.retry-delay-ms` | `AIMBASE_WORKFLOW_CALLBACK_RETRY_DELAY_MS` | 5000 | 다시 보내기 간격 |
 | `aimbase.workflow.approval-timeout.sweep-ms` | `AIMBASE_WORKFLOW_APPROVAL_TIMEOUT_SWEEP_MS` | 60000 | 승인 시한 감시 주기 |
 | `aimbase.workflow.approval-timeout.initial-delay-ms` | `AIMBASE_WORKFLOW_APPROVAL_TIMEOUT_INITIAL_DELAY_MS` | 30000 | 기동 뒤 첫 감시까지 |
+| `aimbase.workflow.run-liveness.heartbeat-ms` | `AIMBASE_WORKFLOW_RUN_LIVENESS_HEARTBEAT_MS` | 60000 | 진행 중 실행의 살아 있음 기록 주기이자 끊긴 실행 감시 주기 (CR-235) |
+| `aimbase.workflow.run-liveness.stale-ms` | `AIMBASE_WORKFLOW_RUN_LIVENESS_STALE_MS` | 300000 | 이 시간 넘게 기록이 없으면 실패로 닫는다. heartbeat-ms 의 3배 이상이어야 기동한다 (CR-235) |
 
 **장애 대응**:
 
@@ -1535,6 +1537,7 @@ DAG 기반 워크플로우를 설계하고 실행합니다. Workflow Studio(비�
 
 - **소비앱 UI 권장**: cancel 응답의 `status`를 그대로 화면에 박지 말 것 — `running` 취소 시 응답이 아직 `running`이므로 "중지 요청 접수→`중지 중…` 표시→SSE `workflow.done` 또는 `GET /workflows/runs/{runId}` 폴링으로 terminal 확정" 흐름. 중지보다 완료가 빨라 `completed`로 끝날 수 있음
 - **멀티노드 주의**: 메모리 플래그라 `running` cancel은 인스턴스 로컬(다른 노드 실행 run 미인터셉트), `pending_approval`은 DB 기반이라 노드 무관
+- **api 재기동 뒤 남은 run [CR-235]**: 실행 스레드는 run 을 시작한 api 안에만 있습니다. api 가 내려가면 그 run 은 살아 있음 기록(`heartbeat_at`)이 끊기고, 기록이 5분 넘게 없으면 다른 api 나 다시 켠 api 가 `failed`(`error.reason = heartbeat_lost`)로 닫습니다. 다시 켠 뒤 최대 6분쯤 `running` 으로 보일 수 있습니다. 채팅 실행(RUNNING)도 같고, 승인 대기는 그대로 둡니다. 같은 DB 를 쓰는 api 가 둘이어도 서로의 run 을 닫지 않습니다
 
 **run별 격리 workspace [CR-107]**
 
@@ -2591,6 +2594,7 @@ psql -U platform -h localhost -p 5432 aimbase_master \
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
 | v3.57.0 | 2026-12-10 | **CR-237 API 키만 있는 설치** (bp-office 실행기 절). 실행기 계정 폴더 `api-key.json`, 설치 단계 `api-key`(`CLAUDE_API_KEY`), `connections` 의 API 키 계정, 충돌 오류 `cli_account_auth_conflict`, 빈 Aimbase 첫 준비 순서 |
+| v3.57.0 | 2026-12-10 | **CR-235 api 재기동 뒤 남은 run 정리** (§ 장애 대응, 설정값). 진행 중 run 의 살아 있음 기록과 5분 끊긴 run 을 `failed`(`heartbeat_lost`)로 닫는 감시기, 설정 2개 |
 | v3.56.0 | 2026-12-10 | **CR-233 위젯 조회 위임** (§ 2-26). 위임 대상 HTTP 연결 config `delegation`(머리글, 방법)과 AI 도우미 연결 조건(API 연결 또는 `tool_mode` `AIMBASE` Claude CLI 연결, `exposed_tools` `http_request`) |
 | v3.55.0 | 2026-12-09 | **CR-231 운영 bp-office 실행기** (§ 2-10). chaws 실행기 `aimbase-agent-bp-office`(Claude CLI 와 Codex CLI), 연결 묶음 `cli-runner-bp-office-rr`, `cli-runner-bp-office-codex`, 연결 `cli-runner-bp-office-001`, 설치 스크립트 대상 `bp-office` 와 단계 `codex-login` |
 | v3.54.1 | 2026-12-05 | **CR-226 단계 첨부 PDF 전체 전달**. 워크플로우 단계 첨부 행에 PDF 상한 설정 세 개와 실패 머리, 실행 기록 `[첨부]` 줄의 쪽 수와 글자 수 |

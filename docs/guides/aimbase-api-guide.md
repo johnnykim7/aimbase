@@ -636,6 +636,7 @@ run **단건** 조회 2종 — `GET /api/v1/workflows/{id}/runs/{runId}` 과 `GE
 | `completed` | 정상 완료 |
 | `failed` | 스텝 실행 실패 |
 | `failed` + `error.reason = approval_timeout` | HUMAN_INPUT 승인 시한 초과 (CR-174). `error.detail` 에 시한 시각 |
+| `failed` + `error.reason = heartbeat_lost` | run 을 돌리던 서버가 내려가 5분 넘게 살아 있음 기록이 없어 닫힘 (CR-235). `error.step` 에 마지막 단계, `error.last_heartbeat_at` 에 마지막 기록 시각(없으면 비움). 실행 끝 회신과 실행 SSE `done` 도 한 번 갑니다. 같은 입력으로 다시 실행하면 됩니다 |
 | `pending_approval` | HUMAN_INPUT 승인 대기 |
 | `cancelled` | 중지됨 (사용자 요청) |
 
@@ -3960,6 +3961,7 @@ AI 도우미가 http_request 로 위임 대상 연결을 부르면 서버가 AI 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
 | v3.53.1 | 2026-12-10 | **CR-237 CLI 계정 인증 충돌 오류** (§ 5, § 25-3). 오류 머리 `cli_account_auth_conflict`. 계정 폴더에 1년 토큰과 API 키가 함께 있으면 실행기가 거절하고, 연결 묶음은 그 커넥션을 5분 빼고 다음으로 넘긴다 |
+| v3.53.1 | 2026-12-10 | **CR-235 서버가 내려가 끊긴 run** (§ 4-6). `failed` + `error.reason = heartbeat_lost` 를 실행 상태 표에 더했다. 경로, 칸, 응답 모양은 그대로 |
 | v3.53.0 | 2026-12-10 | **CR-233 위젯 대화 연결 고정과 조회 위임** (§ 17-2, § 44). 위젯 토큰 발급에 `connection_ids`, `delegation` 칸. 위임 값은 서버에만 두고 AI 도우미가 위임 대상 HTTP 연결을 부를 때만 머리글로 붙인다. 오류 코드 `widget_connection_not_allowed`, `widget_delegation_missing`, `widget_override_not_allowed`, `widget_delegation_unavailable` 등 |
 | v3.52.1 | 2026-12-05 | **CR-226 워크플로우 단계 첨부 PDF 전체 전달** (§ 4-4). LLM_CALL 첨부 PDF 를 앞 20쪽, 32,000자로 자르지 않고 문서 전체를 싣는다. 상한(20MB, 100쪽, 150,000자)을 넘으면 `attachment_too_large:` 실패 |
 | v3.52.0 | 2026-12-05 | **CR-199 스킬 스크립트 단계** (§ 24-7). 새 단계 종류 `SKILL_SCRIPT`. 스킬 묶음 스크립트의 stdout JSON 객체를 `{{단계.output.칸}}` 으로 다음 단계에 넘긴다 |
