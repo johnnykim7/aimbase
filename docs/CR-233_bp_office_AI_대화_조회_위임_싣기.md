@@ -347,6 +347,8 @@ FlowGuard AIMBASE 새 영역 「bp-office AI 대화 조회 위임」 에 둔다.
 
 bp-office 창이 운영 주소 `http://bp-office:8224` 와 허용 출처를 같은 값으로 알려 왔다(14:53).
 
+12/11 06:15 bp-office 창 회신: bp-office 운영 브랜치(main)에 bp-office CR-069 가 아직 들어가지 않아 운영 화면에 AI 대화 단추가 없다. 5번은 bp-office 운영 반영 시점(사용자가 정함) 뒤에 확인한다. Aimbase 쪽 운영 반영은 끝났다.
+
 ## 15. 개발기 채팅창 전용 페이지 거절 보정
 
 2026-12-10 bp-office 창이 59 의 bp-office 화면(3224)에서 채팅창 전용 페이지 방식으로 질문을 보내면 `POST /api/v1/chat/completions` 가 본문 없는 403 으로 거절된다고 알려 왔다. 같은 토큰의 GET 은 200 이었다.
