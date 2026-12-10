@@ -1131,7 +1131,7 @@ flowchart LR
 | PRD-692, PRD-693, BIZ-348, BIZ-349, BIZ-351 | http_request 위임 싣기, 막기, 감사 기록과 도구 결과 가림 | 위 | TC-CHT-218, 219, 222 | BE | 완료 |
 | (확인) | 로컬 bootRun, 견본 HTTP 서버, API 연결과 로컬 CLI 실행기 연결 | 위 전부 | 통합 시험항목(FlowGuard 저장 대기) | BE | 로컬 확인 완료, FlowGuard 저장 대기 |
 | (배포) | 59 api, 위임 대상 연결, AI 도우미 연결, 허용 출처 | 사용자 승인 | bp-office 회신 | 인프라 | 완료(59, 운영 chaws 12/10 14:51) |
-| (레포 간) | bp-office 회신(칸, 연결 번호, 주소) | 59 확인 뒤 | bp-office 창 | bp-office | 59 확인 완료, 운영 확인 대기 |
+| (레포 간) | bp-office 회신(칸, 연결 번호, 주소) | 59 확인 뒤 | bp-office 창 | bp-office | 59 확인 완료. 운영 확인은 bp-office CR-069 운영 반영 때 |
 
 ### CR-237: 설치 묶음의 bp-office 첫 준비 (실행기 + BE + 스크립트) [v3.55, CR-237]
 
