@@ -6,7 +6,7 @@
 - 사용자 결정: 2026-12-06 17:26:17 「1」(Aimbase 에는 설치 스크립트의 bp-office 대상 하나만 요청), 2026-12-10 19:24:51 「1=1」(이 창이 맡음)
 - 앞 건: CR-161(연결 묶음 `cli-runner-bp-office-rr`), CR-196(실행기 계정 1년 토큰), CR-215(회사 시스템 연결), CR-217(회사 준비 창구), CR-231(운영 chaws bp-office 실행기와 연결 묶음)
 - 규모: 중. 실행기 계정 인증 규칙(BIZ-283)에 API 키를 둔 계정 폴더가 더해지고, bp-office 와 맺는 설치 계약이다. 새 창구, 화면, 테이블, 마이그레이션 없음
-- 상태: 구현 (로컬 확인 중)
+- 상태: 완료 (2026-12-11. dev 반영, 맥 로컬 확인. API 키로 받는 실제 답은 사용자 결정으로 확인하지 않음)
 
 ---
 
@@ -150,7 +150,7 @@ FlowGuard AIMBASE 새 영역 「설치 묶음 첫 준비」 에 둔다. FlowGuar
 |---|---|---|
 | 1 | 1 | `admin`, `tenant`, 실행기 기동(`cli-runner-bp-office` 등록), `api-key`(넣음), `connections`(연결 `cli-runner-bp-office-api`, `-001`, 묶음 `-rr`) 차례로 됨. 두 번째는 모두 건너뜀. Codex 연결과 묶음은 Codex 로그인이 없어 만들지 않음. 통과 |
 | 2 | 2 | 환경변수도 파일도 없으면 멈춤, 1년 토큰 모양 값이면 멈추고 파일을 만들지 않음. 환경변수 없이 파일만 있으면 건너뜀. 파일 권한 600. 통과 |
-| 3 | 3 | 묶음 `-rr` 대화와, 앱 키로 올린 한 단계 워크플로우(LLM_CALL, 묶음 `-rr`, 지시문에 psql 접속)가 실행기 CLI 를 API 키로 띄워 Claude 에 닿음. 시험 키 잔액이 없어 「Credit balance is too low」 로 끝남(가짜 키는 「Invalid API key」). 실제 답과 psql 읽기는 잔액 있는 키로 확인해야 한다 |
+| 3 | 3 | 묶음 `-rr` 대화와, 앱 키로 올린 한 단계 워크플로우(LLM_CALL, 묶음 `-rr`, 지시문에 psql 접속)가 실행기 CLI 를 API 키로 띄워 Claude 에 닿음. 시험 키 잔액이 없어 「Credit balance is too low」 로 끝남(가짜 키는 「Invalid API key」). 실제 답과 psql 읽기는 확인하지 않았다(2026-12-11 06:22 사용자 「api키 시험은 안할건데요」). 실행기가 API 키로 Claude 에 닿는 것까지 확인 |
 | 4 | 4 | 다른 값으로 `api-key` 하면 「바꿈」, 다음 대화가 새 값을 씀(가짜 키 「Invalid API key」, 되돌리면 「Credit balance is too low」). 통과 |
 | 5 | 5 | 같은 폴더에 1년 토큰 파일을 두면 `api-key` 가 멈춤. 단일 연결 대화 503 `cli_account_auth_conflict:/home/appuser/.claude-accounts/api`, 묶음 대화 503 `connection_group_unavailable`. 통과 |
 | 6 | 6 | 앱 키로 소스 만들기 201, 파일 올리기 200, 문서 지우기 200. 글 넣기 503(RAG 처리 서비스 없음), 소스 지정 검색 503(임베딩 없음). 키 없이 부르면 401. 권한은 통과, 글 넣기와 검색은 7절 3 |
@@ -165,7 +165,7 @@ FlowGuard AIMBASE 새 영역 「설치 묶음 첫 준비」 에 둔다. FlowGuar
 | 1 | 대상, 단계, 설치 설정, 파일 | 대상 `bp-office`. 단계와 순서는 5.2. 설치 설정은 `CLAUDE_API_KEY`(선택, `ACCOUNTS`, `WIDGET_ACCOUNT`, `API_KEY_ACCOUNT`). 내주는 파일: 앱 키 `secrets/bp-office-api-key`(테넌트 `bp_office`), 첫 관리자 비밀번호 `secrets/admin-password`, 테넌트 관리자 비밀번호 `secrets/bp_office-admin-password`. 실행기 키 `agent-bp-office.env` 는 실행기가 읽고 bp-office 가 옮길 것은 없다 |
 | 2 | API 키만 있는 설치 | API 키 계정의 연결과 묶음 `-rr`, 연결 `-001` 은 1년 토큰 계정과 같은 실행기 길로 돈다. LLM 단계, 지시문의 psql 로 bp-office DB 읽기(실행기가 그 DB 에 닿는 망에 있어야 한다), 회사 시스템 읽기(CR-215)가 그대로다. GPT 작업 4개(묶음 `-codex`)는 Codex 로그인(`codex-login`, ChatGPT 구독)이 있어야 돌고 Claude API 키만으로는 돌지 않는다. 이때 `connections` 는 Codex 연결과 묶음을 만들지 않고 `smoke` 는 그 시험을 건너뛴다 |
 | 3 | 앱 키로 지식 소스 창구 | 앱 키로 다섯 창구를 부를 권한이 있다(401, 403 없음). 만들기, 파일 올리기, 문서 지우기는 된다. 글 넣기와 소스 지정 검색, 올린 파일을 문서로 나누는 일은 RAG 처리 서비스(`rag-pipeline`, api 설정 `RAG_MCP_ENABLED=true`, `RAG_MCP_URL`) 또는 OpenAI 임베딩(`OPENAI_API_KEY`)이 설치에 있어야 한다. 없으면 글 넣기 503 「RAG sidecar is not available」, 검색 503 「EmbeddingModel not available」 이다. chaws 배치(`docker-compose.chaws.yml`)는 RAG 처리 서비스를 두지 않고 `RAG_MCP_ENABLED=false` 이며 compose 에 `OPENAI_API_KEY` 도 없다(서버의 `api.env` 는 보지 않았다). 설치 묶음에 지식 자료를 쓰려면 둘 가운데 하나를 설치에 더해야 한다 |
-| 4 | CR 번호, dev 반영 | CR-237. (반영 뒤) |
+| 4 | CR 번호, dev 반영 | CR-237. dev 반영 2026-12-10 19:59(`c24f6750`). 설치 묶음은 이 판 이후로 만든 api, 실행기 이미지를 써야 한다 |
 
 ## 8. 진행 기록
 
@@ -176,3 +176,6 @@ FlowGuard AIMBASE 새 영역 「설치 묶음 첫 준비」 에 둔다. FlowGuar
 | 2026-12-10 19:36 | 설계 캐스케이드: T1-1 v7.43, T1-3 v5.48, T1-7 v3.55, T3-2 v7.47, T3-5 v4.53, 운용 가이드 v3.57.0, CR_변경_이력. 통합 시험항목은 FlowGuard 연결 실패로 저장 대기 |
 | 2026-12-10 19:50 | 구현: 실행기 계정 인증 고르기(`ClaudeAccountAuth`), 두 공장, 묶음 계정 실패 머리, 설치 스크립트 `api-key` 단계와 계정 고르기, API 가이드 v3.53.1 |
 | 2026-12-10 19:55 | 로컬 확인(6.3). 실제 답은 잔액 있는 시험 키를 기다림 |
+| 2026-12-10 19:59 | dev 반영(`c24f6750`, CR-238 기록 위로 다시 올림) |
+| 2026-12-11 06:22 | 잔액 있는 시험 키로 실제 답 확인은 하지 않기로 함(사용자, 컨타 전달). 확인 마감 |
+| 2026-12-11 06:25 | 정리: 시험 compose `cr237` 의 컨테이너, DB 볼륨, 망, 이미지 삭제. 시험 키가 git 이력, 작업 폴더, 컨테이너 기록, 대화 기록에 없음을 확인. 시험 실행기 계정 폴더의 키 파일은 삭제 명령이 막혀 사용자 삭제로 넘김 |
