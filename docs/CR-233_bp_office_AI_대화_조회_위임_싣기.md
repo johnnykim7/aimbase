@@ -215,6 +215,7 @@ bp-office 가 맞출 것: 토큰 발급 때 `connection_ids` 에 AI 도우미 �
 | 10 | AI 가 위임 머리글이나 Authorization 을 직접 쓰면 | 서버가 버리고 위임 값만 싣는다. bp-office 에는 AI 가 쓴 값이 가지 않는다 | 저장 대기 |
 | 11 | 브라우저가 고정 목록 밖 연결이나 다른 도구 방식을 보내면 | 403 `widget_connection_not_allowed`, 400 `widget_override_not_allowed` 이고 대화가 열리지 않는다 | 저장 대기 |
 | 12 | 질문 도중 도구를 실행할 때 Redis 를 읽지 못하면 | 위임 대화인지 알 수 없어 실행 관문은 막지 않는다(위임을 쓰지 않는 모든 대화의 도구가 Redis 때문에 멈추지 않게). 그때 http_request 는 위임을 찾지 못해 위임 대상 연결을 부르지 않으므로 bp-office 의 새 자료는 들어오지 않는다. 질문을 여는 때에는 Redis 가 없으면 401 이라 위임 대화가 시작되지 않는다 | 저장 대기 |
+| 13 | bp-office 가 채팅창 전용 페이지(frame.html) 방식으로 붙이고 Aimbase 주소가 https 가 아니면(개발기 59) | 브라우저가 `Sec-Fetch-Site` 를 붙이지 않아도 Origin 이 Aimbase 자기 주소와 같으면 전용 페이지 요청으로 보고 토큰 출처 대조를 건너뛴다(BIZ-302 보정, 15절). 다른 출처는 그대로 거절 | TC-FRM-007, 008 |
 
 ## 9. 기획서 화면 대조
 
@@ -234,6 +235,7 @@ bp-office 가 맞출 것: 토큰 발급 때 `connection_ids` 에 AI 도우미 �
 | TC-CHT-220 | 위임 대화 도구 상한(API, CLI, 묶음 교집합) |
 | TC-CHT-221 | 위임 대화 요청 칸 막기와 허용 자료 빈 목록 |
 | TC-CHT-222 | 감사 기록, 도구 결과, 로그에 위임 값 없음 |
+| TC-FRM-007, 008 | 토큰 출처 대조에서 Aimbase 자기 주소의 요청 알아보기(15절) |
 
 ### 10.2 통합 시험항목
 
@@ -344,3 +346,11 @@ FlowGuard AIMBASE 새 영역 「bp-office AI 대화 조회 위임」 에 둔다.
 | 5 | 진짜 위임 대화 | bp-office 운영 화면에서 bp-office 창이 확인한다 |
 
 bp-office 창이 운영 주소 `http://bp-office:8224` 와 허용 출처를 같은 값으로 알려 왔다(14:53).
+
+## 15. 개발기 채팅창 전용 페이지 거절 보정
+
+2026-12-10 bp-office 창이 59 의 bp-office 화면(3224)에서 채팅창 전용 페이지 방식으로 질문을 보내면 `POST /api/v1/chat/completions` 가 본문 없는 403 으로 거절된다고 알려 왔다. 같은 토큰의 GET 은 200 이었다.
+
+59 api 기록에 `Widget token origin mismatch, claim='http://59.8.160.12:3224', request='http://59.8.160.12:8280'` 이 남았다. 전용 페이지(8280) 안의 요청은 Origin 이 Aimbase 주소라 토큰의 출처(소비앱)와 다르다. CR-203 은 이 경우를 브라우저가 붙이는 `Sec-Fetch-Site: same-origin` 으로만 알아보는데, 브라우저는 https 와 localhost 주소에만 이 머리글을 붙여 http 주소인 59 에서는 늘 거절됐다. GET 은 같은 출처 요청에 Origin 을 붙이지 않아 대조를 거치지 않았다. 운영(`https://ai.banpoom.co.kr`)은 해당하지 않는다.
+
+사용자 결정(12/10 22:47 「1」)으로 고쳤다. Origin 이 요청 주소(scheme, host, port)와 같으면 Aimbase 가 내준 페이지의 요청으로 보고 대조를 건너뛴다. Origin 은 페이지 스크립트가 바꿀 수 없어 `Sec-Fetch-Site` 와 같은 뜻이다. Origin 을 마음대로 쓸 수 있는 서버 간 요청은 원래 Origin 을 빼면 통과하므로 새로 열리는 길은 없다(BIZ-302, `JwtAuthenticationFilter.isSameOriginRequest`).

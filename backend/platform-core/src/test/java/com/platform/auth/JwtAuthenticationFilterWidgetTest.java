@@ -229,4 +229,45 @@ class JwtAuthenticationFilterWidgetTest {
         assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
         verify(chain).doFilter(request, response);
     }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("TC-FRM-007 Sec-Fetch-Site 가 없어도 Origin 이 이 서버 주소와 같으면 인증된다")
+    void widgetToken_originEqualsServer_withoutFetchSite_authenticates() throws Exception {
+        String token = jwtProvider.generateWidgetToken(
+                "tenant-abc", null, null,
+                List.of("chat:stream"),
+                "http://59.8.160.12:3224", 60L);
+        when(request.getHeader("Authorization")).thenReturn("Bearer " + token);
+        when(request.getHeader("Origin")).thenReturn("http://59.8.160.12:8280");
+        when(request.getHeader("Sec-Fetch-Site")).thenReturn(null);
+        when(request.getScheme()).thenReturn("http");
+        when(request.getServerName()).thenReturn("59.8.160.12");
+        when(request.getServerPort()).thenReturn(8280);
+
+        filter.doFilter(request, response, chain);
+
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        assertThat(auth).isNotNull();
+        assertThat(TenantContext.getTenantId()).isEqualTo("tenant-abc");
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("TC-FRM-008 Sec-Fetch-Site 가 없고 Origin 이 이 서버와 포트만 다르면 거절된다")
+    void widgetToken_originDiffersFromServerPort_withoutFetchSite_rejected() throws Exception {
+        String token = jwtProvider.generateWidgetToken(
+                "tenant-abc", null, null,
+                List.of("chat:stream"),
+                "http://59.8.160.12:3224", 60L);
+        when(request.getHeader("Authorization")).thenReturn("Bearer " + token);
+        when(request.getHeader("Origin")).thenReturn("http://59.8.160.12:3225");
+        when(request.getHeader("Sec-Fetch-Site")).thenReturn(null);
+        when(request.getScheme()).thenReturn("http");
+        when(request.getServerName()).thenReturn("59.8.160.12");
+        when(request.getServerPort()).thenReturn(8280);
+
+        filter.doFilter(request, response, chain);
+
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+        verify(chain).doFilter(request, response);
+    }
 }

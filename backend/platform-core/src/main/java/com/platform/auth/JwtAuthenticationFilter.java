@@ -20,6 +20,7 @@ import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
+import org.springframework.web.cors.CorsUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
@@ -345,7 +346,18 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         return true;
     }
 
+    /**
+     * 브라우저는 https 와 localhost 주소에만 Sec-Fetch-Site 를 붙인다. http 주소(개발기)의 채팅창 전용 페이지 요청도
+     * 알아보도록 Origin 이 이 서버 주소와 같은지도 본다. Origin 은 페이지 스크립트가 바꿀 수 없어 같으면 이 서버가 내준 페이지의 요청이다.
+     */
     private static boolean isSameOriginRequest(HttpServletRequest request) {
-        return "same-origin".equals(request.getHeader("Sec-Fetch-Site"));
+        if ("same-origin".equals(request.getHeader("Sec-Fetch-Site"))) {
+            return true;
+        }
+        try {
+            return request.getHeader("Origin") != null && !CorsUtils.isCorsRequest(request);
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
     }
 }
