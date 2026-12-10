@@ -354,3 +354,13 @@ bp-office 창이 운영 주소 `http://bp-office:8224` 와 허용 출처를 같�
 59 api 기록에 `Widget token origin mismatch, claim='http://59.8.160.12:3224', request='http://59.8.160.12:8280'` 이 남았다. 전용 페이지(8280) 안의 요청은 Origin 이 Aimbase 주소라 토큰의 출처(소비앱)와 다르다. CR-203 은 이 경우를 브라우저가 붙이는 `Sec-Fetch-Site: same-origin` 으로만 알아보는데, 브라우저는 https 와 localhost 주소에만 이 머리글을 붙여 http 주소인 59 에서는 늘 거절됐다. GET 은 같은 출처 요청에 Origin 을 붙이지 않아 대조를 거치지 않았다. 운영(`https://ai.banpoom.co.kr`)은 해당하지 않는다.
 
 사용자 결정(12/10 22:47 「1」)으로 고쳤다. Origin 이 요청 주소(scheme, host, port)와 같으면 Aimbase 가 내준 페이지의 요청으로 보고 대조를 건너뛴다. Origin 은 페이지 스크립트가 바꿀 수 없어 `Sec-Fetch-Site` 와 같은 뜻이다. Origin 을 마음대로 쓸 수 있는 서버 간 요청은 원래 Origin 을 빼면 통과하므로 새로 열리는 길은 없다(BIZ-302, `JwtAuthenticationFilter.isSameOriginRequest`).
+
+2026-12-11 06:08 사용자 06:06 승인으로 origin/dev df1ba705 를 59 에 `./deploy.sh be` 로 올렸다. api 는 정상 기동했고 기동 뒤 ERROR 기록은 0건이다. 임시 소비앱 키로 `http://59.8.160.12:3224` 출처 토큰을 받아(키는 확인 뒤 지움) Sec-Fetch-Site 없이 `http://59.8.160.12:8280` 으로 대화 API 를 불렀다. 목록 밖 연결로 불러 모델 호출 없이 인증 통과 여부만 봤다.
+
+| 순번 | 요청 Origin | 결과 | 판정 |
+|---|---|---|---|
+| 1 | `http://59.8.160.12:8280`(Aimbase 자기 주소, 전용 페이지) | 403 `widget_connection_not_allowed`(인증 통과 뒤 연결 목록 검사) | OK |
+| 2 | `http://59.8.160.12:3224`(토큰 출처, 웹 컴포넌트) | 403 `widget_connection_not_allowed`(인증 통과) | OK |
+| 3 | `http://59.8.160.12:3225`(다른 출처) | 본문 없는 403(출처 대조 거절) | OK |
+
+bp-office 창에 화면에서 전용 페이지 방식으로 다시 확인해 달라고 알렸다.
