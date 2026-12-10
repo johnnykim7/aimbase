@@ -150,7 +150,7 @@ FlowGuard AIMBASE 새 영역 「설치 묶음 첫 준비」 에 둔다. FlowGuar
 |---|---|---|
 | 1 | 1 | `admin`, `tenant`, 실행기 기동(`cli-runner-bp-office` 등록), `api-key`(넣음), `connections`(연결 `cli-runner-bp-office-api`, `-001`, 묶음 `-rr`) 차례로 됨. 두 번째는 모두 건너뜀. Codex 연결과 묶음은 Codex 로그인이 없어 만들지 않음. 통과 |
 | 2 | 2 | 환경변수도 파일도 없으면 멈춤, 1년 토큰 모양 값이면 멈추고 파일을 만들지 않음. 환경변수 없이 파일만 있으면 건너뜀. 파일 권한 600. 통과 |
-| 3 | 3 | 묶음 `-rr` 대화가 실행기 CLI 를 API 키로 띄워 Claude 에 닿음. 시험 키 잔액이 없어 「Credit balance is too low」 로 끝남(가짜 키는 「Invalid API key」). 실제 답과 워크플로우 LLM_CALL 은 잔액 있는 키로 확인해야 한다 |
+| 3 | 3 | 묶음 `-rr` 대화와, 앱 키로 올린 한 단계 워크플로우(LLM_CALL, 묶음 `-rr`, 지시문에 psql 접속)가 실행기 CLI 를 API 키로 띄워 Claude 에 닿음. 시험 키 잔액이 없어 「Credit balance is too low」 로 끝남(가짜 키는 「Invalid API key」). 실제 답과 psql 읽기는 잔액 있는 키로 확인해야 한다 |
 | 4 | 4 | 다른 값으로 `api-key` 하면 「바꿈」, 다음 대화가 새 값을 씀(가짜 키 「Invalid API key」, 되돌리면 「Credit balance is too low」). 통과 |
 | 5 | 5 | 같은 폴더에 1년 토큰 파일을 두면 `api-key` 가 멈춤. 단일 연결 대화 503 `cli_account_auth_conflict:/home/appuser/.claude-accounts/api`, 묶음 대화 503 `connection_group_unavailable`. 통과 |
 | 6 | 6 | 앱 키로 소스 만들기 201, 파일 올리기 200, 문서 지우기 200. 글 넣기 503(RAG 처리 서비스 없음), 소스 지정 검색 503(임베딩 없음). 키 없이 부르면 401. 권한은 통과, 글 넣기와 검색은 7절 3 |
