@@ -4,7 +4,7 @@
 - 요청: lexflow 컨타(lexflow-15546). lexflow 실행맵 `docs/기록/실행맵_백로그_처리.md` 의 Aimbase BL-010 줄
 - 승인 범위: 사용자 2026-12-09 08:10 「순서대로 진행」. 원인 확인, 수정 방향, 로컬 수정과 시험까지. 운영 배포와 운영 DB 쓰기(남은 실행 정리 포함)는 따로 승인을 받는다
 - 출처: 백로그 BL-010 (`docs/CR/BACKLOG.md`). 이 CR 로 옮겼다
-- 상태: 구현 중. 수정 방향 1번과 남은 실행 정리 1번 승인(사용자 2026-12-10 19:20 「2=1」, lexflow 컨타 전달). 운영 배포와 운영 DB 쓰기는 따로 승인을 받는다
+- 상태: 로컬 확인 끝, 운영 배포 승인 대기. 수정 방향 1번과 남은 실행 정리 1번 승인(사용자 2026-12-10 19:20 「2=1」, lexflow 컨타 전달). 운영 배포와 운영 DB 쓰기는 따로 승인을 받는다
 - 작업 가지: `cr235-restart-run-cleanup` (origin/dev 9350ea36 에서 시작)
 
 ## 1. 증상
@@ -127,3 +127,27 @@ CR-216 은 실행 스레드가 살아 있을 때 사용자가 강제 취소한 �
 | 2026-12-10 05:48 | 수정 방향 승인요청 |
 | 2026-12-10 19:20 | 수정 방향 1번, 남은 실행 정리 1번 승인(사용자 「2=1」) |
 | 2026-12-10 19:25 | 설계 캐스케이드와 시험항목 초안(IT-44-001 ~ 007) |
+| 2026-12-10 19:35 | 구현과 단위시험. platform-core workflow, orchestrator, Workflow 컨트롤러 시험 520건 통과(새 8건 포함) |
+| 2026-12-10 19:53 | 로컬 확인 6건 기대대로. 시험 서버를 내리고 확인용 관리자 줄을 지우고 실행기 키를 끔 |
+
+## 8. 로컬 확인 (2026-12-10 19:35 ~ 19:53)
+
+이 작업 폴더의 jar(local, 18235, 둘째 api 18335, Redis 16235), 맥 PG 새 테넌트 `cr235_local`(플랫폼 API 로 만들어 Flyway 가 V102 까지 적용), 느린 응답 서버(17335), 같은 작업 폴더의 실행기 jar(17235, 이름 `cr235-runner`, Claude CLI). 연결 `cr235-slow`(HTTP), `cr235-cli`(anthropic-cli, NATIVE). 워크플로우 `cr235-slow`(http_request 한 단계), `cr235-approve`(HUMAN_INPUT 뒤 http_request). 살아 있음 기록 주기 10초, 시한 30초.
+
+| 시험항목 | 결과 | 본 것 |
+|---|---|---|
+| V102 | 적용 | `cr235_local` 의 `flyway_schema_history` 마지막이 102 성공, `heartbeat_at` timestamptz, 부분 인덱스 `idx_workflow_runs_live` |
+| IT-44-003 | 기대대로 | 90초 단계 동안 15초마다 본 `heartbeat_at` 이 19:41:00, 19:41:10, 19:41:31 로 늘고 상태는 running, 끝난 뒤 completed, error 없음 |
+| IT-44-001 | 기대대로 | 단계 시작 15초 뒤 api 를 kill -9. 직후 running, `heartbeat_at` 19:43:42. 19:44:41 다시 켜고 10초 뒤(19:44:51) failed, `error` `{reason: heartbeat_lost, step: slow, last_heartbeat_at: 10:43:42Z, message}`, 단계 기록 STEP_FAILED 1줄, 실행 상세 단계 상태 failed |
+| IT-44-006 | 기대대로 | 승인 대기 60초 뒤와 api 재기동 뒤에도 pending_approval, error 없음. 승인하자 `heartbeat_at` 이 승인 시각 19:47:42 로 쓰였고, 40초 단계(시한 30초보다 김)가 돌아 completed |
+| IT-44-002 | 기대대로 | 재기동 뒤 새 실행(5초 단계)이 completed, 단계 결과에 느린 응답 서버의 200 응답, STEP_FAILED 없음 |
+| IT-44-004 | 기대대로 | 같은 DB 의 둘째 api 를 띄운 채 첫째에서 90초 실행. 15초마다 running 이고 기록이 시한 안, 끝난 뒤 completed. 둘째 기록에 그 실행을 닫은 줄 0 |
+| IT-44-005 | 기대대로 | 채팅 응답 중(RUNNING) api 를 kill -9. 19:52:26 다시 켜고 10초 뒤 FAILED, `error.reason` heartbeat_lost, 단계 기록 없음. 첫 회는 답이 종료 전에 끝나 질문을 늘려 다시 했다 |
+| IT-44-007 | 기대대로 | 단위시험 RunLivenessSweeperTest 7건, WorkflowEngineHeartbeatTest 1건 통과 |
+
+확인하며 본 것
+
+- 기동 뒤 내장 도구(http_request) 등록이 Started 뒤 3분 30초 남짓 걸렸다. 그 전 실행은 「알 수 없는 도구」 로 실패해 시험항목 사전 상태에 등록 줄을 본 뒤 시작한다고 적었다
+- 맥 로컬 DB 에는 V102 를 받지 않은 테넌트가 여럿이라 감시기가 주기마다 그 테넌트 조회 실패 경고를 남겼다. 운영 59 는 api 기동 때 모든 테넌트에 마이그레이션이 돌아(10개 모두 지금 V101) 배포 뒤에는 남지 않는다
+- 로컬 감시기는 같은 맥 DB 를 쓰는 다른 창의 로컬 api 실행도 닫을 수 있어, 시험 동안만 띄우고 바로 내렸다
+

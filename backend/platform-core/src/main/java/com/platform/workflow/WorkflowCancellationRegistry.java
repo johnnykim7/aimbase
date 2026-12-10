@@ -76,6 +76,16 @@ public class WorkflowCancellationRegistry {
         return activeRuns.contains(runId);
     }
 
+    /**
+     * CR-235 BIZ-352: 이 서버에서 실행 스레드가 도는 run 과 그 아래에서 도는 하위 워크플로우 자식 run.
+     * 살아 있음 기록을 고칠 대상이고, 감시기가 닫지 않을 대상이다.
+     */
+    public Set<String> liveRunIds() {
+        Set<String> out = new java.util.HashSet<>(activeRuns);
+        out.addAll(parentOf.keySet());
+        return out;
+    }
+
     /** CR-216: 하위 워크플로우의 자식 run 을 부모 run 에 잇는다. */
     public void linkChild(String childRunId, String parentRunId) {
         if (childRunId != null && parentRunId != null && !childRunId.equals(parentRunId)) {

@@ -38,6 +38,8 @@ public class ChatRunRecorder {
 
     private final WorkflowRunRepository workflowRunRepository;
     private final com.platform.workflow.event.WorkflowRunEventRecorder eventRecorder;
+    /** CR-235 BIZ-352: 이 서버에서 응답 중인 채팅 run. 살아 있음 기록을 고칠 대상이고 감시기가 닫지 않을 대상이다. */
+    private final java.util.Set<UUID> live = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     public ChatRunRecorder(WorkflowRunRepository workflowRunRepository,
                            com.platform.workflow.event.WorkflowRunEventRecorder eventRecorder) {
@@ -82,6 +84,7 @@ public class ChatRunRecorder {
                     "connection_id", connectionId != null ? connectionId : "",
                     "model", model != null ? model : ""));
             WorkflowRunEntity saved = workflowRunRepository.save(run);
+            live.add(saved.getId());
             return saved.getId();
         } catch (Exception e) {
             log.warn("채팅 run 생성 실패 (기록만 생략, 채팅은 계속): session={}, {}", sessionId, e.getMessage());
@@ -99,8 +102,14 @@ public class ChatRunRecorder {
         finish(runId, STATUS_FAILED, errorMessage);
     }
 
+    /** CR-235: 이 서버에서 응답 중인 채팅 run 들. */
+    public java.util.Set<UUID> liveRunIds() {
+        return java.util.Set.copyOf(live);
+    }
+
     private void finish(UUID runId, String status, String errorMessage) {
         if (runId == null) return;
+        live.remove(runId);
         try {
             workflowRunRepository.findById(runId).ifPresent(run -> {
                 run.setStatus(status);

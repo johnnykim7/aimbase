@@ -46,6 +46,13 @@ public class WorkflowRunEntity {
     @Column(name = "completed_at")
     private OffsetDateTime completedAt;
 
+    /**
+     * CR-235 BIZ-352: 실행을 돌리는 서버가 살아 있음을 마지막으로 기록한 시각. 기록과 감시는 조건부 갱신으로만 쓴다.
+     * 실행 스레드가 들고 있는 엔티티를 저장할 때 다른 서버가 쓴 값을 옛 값으로 덮지 않게 읽기 전용으로 둔다.
+     */
+    @Column(name = "heartbeat_at", insertable = false, updatable = false)
+    private OffsetDateTime heartbeatAt;
+
     /** CR-058: 서브워크플로우 실행 시 부모 run 참조. NULL = 최상위. */
     @Column(name = "parent_run_id")
     private UUID parentRunId;
@@ -83,6 +90,8 @@ public class WorkflowRunEntity {
     public void setStartedAt(OffsetDateTime startedAt) { this.startedAt = startedAt; }
     public OffsetDateTime getCompletedAt() { return completedAt; }
     public void setCompletedAt(OffsetDateTime completedAt) { this.completedAt = completedAt; }
+    public OffsetDateTime getHeartbeatAt() { return heartbeatAt; }
+    public void setHeartbeatAt(OffsetDateTime heartbeatAt) { this.heartbeatAt = heartbeatAt; }
     public UUID getParentRunId() { return parentRunId; }
     public void setParentRunId(UUID parentRunId) { this.parentRunId = parentRunId; }
     public String getParentStepId() { return parentStepId; }
