@@ -46,20 +46,20 @@ public interface WorkflowRunRepository extends JpaRepository<WorkflowRunEntity, 
 
     void deleteByWorkflowId(String workflowId);
 
-    /** CR-235 BIZ-352: 이 서버에서 도는 진행 중 실행의 살아 있음 기록을 고친다. 끝난 실행은 건드리지 않는다. */
+    /** CR-235 BIZ-353: 이 서버에서 도는 진행 중 실행의 살아 있음 기록을 고친다. 끝난 실행은 건드리지 않는다. */
     @Modifying
     @Transactional
     @Query(value = "UPDATE workflow_runs SET heartbeat_at = :at WHERE id IN (:ids) AND status IN ('running', 'RUNNING')",
             nativeQuery = true)
     int touchHeartbeat(@Param("ids") Collection<UUID> ids, @Param("at") OffsetDateTime at);
 
-    /** CR-235 BIZ-353: 살아 있음 기록(비었으면 시작 시각)이 기준 시각보다 오래된 진행 중 실행. */
+    /** CR-235 BIZ-354: 살아 있음 기록(비었으면 시작 시각)이 기준 시각보다 오래된 진행 중 실행. */
     @Query(value = "SELECT * FROM workflow_runs WHERE status IN ('running', 'RUNNING') "
             + "AND COALESCE(heartbeat_at, started_at) < :cutoff", nativeQuery = true)
     List<WorkflowRunEntity> findStaleRunning(@Param("cutoff") OffsetDateTime cutoff);
 
     /**
-     * CR-235 BIZ-353: 조회 때 상태 그대로이고 기록이 여전히 오래됐을 때만 끝 상태로 닫는다. 그 사이 실행 스레드나
+     * CR-235 BIZ-354: 조회 때 상태 그대로이고 기록이 여전히 오래됐을 때만 끝 상태로 닫는다. 그 사이 실행 스레드나
      * 강제 취소가 먼저 쓴 끝 상태, 다시 살아난 기록은 덮지 않는다. 반환은 바꾼 행 수.
      */
     @Modifying

@@ -293,7 +293,7 @@ aimbase:
     approval-timeout:
       sweep-ms: ${AIMBASE_WORKFLOW_APPROVAL_TIMEOUT_SWEEP_MS:60000}
       initial-delay-ms: ${AIMBASE_WORKFLOW_APPROVAL_TIMEOUT_INITIAL_DELAY_MS:30000}
-    # CR-235 진행 중 실행의 살아 있음 기록 주기와 끊겼다고 보는 시한(BIZ-352, BIZ-353). 시한은 주기의 3배 이상
+    # CR-235 진행 중 실행의 살아 있음 기록 주기와 끊겼다고 보는 시한(BIZ-353, BIZ-354). 시한은 주기의 3배 이상
     run-liveness:
       heartbeat-ms: ${AIMBASE_WORKFLOW_RUN_LIVENESS_HEARTBEAT_MS:60000}
       stale-ms: ${AIMBASE_WORKFLOW_RUN_LIVENESS_STALE_MS:300000}

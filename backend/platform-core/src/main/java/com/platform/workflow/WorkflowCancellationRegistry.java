@@ -77,7 +77,7 @@ public class WorkflowCancellationRegistry {
     }
 
     /**
-     * CR-235 BIZ-352: 이 서버에서 실행 스레드가 도는 run 과 그 아래에서 도는 하위 워크플로우 자식 run.
+     * CR-235 BIZ-353: 이 서버에서 실행 스레드가 도는 run 과 그 아래에서 도는 하위 워크플로우 자식 run.
      * 살아 있음 기록을 고칠 대상이고, 감시기가 닫지 않을 대상이다.
      */
     public Set<String> liveRunIds() {

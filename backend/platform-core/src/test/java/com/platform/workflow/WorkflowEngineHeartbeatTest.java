@@ -25,7 +25,7 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-@DisplayName("승인 뒤 다시 도는 실행의 살아 있음 기록 (CR-235, BIZ-352)")
+@DisplayName("승인 뒤 다시 도는 실행의 살아 있음 기록 (CR-235, BIZ-353)")
 class WorkflowEngineHeartbeatTest {
 
     @SuppressWarnings("unchecked")

@@ -3212,7 +3212,7 @@ CR-074(NAT 우회) 통합 후 위젯에서 채팅 호출 시 헤더 매번 명�
 - **영향 모듈**: 테넌트 마이그레이션(`workflow_runs.heartbeat_at`), 워크플로우 감시기(신규), `WorkflowCancellationRegistry`, `ChatRunRecorder`, `WorkflowRunRepository`
 - **영향도**: Medium (테넌트 표 칸 추가. API 경로와 응답 칸은 그대로이고 `error.reason` 값 하나가 늘어난다)
 - **영향 범위**: 모든 테넌트의 워크플로우 실행과 채팅 실행. 실행 상태를 읽는 소비앱(LexFlow 등)
-- **영향 설계서**: T1-1 v7.43(PRD-043), T1-3 v5.48(BIZ-352, 353), T1-5 v1.8(running 에서 failed 전이), T1-7 v3.55, T3-1 v4.40(workflow_runs.heartbeat_at), T3-5 v4.53(TC-RUNLIVE-001 ~ 008), 시험항목 IT-44-001 ~ 007(FlowGuard AIMBASE 영역 44), API 가이드 v3.53.1, 운용 가이드 v3.57.0. T1-6, T1-10, T2-1, T2-2, T3-2, T3-3, T3-4 영향 없음(이벤트 계약, 새 화면 이름, 라이브러리, 구현 규약, API 경로, 화면 변화 없음)
+- **영향 설계서**: T1-1 v7.44(PRD-043), T1-3 v5.49(BIZ-354, 354), T1-5 v1.8(running 에서 failed 전이), T1-7 v3.56, T3-1 v4.40(workflow_runs.heartbeat_at), T3-5 v4.54(TC-RUNLIVE-001 ~ 008), 시험항목 IT-44-001 ~ 007(FlowGuard AIMBASE 영역 44), API 가이드 v3.53.2, 운용 가이드 v3.58.0. T1-6, T1-10, T2-1, T2-2, T3-2, T3-3, T3-4 영향 없음(이벤트 계약, 새 화면 이름, 라이브러리, 구현 규약, API 경로, 화면 변화 없음)
 - **상태**: 진행중 (2026-12-10 설계 캐스케이드, 구현 전)
 
 ## CR 후보 (발번 전)

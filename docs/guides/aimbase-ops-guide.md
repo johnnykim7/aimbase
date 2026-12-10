@@ -1,6 +1,6 @@
 # Aimbase 운용 가이드
 
-> **v3.57.0** | 2026-12-10 | Aimbase v8.18.0 기준
+> **v3.58.0** | 2026-12-10 | Aimbase v8.18.0 기준
 
 Aimbase 플랫폼을 운영하기 위한 관리자 가이드입니다.
 소비앱 연동은 [aimbase-api-guide.md](aimbase-api-guide.md)를 참조하세요.
@@ -2593,8 +2593,8 @@ psql -U platform -h localhost -p 5432 aimbase_master \
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.58.0 | 2026-12-10 | **CR-235 api 재기동 뒤 남은 run 정리** (§ 장애 대응, 설정값). 진행 중 run 의 살아 있음 기록과 5분 끊긴 run 을 `failed`(`heartbeat_lost`)로 닫는 감시기, 설정 2개 |
 | v3.57.0 | 2026-12-10 | **CR-237 API 키만 있는 설치** (bp-office 실행기 절). 실행기 계정 폴더 `api-key.json`, 설치 단계 `api-key`(`CLAUDE_API_KEY`), `connections` 의 API 키 계정, 충돌 오류 `cli_account_auth_conflict`, 빈 Aimbase 첫 준비 순서 |
-| v3.57.0 | 2026-12-10 | **CR-235 api 재기동 뒤 남은 run 정리** (§ 장애 대응, 설정값). 진행 중 run 의 살아 있음 기록과 5분 끊긴 run 을 `failed`(`heartbeat_lost`)로 닫는 감시기, 설정 2개 |
 | v3.56.0 | 2026-12-10 | **CR-233 위젯 조회 위임** (§ 2-26). 위임 대상 HTTP 연결 config `delegation`(머리글, 방법)과 AI 도우미 연결 조건(API 연결 또는 `tool_mode` `AIMBASE` Claude CLI 연결, `exposed_tools` `http_request`) |
 | v3.55.0 | 2026-12-09 | **CR-231 운영 bp-office 실행기** (§ 2-10). chaws 실행기 `aimbase-agent-bp-office`(Claude CLI 와 Codex CLI), 연결 묶음 `cli-runner-bp-office-rr`, `cli-runner-bp-office-codex`, 연결 `cli-runner-bp-office-001`, 설치 스크립트 대상 `bp-office` 와 단계 `codex-login` |
 | v3.54.1 | 2026-12-05 | **CR-226 단계 첨부 PDF 전체 전달**. 워크플로우 단계 첨부 행에 PDF 상한 설정 세 개와 실패 머리, 실행 기록 `[첨부]` 줄의 쪽 수와 글자 수 |

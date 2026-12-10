@@ -557,7 +557,7 @@ public class WorkflowEngine {
         run.setStepResults(stepResults);
         run.setStatus("running");
         workflowRunRepository.save(run);
-        // CR-235 BIZ-352: 승인을 기다리는 동안 기록이 멈춰 있었다. 다른 서버의 감시기가 다시 도는 run 을 닫지 않게 지금 시각으로 쓴다
+        // CR-235 BIZ-353: 승인을 기다리는 동안 기록이 멈춰 있었다. 다른 서버의 감시기가 다시 도는 run 을 닫지 않게 지금 시각으로 쓴다
         workflowRunRepository.touchHeartbeat(List.of(run.getId()), OffsetDateTime.now());
 
         WorkflowEntity workflowEntity = workflowRepository.findById(run.getWorkflowId())

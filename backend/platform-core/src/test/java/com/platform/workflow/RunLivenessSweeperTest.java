@@ -41,7 +41,7 @@ import static org.mockito.Mockito.when;
  * 저장소는 테넌트별 행 목록을 들고 실제 SQL 과 같은 조건으로 답하는 가짜다. 진행 중 상태와 기록 시각 조건 자체는
  * 로컬 DB 에서 시험항목 IT-44-001 ~ 006 으로 본다.
  */
-@DisplayName("진행 중 실행의 살아 있음 기록과 끊긴 실행 정리 (CR-235, BIZ-352, BIZ-353)")
+@DisplayName("진행 중 실행의 살아 있음 기록과 끊긴 실행 정리 (CR-235, BIZ-353, BIZ-354)")
 class RunLivenessSweeperTest {
 
     private static final OffsetDateTime NOW = OffsetDateTime.of(2026, 12, 10, 10, 0, 0, 0, ZoneOffset.UTC);

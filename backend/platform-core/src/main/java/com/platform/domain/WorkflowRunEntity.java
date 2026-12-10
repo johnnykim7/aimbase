@@ -47,7 +47,7 @@ public class WorkflowRunEntity {
     private OffsetDateTime completedAt;
 
     /**
-     * CR-235 BIZ-352: 실행을 돌리는 서버가 살아 있음을 마지막으로 기록한 시각. 기록과 감시는 조건부 갱신으로만 쓴다.
+     * CR-235 BIZ-353: 실행을 돌리는 서버가 살아 있음을 마지막으로 기록한 시각. 기록과 감시는 조건부 갱신으로만 쓴다.
      * 실행 스레드가 들고 있는 엔티티를 저장할 때 다른 서버가 쓴 값을 옛 값으로 덮지 않게 읽기 전용으로 둔다.
      */
     @Column(name = "heartbeat_at", insertable = false, updatable = false)

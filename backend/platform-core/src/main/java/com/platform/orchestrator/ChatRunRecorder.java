@@ -38,7 +38,7 @@ public class ChatRunRecorder {
 
     private final WorkflowRunRepository workflowRunRepository;
     private final com.platform.workflow.event.WorkflowRunEventRecorder eventRecorder;
-    /** CR-235 BIZ-352: 이 서버에서 응답 중인 채팅 run. 살아 있음 기록을 고칠 대상이고 감시기가 닫지 않을 대상이다. */
+    /** CR-235 BIZ-353: 이 서버에서 응답 중인 채팅 run. 살아 있음 기록을 고칠 대상이고 감시기가 닫지 않을 대상이다. */
     private final java.util.Set<UUID> live = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     public ChatRunRecorder(WorkflowRunRepository workflowRunRepository,

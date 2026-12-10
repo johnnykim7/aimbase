@@ -146,7 +146,7 @@ stateDiagram-v2
 - **진입 조건**: 워크플로우 실행 요청 / 승인 후 재개
 - **허용 다음 상태**: `pending_approval`, `completed`, `failed`
 - **관련 기능 ID**: PRD-043
-- **비고**: 실행 스레드는 그 실행을 시작한 서버 안에만 있다. 그 서버가 `heartbeat_at` 을 고치고(BIZ-352), 서버가 내려가 기록이 끊기면 감시기가 `failed`(사유 `heartbeat_lost`)로 닫는다(BIZ-353) [CR-235]
+- **비고**: 실행 스레드는 그 실행을 시작한 서버 안에만 있다. 그 서버가 `heartbeat_at` 을 고치고(BIZ-353), 서버가 내려가 기록이 끊기면 감시기가 `failed`(사유 `heartbeat_lost`)로 닫는다(BIZ-354) [CR-235]
 
 ### pending_approval | 승인 대기
 - **설명**: HUMAN_INPUT 스텝에서 승인을 기다리는 상태
