@@ -1,6 +1,6 @@
 # Aimbase 운용 가이드
 
-> **v3.56.0** | 2026-12-10 | Aimbase v8.18.0 기준
+> **v3.57.0** | 2026-12-10 | Aimbase v8.18.0 기준
 
 Aimbase 플랫폼을 운영하기 위한 관리자 가이드입니다.
 소비앱 연동은 [aimbase-api-guide.md](aimbase-api-guide.md)를 참조하세요.
@@ -616,6 +616,16 @@ ssh -t therecommerce@59.8.160.12 'cd /home/therecommerce/aimbase && bash build/c
 5. 사람: Claude 계정 1년 토큰 `bootstrap token bp-office <계정>`, Codex 로그인 `bootstrap codex-login bp-office`(둘 다 `ssh -t`. Codex 는 찍힌 주소와 코드를 브라우저에 넣고 ChatGPT 구독 계정으로 로그인한다)
 6. `bootstrap connections bp-office`: 1 의 표. Codex 로그인 파일이 없으면 Codex 연결은 건너뛰고 안내를 찍는다. 로그인 뒤 다시 돌린다
 7. `bootstrap smoke bp-office`: 실행기에서 `postgres:5432` 가 닿는지(비밀번호 없이 포트만), 소비앱 키로 워크플로우와 지식 소스 목록이 200 인지, 두 묶음이 대화에 답하는지
+
+**API 키만 있는 설치 [CR-237]**: Claude 구독 계정 로그인 없이 Claude API 키만 있는 설치(bp-office 설치 묶음 등)는 5 의 1년 토큰 대신 API 키를 실행기 계정 폴더에 넣는다. 실행기는 계정 폴더의 `api-key.json` 을 읽어 CLI 를 그 키로 띄우므로 연결, 묶음, 도구 방식, 서버 도구 통로, 회사 시스템 읽기가 1년 토큰 계정과 같다. 한 계정 폴더에 `oauth-token.json` 과 `api-key.json` 을 함께 두면 실행기가 `cli_account_auth_conflict` 로 거절한다.
+
+1. 설치 설정 파일의 `CLAUDE_API_KEY` 를 환경으로 읽어 `bootstrap api-key bp-office` 를 친다(예: `set -a; . <설치 설정 파일>; set +a; bash build/chaws-bootstrap.sh api-key bp-office`). 값을 명령 인자에 쓰지 않는다. 계정 폴더 이름은 `API_KEY_ACCOUNT`(기본 `api`)
+2. `bootstrap connections bp-office`: 계정 `api` 로 `cli-runner-bp-office-api`, `-001`, 묶음 `-rr` 이 생긴다. 1년 토큰 계정도 있으면 모두 묶음에 들고 번갈아 쓴다. 한쪽만 쓰려면 `ACCOUNTS` 로 준다
+3. 키를 바꿀 때는 새 값으로 1 을 다시 친다. 떠 있는 CLI 는 다음에 새로 띄울 때 새 키를 쓴다
+
+GPT 작업(묶음 `-codex`)은 Codex 로그인이 있어야 돈다. Claude API 키만으로는 돌지 않는다. 관리 화면의 1년 토큰 칸은 API 키 계정 폴더를 「토큰 없음」 으로 보이고 만료 알림을 보내지 않는다.
+
+빈 Aimbase 에서 처음 세우는 순서: api 기동, `admin`, `tenant`, 실행기 기동, `api-key`, (있으면 `token`, `codex-login`), `connections`, `smoke`. 다시 불러도 이미 된 일은 건너뛴다.
 
 **프로세스 상한**: Claude 프로세스 3(`AIMBASE_RUNNER_MAX_PROCESSES`), Codex 프로세스 2(`AIMBASE_RUNNER_CODEX_MAX_PROCESSES`), 메모리 한도 3GB. 이 실행기만 다시 올릴 때는 `CHAWS_COMMIT=<커밋> ./deploy.sh chaws-agent-bp-office` 를 씁니다.
 
@@ -2580,6 +2590,7 @@ psql -U platform -h localhost -p 5432 aimbase_master \
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.57.0 | 2026-12-10 | **CR-237 API 키만 있는 설치** (bp-office 실행기 절). 실행기 계정 폴더 `api-key.json`, 설치 단계 `api-key`(`CLAUDE_API_KEY`), `connections` 의 API 키 계정, 충돌 오류 `cli_account_auth_conflict`, 빈 Aimbase 첫 준비 순서 |
 | v3.56.0 | 2026-12-10 | **CR-233 위젯 조회 위임** (§ 2-26). 위임 대상 HTTP 연결 config `delegation`(머리글, 방법)과 AI 도우미 연결 조건(API 연결 또는 `tool_mode` `AIMBASE` Claude CLI 연결, `exposed_tools` `http_request`) |
 | v3.55.0 | 2026-12-09 | **CR-231 운영 bp-office 실행기** (§ 2-10). chaws 실행기 `aimbase-agent-bp-office`(Claude CLI 와 Codex CLI), 연결 묶음 `cli-runner-bp-office-rr`, `cli-runner-bp-office-codex`, 연결 `cli-runner-bp-office-001`, 설치 스크립트 대상 `bp-office` 와 단계 `codex-login` |
 | v3.54.1 | 2026-12-05 | **CR-226 단계 첨부 PDF 전체 전달**. 워크플로우 단계 첨부 행에 PDF 상한 설정 세 개와 실패 머리, 실행 기록 `[첨부]` 줄의 쪽 수와 글자 수 |
