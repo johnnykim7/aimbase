@@ -11,7 +11,7 @@
 - 규칙: BIZ-345 ~ BIZ-351
 - 단위시험: TC-CHT-215 ~ TC-CHT-222
 - 번호 대역: 다른 가지가 PRD-686, BIZ-341, TC-CHT-209 까지 쓰고 있어(12/10 모든 가지 확인) PRD-690, BIZ-345, TC-CHT-215 부터 잡았다
-- 상태: 설계중
+- 상태: 운영 반영 (2026-12-10 14:51 운영 chaws api, main 3577a7bd). bp-office 운영 확인 대기
 
 ## 1. 범위
 
@@ -189,8 +189,8 @@ bp-office 요청서 5절에 이 순서로 회신한다. 연결 번호와 주소�
 |---|---|---|
 | 1 | 칸 이름과 모양, 판 | 3.1 의 `connection_ids`, `delegation.connection_id`, `delegation.value`. 판 1. 머리글 이름은 bp-office 가 보내지 않고 Aimbase 의 대상 연결 설정에 둔다 |
 | 2 | 어느 도구로, CLI 실행기 연결도 같은지 | http_request. 서버에서 실행되어 API, CLI 연결이 같다. CLI 연결은 `tool_mode` `AIMBASE` 여야 위임 토큰이 발급된다 |
-| 3 | AI 도우미 연결 번호(개발기, 운영) | 개발기 `bp-office-ai-assistant`(Claude CLI, bp-office 실행기, `tool_mode` `AIMBASE`, 노출 도구 http_request 하나, DB 접속 정보 없음). 위임 대상 연결 `bp-office-api`. 운영 chaws 는 반영 승인 뒤 |
-| 4 | 허용 출처, 브라우저용 주소, bp-office 에 닿는 주소 | 개발기 허용 출처 `http://59.8.160.12:3224`. 브라우저 주소 `http://59.8.160.12:8280`(api 가 위젯 스크립트, `frame.html`, 대화 API 를 바로 준다. 3200 은 관리 화면이라 위젯 경로에 관리 화면 HTML 이 온다), 위젯 스크립트 `/widget/v1/aimbase-chat.umd.global.js`, 연결 요소 `/widget/v1/aimbase-chat-frame.js`. Aimbase 가 부르는 bp-office API `http://bp-office-api:8224`(bp-office-api 가 `aimbase_default` 망에 들어와야 닿는다, 13절). 운영 chaws 는 반영 승인 뒤 |
+| 3 | AI 도우미 연결 번호(개발기, 운영) | 개발기 `bp-office-ai-assistant`(Claude CLI, bp-office 실행기, `tool_mode` `AIMBASE`, 노출 도구 http_request 하나, DB 접속 정보 없음). 위임 대상 연결 `bp-office-api`. 운영 chaws 도 같은 이름 `bp-office-ai-assistant`(실행기 `cli-runner-bp-office`, 계정 폴더 work01, 모델 `claude-opus-5-5`, 지시문 7bbcb083 판 2492자)와 위임 대상 연결 `bp-office-api` |
+| 4 | 허용 출처, 브라우저용 주소, bp-office 에 닿는 주소 | 개발기 허용 출처 `http://59.8.160.12:3224`. 브라우저 주소 `http://59.8.160.12:8280`(api 가 위젯 스크립트, `frame.html`, 대화 API 를 바로 준다. 3200 은 관리 화면이라 위젯 경로에 관리 화면 HTML 이 온다), 위젯 스크립트 `/widget/v1/aimbase-chat.umd.global.js`, 연결 요소 `/widget/v1/aimbase-chat-frame.js`. Aimbase 가 부르는 bp-office API `http://bp-office-api:8224`(bp-office-api 가 `aimbase_default` 망에 들어와야 닿는다, 13절). 운영 허용 출처 `https://office.voomerang.kr`. 운영 브라우저 주소 `https://ai.banpoom.co.kr`(위젯 경로와 대화 API 를 api 로 넘긴다). Aimbase 가 부르는 운영 bp-office API `http://bp-office:8224`(운영 bp-office 는 `aimbase-apps` 망에 있다). 운영 bp-office 서버가 토큰을 받을 주소는 같은 망의 `http://aimbase-api:8080` |
 | 5 | CR 번호 | aimbase CR-233 |
 
 토큰 발급은 소비앱 키 `X-API-Key` 와 `X-Tenant-Id: bp_office` 머리글을 함께 보낸다.
@@ -322,3 +322,25 @@ FlowGuard AIMBASE 새 영역 「bp-office AI 대화 조회 위임」 에 둔다.
 07:25 bp-office 창이 진짜 위임으로 59 3224 화면에서 AI 도우미가 catalog, tasks 를 불러 둘 다 200 인 것을 확인했다. 같은 때 지시문을 bp-office 7bbcb083 판(2492자, 상태를 코드 대신 화면 이름으로 말하기, 날짜 적는 형식)으로 바꿨다.
 
 반영 중 본 기존 결함: 플랫폼 설정을 바꿀 때 남기는 감사 기록이 master DB 에 `audit_logs` 표가 없어 저장되지 않는다(설정 변경 자체는 됨). 이 CR 과 무관하다.
+
+## 14. 운영 chaws 반영 결과
+
+사용자 승인(2026-12-10 14:47 /전승) 뒤 반영했다.
+
+| 순번 | 한 일 | 결과 |
+|---|---|---|
+| 1 | main 옮겨 싣기 | dev 에는 main 에 없는 다른 CR 커밋이 있어 main 에서 `cr233-release` 가지를 내 소스 커밋 c451fe54, 64cd36de 의 소스만 옮김(설계 문서는 dev 에 둠). 관련 단위시험 131건 통과. PR #24 병합(main 3577a7bd) |
+| 2 | 운영 api | `CHAWS_COMMIT=origin/main ./deploy.sh chaws-be`. 반영 전 api 는 main 30f15ba6 이라 이번에 더해진 것은 CR-233 뿐. healthy, 되돌릴 이미지 `aimbase-api:pre-20261210-145113` |
+| 3 | 위임 대상 연결 | `bp-office-api` 201. `baseUrl` `http://bp-office:8224`, 위임 머리글 `X-Office-Delegation`, GET 만 |
+| 4 | AI 도우미 연결 | `bp-office-ai-assistant` 201. Claude CLI, 실행기 `cli-runner-bp-office`, 계정 폴더 work01, 모델 `claude-opus-5-5`(운영 bp-office 연결과 같음), `tool_mode` `AIMBASE`, 노출 도구 http_request 하나, 지시문 7bbcb083 판 2492자(원문과 같음) |
+| 5 | 허용 출처 | `widget.allowed-origins` 에 `https://office.voomerang.kr` 추가, 설정 캐시 비움. 지금 값 `https://admin.banpoom.co.kr,https://office.voomerang.kr` |
+
+| 순번 | 확인 | 결과 |
+|---|---|---|
+| 1 | api 기동 뒤 오류 | ERROR 2줄. 둘 다 허용 출처를 바꿀 때 남기는 감사 기록 저장 실패(`relation "audit_logs" does not exist`, BL-008). 설정 변경은 됨 |
+| 2 | Aimbase api 에서 bp-office 닿음 | api 컨테이너에서 `GET http://bp-office:8224/api/v1/ai-chat/catalog` 가 위임 없이 401. 이름이 풀리고 bp-office 가 응답함 |
+| 3 | 브라우저 주소 | `https://ai.banpoom.co.kr/widget/v1/aimbase-chat.umd.global.js`, `aimbase-chat-frame.js` 모두 200 text/javascript |
+| 4 | 허용 출처 | `https://ai.banpoom.co.kr/api/v1/chat/completions` 사전 확인 요청이 출처 `https://office.voomerang.kr` 에 200 과 허용 머리글, 다른 출처에 403 |
+| 5 | 진짜 위임 대화 | bp-office 운영 화면에서 bp-office 창이 확인한다 |
+
+bp-office 창이 운영 주소 `http://bp-office:8224` 와 허용 출처를 같은 값으로 알려 왔다(14:53).
