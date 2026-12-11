@@ -81,9 +81,24 @@ public class ToolRegistry {
         return builtinsRegistered;
     }
 
-    /** CR-110: 해당 도구 이름이 builtin(서버 내장) 인지. 외부 MCP 도구는 false → 노출 정책 미적용. */
+    /**
+     * CR-110: 해당 도구 이름이 builtin(서버 내장) 인지. 외부 MCP 도구는 false → 노출 정책 미적용.
+     * CR-240: 플랫폼 사이드카 도구({@link #registerPlatformTool})도 여기 들어 내장 도구와 같이 정책을 받는다.
+     */
     private boolean isBuiltinName(String name) {
         return builtinNames.contains(name);
+    }
+
+    /**
+     * CR-240: aimbase 가 띄우는 사이드카(rag-pipeline) 도구 등록. 소비앱이 자기 도구를 올리는 외부 MCP·원격
+     * 도구와 달리 플랫폼 자신의 도구이므로 내장 도구와 같은 {@code mcp.cli-exposed-tools} 허용 목록을 따른다.
+     * 허용 목록에 없으면 AI 실행(CLI, API 경로)에 실리지 않고, 워크플로우 TOOL_CALL 처럼 이름으로 바로 부르는
+     * 경로({@link #execute})에서는 그대로 쓸 수 있다. 사이드카를 켠 것만으로 검색 도구가 에이전트에 붙어
+     * 소비앱이 고르지 않은 지식 소스를 뒤지는 일을 막는다.
+     */
+    public void registerPlatformTool(ToolExecutor executor) {
+        builtinNames.add(executor.getDefinition().name());
+        register(executor);
     }
 
     /**

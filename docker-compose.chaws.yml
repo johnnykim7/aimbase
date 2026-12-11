@@ -1,7 +1,7 @@
 # 운영 3PL 서버 chaws(3.39.94.112, /home/ubuntu/aimbase) 의 회사용 Aimbase compose(CR-162). ./deploy.sh chaws* 가 서버의 docker-compose.yml 로 올린다.
 # 서버에서 고치지 않는다. 고칠 일이 있으면 이 파일을 고치고 배포한다.
 # 같은 서버에 운영 3PL 컨테이너가 돌아 모든 컨테이너에 메모리 한도를 두고, 호스트 포트는 127.0.0.1 에만 연다.
-# DB 와 Redis 는 운영 bp-postgres, bp-redis 와 나눈다. 문서 검색(rag-pipeline)과 스킬 실행 컨테이너는 쓰지 않아 두지 않는다.
+# DB 와 Redis 는 운영 bp-postgres, bp-redis 와 나눈다. 스킬 실행 컨테이너는 쓰지 않아 두지 않는다. 문서 검색 서버(rag-pipeline)는 CR-240 부터 둔다.
 # 비밀값은 서버의 db.env, api.env, agent.env 에 있고 저장소에는 없다. ./deploy.sh chaws-init 이 처음 한 번 만든다.
 name: aimbase
 services:
@@ -49,7 +49,10 @@ services:
       TENANT_DB_PORT: "5432"
       SPRING_REDIS_HOST: redis
       SPRING_REDIS_PORT: "6379"
-      RAG_MCP_ENABLED: "false"
+      # 문서 검색 서버(CR-240). api 는 기동 때 한 번만 붙으므로 rag-pipeline 을 먼저 healthy 로 올린 뒤 api 를 다시 만든다.
+      RAG_MCP_ENABLED: "true"
+      RAG_MCP_URL: http://rag-pipeline:8000
+      RAG_MCP_REQUEST_TIMEOUT_SECONDS: "180"
       ANTHROPIC_CLI_HTTP_TIMEOUT_SECONDS: "660"
       CLAUDE_CODE_WORKING_DIRECTORY: /data/workspace
       AIMBASE_WORKSPACE_BASE: /data/workspace
@@ -395,6 +398,48 @@ services:
       retries: 3
       start_period: 900s
 
+  # 문서 검색 서버(CR-240). bp-office 지식 자료의 글 넣기(ingest-text)와 찾기(search)에 쓴다. ./deploy.sh chaws-rag-pipeline 로 올린다.
+  # 임베딩(bge-m3)은 CPU 로 돌아 운영 3PL 보다 CPU 를 늦게 받고 코어 4개로 묶는다(59 실측: 30만 자 적재에 최대 13.5코어, 메모리 2.2GB).
+  # 모델(2.3GB)은 처음 기동 때 받아 rag-models 에 두고, 받은 뒤에 창구를 연다. DB 계정은 rag.env 에 있고 배포가 db.env 에서 만든다.
+  # 테넌트를 못 구한 호출은 DB_NAME 으로 가는데 aimbase_master 에는 임베딩 표가 없어 다른 테넌트 DB 에 조용히 쓰이지 않고 실패한다.
+  # 서버 도구는 허용 목록(mcp.cli-exposed-tools)을 따르므로 이 서버를 켜도 AI 실행에 검색 도구가 붙지 않는다.
+  rag-pipeline:
+    image: aimbase-rag-pipeline:latest
+    build:
+      context: ./build/python-sidecar
+      dockerfile: Dockerfile
+    init: true
+    restart: unless-stopped
+    command:
+      - sh
+      - -c
+      - python -c 'from sentence_transformers import SentenceTransformer; SentenceTransformer("BAAI/bge-m3")' && exec python -m rag_pipeline.server
+    env_file: rag.env
+    environment:
+      MCP_HOST: "0.0.0.0"
+      MCP_PORT: "8000"
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_NAME: aimbase_master
+      AIMBASE_API_URL: http://api:8080
+      PARSE_DOWNLOAD_TIMEOUT_SEC: "150"
+      PARSE_ALLOWED_ROOTS: /data/workspace,/data/aimbase
+      OMP_NUM_THREADS: "4"
+    volumes:
+      - rag-models:/root/.cache/huggingface
+      - ./aimbase-storage:/data/aimbase
+      - ./workspace:/data/workspace
+    cpus: 4
+    cpu_shares: 256
+    mem_limit: 4g
+    memswap_limit: 4g
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/sse')"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 900s
+
 # bp-wms 가 합류하는 망. ./deploy.sh chaws-init 이 만들고 어느 compose 를 내려도 지워지지 않게 밖에 둔다.
 networks:
   aimbase-apps:
@@ -407,3 +452,4 @@ volumes:
   pgdata:
   redisdata:
   tts-models:
+  rag-models:
