@@ -1,6 +1,6 @@
 # Aimbase 운용 가이드
 
-> **v3.58.0** | 2026-12-10 | Aimbase v8.18.0 기준
+> **v3.59.0** | 2026-12-12 | Aimbase v8.18.0 기준
 
 Aimbase 플랫폼을 운영하기 위한 관리자 가이드입니다.
 소비앱 연동은 [aimbase-api-guide.md](aimbase-api-guide.md)를 참조하세요.
@@ -486,13 +486,14 @@ Claude Code 스킬 묶음(`.skill`, `.zip`)을 그대로 올려 모든 테넌트
 
 ### 2-10. 운영 3PL 서버의 회사용 Aimbase [CR-162]
 
-운영 3PL 서버 chaws(3.39.94.112)의 `/home/ubuntu/aimbase` 에 회사용 Aimbase 가 있습니다. 같은 서버에 운영 3PL 컨테이너가 돌아, DB 와 Redis 는 운영 3PL 것(`bp-postgres`, `bp-redis`)과 나누고 모든 컨테이너에 메모리 한도를 둡니다. compose 정본은 저장소 `docker-compose.chaws.yml` 이고 서버에서 고치지 않습니다. 문서 검색(rag-pipeline)과 스킬 실행 컨테이너는 쓰는 곳이 없어 두지 않습니다.
+운영 3PL 서버 chaws(3.39.94.112)의 `/home/ubuntu/aimbase` 에 회사용 Aimbase 가 있습니다. 같은 서버에 운영 3PL 컨테이너가 돌아, DB 와 Redis 는 운영 3PL 것(`bp-postgres`, `bp-redis`)과 나누고 모든 컨테이너에 메모리 한도를 둡니다. compose 정본은 저장소 `docker-compose.chaws.yml` 이고 서버에서 고치지 않습니다. 스킬 실행 컨테이너는 쓰는 곳이 없어 두지 않습니다. 문서 검색 서버(rag-pipeline)는 CR-240 부터 둡니다(아래 「문서 검색 서버」).
 
 | 컨테이너 | 메모리 한도 | 닿는 곳 |
 |---|---|---|
 | db (pgvector pg16) | 1GB | compose 망 안에서만. master `aimbase_master` 와 테넌트 DB 가 여기 있다 |
 | redis | 256MB(`maxmemory 192mb`, TTL 있는 키부터 비움) | compose 망 안에서만 |
 | api | 2GB | 서버 `127.0.0.1:8280`(맥에서 SSH 터널), 외부 망 `aimbase-apps` 의 `http://aimbase-api:8080` |
+| rag-pipeline(문서 검색 서버, CR-240) | 4GB(코어 4개) | compose 망 안에서만. api 가 `http://rag-pipeline:8000` 으로 부른다 |
 | aimbase-agent(실행기 `cli-runner-bp-wms`, CLI 동시 3개) | 1.5GB | compose 망 안에서만 |
 | aimbase-agent-wes-cs(실행기 `cli-runner-bp-wes-cs`, 테넌트 `bp_wes`, CLI 프로세스 실행기 전체 2개) | 1.5GB | compose 망 안에서만. 운영 3PL DB 는 망 `bp-infra_default` 로 `wes_cs_ai` 계정만 읽는다(CR-173) |
 
@@ -653,6 +654,17 @@ location /api/v1/chat/ {
 location / { return 404; }
 ```
 nginx 가 컨테이너면 `127.0.0.1:8280` 대신 망 `aimbase-apps` 에 합류해 `http://aimbase-api:8080` 을 씁니다. `client_max_body_size` 는 api 의 업로드 상한(100MB)과 같습니다.
+
+#### 문서 검색 서버 [CR-240]
+
+bp-office 가 법무 지식 자료를 넣고 찾을 수 있게 운영 chaws 에 문서 검색 서버 `rag-pipeline` 을 두고 api 의 연결(`RAG_MCP_ENABLED`)을 켭니다(bp-office CR-074 요청). 창구는 지식 소스 만들기, 글 넣기(`ingest-text`), 찾기(`search`), 글 삭제이고 임베딩은 bge-m3(CPU)입니다.
+
+- **올리기**: `CHAWS_COMMIT=origin/main ./deploy.sh chaws-rag-pipeline` 뒤에 `CHAWS_COMMIT=origin/main ./deploy.sh chaws-be`. api 는 기동 때 한 번만 사이드카에 붙으므로 이 순서를 지킵니다. 처음에는 모델 2.3GB 를 받은 뒤 창구를 열어 healthy 까지 몇 분 걸립니다(900초까지 기다림). 모델은 볼륨 `rag-models` 에 남아 다음부터는 바로 뜹니다.
+- **자원**: 코어 4개(`cpus`), 운영 3PL 보다 낮은 CPU 우선순위(`cpu_shares 256`), 메모리 4GB(59 실측 최대 2.2GB), torch 스레드 4. 글을 넣는 동안 4코어가 꽉 돕니다.
+- **비밀값**: `rag.env`(DB_USER, DB_PASSWORD). 배포가 db.env 에서 처음 한 번 만들고 있으면 그대로 둡니다.
+- **AI 실행에 붙지 않음**: 사이드카 도구 40여 개는 내장 도구와 같은 허용 목록 `mcp.cli-exposed-tools` 를 따릅니다. 목록에 없는 검색·적재 도구는 CLI·API 경로의 AI 실행에 실리지 않고 워크플로우 TOOL_CALL 에서만 쓸 수 있습니다. 쓰려면 플랫폼 설정의 그 목록에 이름을 더합니다.
+- **글 하나의 크기**: 59(16코어, 스레드 8)에서 3만 자(60조각)가 34초, 30만 자는 api 의 사이드카 대기 180초(`RAG_MCP_REQUEST_TIMEOUT_SECONDS`)를 넘겨 실패했습니다. 운영 실측값은 CR-240 문서 5절에 있습니다. 소비앱은 자기 대기 시간 안에 끝나는 크기로 글을 나눠 보냅니다.
+- **점검**: `docker compose logs rag-pipeline`, api 기동 기록의 `Connected to RAG Pipeline MCP Server` 와 `Registered N MCP tool(s)`. 글 넣기가 503 「RAG sidecar is not available」 이면 api 가 뜰 때 사이드카가 없던 것이니 rag-pipeline 이 healthy 인지 보고 api 를 다시 만듭니다.
 
 ### 2-11. 음성 합성 맥 엔진 운영 [CR-165]
 
@@ -2593,6 +2605,7 @@ psql -U platform -h localhost -p 5432 aimbase_master \
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.59.0 | 2026-12-12 | **CR-240 운영 chaws 문서 검색 서버** (§ 2-10 문서 검색 서버). rag-pipeline 서비스와 api 연결 켜기, 배포 대상 `chaws-rag-pipeline`, `rag.env`, 사이드카 도구를 허용 목록으로 거르는 노출 판정 |
 | v3.58.0 | 2026-12-10 | **CR-235 api 재기동 뒤 남은 run 정리** (§ 장애 대응, 설정값). 진행 중 run 의 살아 있음 기록과 5분 끊긴 run 을 `failed`(`heartbeat_lost`)로 닫는 감시기, 설정 2개 |
 | v3.57.0 | 2026-12-10 | **CR-237 API 키만 있는 설치** (bp-office 실행기 절). 실행기 계정 폴더 `api-key.json`, 설치 단계 `api-key`(`CLAUDE_API_KEY`), `connections` 의 API 키 계정, 충돌 오류 `cli_account_auth_conflict`, 빈 Aimbase 첫 준비 순서 |
 | v3.56.0 | 2026-12-10 | **CR-233 위젯 조회 위임** (§ 2-26). 위임 대상 HTTP 연결 config `delegation`(머리글, 방법)과 AI 도우미 연결 조건(API 연결 또는 `tool_mode` `AIMBASE` Claude CLI 연결, `exposed_tools` `http_request`) |

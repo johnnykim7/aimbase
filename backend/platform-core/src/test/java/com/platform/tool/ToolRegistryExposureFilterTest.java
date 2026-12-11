@@ -104,6 +104,23 @@ class ToolRegistryExposureFilterTest {
     }
 
     /**
+     * CR-240: 플랫폼 사이드카(rag-pipeline) 도구는 외부 도구가 아니라 내장 도구처럼 허용 목록을 따른다.
+     * 사이드카를 켜도 목록에 없는 검색 도구가 CLI·API 경로에 실리지 않고, 이름으로 바로 부르는 경로에는 남는다.
+     */
+    @Test
+    void platform_sidecar_tool_is_gated_by_whitelist() {
+        ToolRegistry r = builtinRegistry(List.of(builtinTool("web_search")));
+        r.registerPlatformTool(externalTool("search_hybrid"));
+        r.register(externalTool("wes_pick_order"));
+
+        List<String> cli = r.getCliExposedTools().stream().map(t -> t.getDefinition().name()).sorted().toList();
+        assertThat(cli).containsExactly("web_search", "wes_pick_order");
+        assertThat(r.getToolDefs(ToolFilterContext.none()).stream().map(UnifiedToolDef::name).sorted().toList())
+                .isEqualTo(cli);
+        assertThat(r.getExecutor("search_hybrid")).isNotNull();
+    }
+
+    /**
      * CR-121 회귀 가드: registerBuiltins 전에는 builtinNames 가 비어 모든 도구가 "외부 도구"로
      * 오판된다(화이트리스트 우회). 소비자가 이 상태를 구분할 수 있어야 MCP 노출을 미룰 수 있다.
      *
