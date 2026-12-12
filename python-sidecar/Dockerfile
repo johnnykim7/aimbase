@@ -25,7 +25,9 @@ COPY pyproject.toml .
 COPY src/ src/
 
 # Install dependencies
-RUN uv pip install --system -e ".[dev]"
+# uv 가 설치 캐시를 이미지에 남기면 site-packages 파일이 캐시와 하드링크로 묶이고,
+# nltk 3.10.4 의 경로 보안 검사가 하드링크된 데이터 파일 열기를 거부해 기동 뒤 첫 글 넣기가 실패한다.
+RUN uv pip install --system --no-cache -e ".[dev]"
 
 EXPOSE 8000
 
