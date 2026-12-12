@@ -1,6 +1,6 @@
 # T3-2. API 설계서
 
-> 설계 버전: 7.47 | 최종 수정: 2026-12-10 | 관련 CR: CR-009, CR-010, CR-011, CR-012, CR-014, CR-015, CR-016, CR-017, CR-018, CR-019, CR-021, CR-025, CR-029, CR-031, CR-032, CR-033, CR-035, CR-036, CR-038, CR-147, CR-149, CR-150, CR-154, CR-156, CR-161, CR-164, CR-165, CR-166, CR-167, CR-168, CR-169, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-194, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192, CR-210, CR-212, CR-213, CR-215, CR-217, CR-218, CR-220, CR-219, CR-199, CR-230, CR-233, CR-237
+> 설계 버전: 7.48 | 최종 수정: 2026-12-13 | 관련 CR: CR-009, CR-010, CR-011, CR-012, CR-014, CR-015, CR-016, CR-017, CR-018, CR-019, CR-021, CR-025, CR-029, CR-031, CR-032, CR-033, CR-035, CR-036, CR-038, CR-147, CR-149, CR-150, CR-154, CR-156, CR-161, CR-164, CR-165, CR-166, CR-167, CR-168, CR-169, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-194, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192, CR-210, CR-212, CR-213, CR-215, CR-217, CR-218, CR-220, CR-219, CR-199, CR-230, CR-233, CR-237, CR-241
 > DEF-001 반영: 모든 POST/PUT 엔드포인트에 요청 스키마(필수/선택 필드, 타입, 예시) 명시
 
 > **프로젝트**: Aimbase
@@ -242,7 +242,21 @@ bp-office 와의 계약 v1(CR-215 문서 5절)이다. 기능은 PRD-672, 673, 67
 | write_privileges | string[] | 찾은 쓰기 권한. `SUPERUSER`, `CREATEROLE`, `CREATEDB`, `CREATE ON SCHEMA <스키마>`, `<권한> ON <스키마>.<표>`. 최대 `company-db.max-listed-write-privileges` 개 |
 | write_privilege_count | int | 찾은 쓰기 권한 전체 수 |
 | reason | string, null | 접속 실패 이유(DB 오류 글, 비밀번호는 `***`) |
+| reason_code | string, null | 실패 구분(CR-241). `ok` 면 null, 아니면 아래 값 하나 |
 | tested_at | string | 시험한 때(ISO-8601, 시간대 포함) |
+
+`reason_code` 값 [v7.48, CR-241]. 시험 응답의 이 칸은 bp-office 와의 계약 v1.1(CR-241 문서 6절)이다. 값은 늘 수 있고 받는 쪽은 모르는 값을 UNKNOWN 으로 다룬다.
+
+| 값 | 언제 | 가르는 근거 |
+|----|------|------------|
+| CONFIG_INVALID | 연결 설정이 틀림(어댑터, 빠진 칸, port 범위). 접속하지 않는다 | 저장된 config 검사 실패 |
+| UNREACHABLE | 주소나 포트에 닿지 않음, 접속 거절, 시한 초과, 주소를 찾지 못함, PostgreSQL 이 아닌 포트, 접속 중 끊김 | SQLState 분류 08 |
+| AUTH_FAILED | 계정이나 비밀번호가 맞지 않음, 로그인할 수 없는 계정, 서버 접속 규칙이 받지 않음 | SQLState 분류 28 |
+| DB_NOT_FOUND | DB 이름이 없음 | SQLState 3D000 |
+| NO_CONNECT_PRIVILEGE | 그 DB 에 접속 권한(CONNECT)이 없음 | 접속 단계의 SQLState 42501 |
+| PRIVILEGE_CHECK_FAILED | 접속은 됐지만 쓰기 권한 조회가 실패함 | 권한 조회 문장의 오류 |
+| WRITABLE | 쓰기 권한이 있음 | writable true |
+| UNKNOWN | 그 밖의 실패 | 위에 들지 않음 |
 
 **워크플로우 LLM_CALL 단계 config `db_connections`**
 

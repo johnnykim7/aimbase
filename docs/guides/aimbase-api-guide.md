@@ -1,6 +1,6 @@
 # Aimbase REST API 통합 가이드
 
-> **v3.54.0** | 2026-12-13 | Aimbase v8.18.0 기준
+> **v3.55.0** | 2026-12-13 | Aimbase v8.18.0 기준
 
 Swagger만으로는 알 수 없는 시나리오별 흐름, 파라미터 조합, 주의사항을 다룹니다.
 
@@ -3831,11 +3831,24 @@ curl -X POST /api/v1/connections \
 ```json
 { "ok": false, "latencyMs": 41, "connected": true, "writable": true,
   "write_privileges": ["CREATE ON SCHEMA public", "INSERT ON public.orders"], "write_privilege_count": 37,
-  "reason": null, "tested_at": "2026-12-04T09:10:11.123+09:00" }
+  "reason": null, "reason_code": "WRITABLE", "tested_at": "2026-12-04T09:10:11.123+09:00" }
 ```
 
 - `ok` 는 접속에 성공하고 쓰기 권한이 없을 때만 true 입니다
 - 접속에 실패해도 200 이고 `connected: false`, 이유는 `reason` 입니다
+- `reason_code` 는 실패 구분입니다(CR-241). `ok` 면 null 이고, 아니면 아래 값 하나입니다. 화면 문구는 이 값으로 고르고 `reason` 은 진단 기록에만 씁니다. 값은 늘 수 있으니 모르는 값은 UNKNOWN 으로 다룹니다
+
+| 값 | 뜻 |
+|----|----|
+| CONFIG_INVALID | 연결 설정이 틀립니다(어댑터, 빠진 칸, port 범위). 접속하지 않았습니다 |
+| UNREACHABLE | 주소나 포트에 닿지 않습니다. 접속 거절, 시한 초과, 주소를 찾지 못함, PostgreSQL 이 아닌 포트, 접속 중 끊김 |
+| AUTH_FAILED | 계정이나 비밀번호가 맞지 않거나, 로그인할 수 없는 계정이거나, 서버 접속 규칙이 받지 않습니다 |
+| DB_NOT_FOUND | DB 이름이 없습니다 |
+| NO_CONNECT_PRIVILEGE | 그 DB 에 접속 권한(CONNECT)이 없습니다 |
+| PRIVILEGE_CHECK_FAILED | 접속은 됐지만 쓰기 권한을 확인하지 못했습니다 |
+| WRITABLE | 쓰기 권한이 있습니다 |
+| UNKNOWN | 그 밖의 실패입니다 |
+
 - 쓰기 권한은 슈퍼유저, 역할 만들기, DB 만들기 속성, 표와 뷰의 INSERT, UPDATE, DELETE, TRUNCATE, 스키마 CREATE 입니다. PostgreSQL 14 까지는 `public` 스키마 CREATE 가 모두에게 열려 있으니 `REVOKE CREATE ON SCHEMA public FROM PUBLIC` 으로 닫습니다
 
 ### 42-3. 워크플로우에서 읽기
@@ -3978,6 +3991,7 @@ AI 도우미가 http_request 로 위임 대상 연결을 부르면 서버가 AI 
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.55.0 | 2026-12-13 | **CR-241 회사 시스템 연결 시험 실패 구분값** (§ 42-2). DATABASE 연결 시험 응답에 `reason_code`(CONFIG_INVALID, UNREACHABLE, AUTH_FAILED, DB_NOT_FOUND, NO_CONNECT_PRIVILEGE, PRIVILEGE_CHECK_FAILED, WRITABLE, UNKNOWN). bp-office 계약 v1.1. 기존 칸은 그대로 |
 | v3.54.0 | 2026-12-13 | **CR-244 프롬프트 템플릿 조건 구간** (§ 16-6). 렌더 창구 `POST /api/v1/prompt-templates/{key}/{version}/render` 와 서버 안 렌더가 `{{#이름}} ... {{/이름}}` 을 처리한다. 값이 있으면 안의 글만 남기고 없으면 구간째 지운다 |
 | v3.53.2 | 2026-12-10 | **CR-235 서버가 내려가 끊긴 run** (§ 4-6). `failed` + `error.reason = heartbeat_lost` 를 실행 상태 표에 더했다. 경로, 칸, 응답 모양은 그대로 |
 | v3.53.1 | 2026-12-10 | **CR-237 CLI 계정 인증 충돌 오류** (§ 5, § 25-3). 오류 머리 `cli_account_auth_conflict`. 계정 폴더에 1년 토큰과 API 키가 함께 있으면 실행기가 거절하고, 연결 묶음은 그 커넥션을 5분 빼고 다음으로 넘긴다 |
