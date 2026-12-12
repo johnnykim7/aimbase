@@ -242,10 +242,10 @@ srv_prune_images() {
     || echo "[$SRV_NAME] $1 의 옛 pre- 태그를 정리하지 못했습니다. 배포는 끝났습니다"
 }
 
-# $1 서비스. tts-sidecar 는 처음에 모델(4.3GB)을 받으므로 compose 의 start_period 에 맞춰 오래 기다린다.
+# $1 서비스. tts-sidecar(4.3GB)와 rag-pipeline(2.3GB, CR-240)은 처음에 모델을 받으므로 compose 의 start_period 에 맞춰 오래 기다린다.
 srv_wait_healthy() {
   local seconds=180
-  case "$1" in tts-sidecar) seconds=900 ;; esac
+  case "$1" in tts-sidecar|rag-pipeline) seconds=900 ;; esac
   if ! srv_run "for i in \$(seq 1 $seconds); do s=\$(docker inspect --format '{{.State.Health.Status}}' \$(cd $HOST_DIR && docker compose ps -q $1) 2>/dev/null); [ \"\$s\" = healthy ] && exit 0; sleep 1; done; exit 1"; then
     echo "[$SRV_NAME] $1 이 ${seconds}초 안에 healthy 가 되지 않았습니다."
     srv_run "cd $HOST_DIR && docker compose logs --tail 80 $1" || true

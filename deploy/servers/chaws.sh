@@ -1,6 +1,6 @@
 # 운영 3PL 서버(CR-162). 운영 3PL 컨테이너와 같은 서버라 그쪽 폴더와 compose 를 쓰지 않는다. 화면은 없다.
 # deploy/release.sh 가 읽는다. 대상 이름은 chaws-be, chaws-agent, chaws-agent-wes-cs, chaws-agent-wes-assist,
-# chaws-agent-3plgw, chaws-agent-bp-office, chaws-tts, chaws-bootstrap, chaws-init 이고 chaws 만 주면 GROUP 을 차례로 올린다.
+# chaws-agent-3plgw, chaws-agent-bp-office, chaws-tts, chaws-rag-pipeline, chaws-bootstrap, chaws-init 이고 chaws 만 주면 GROUP 을 차례로 올린다.
 
 # 안내에 쓰는 서버 이름
 LABEL="운영 3PL 서버"
@@ -56,6 +56,16 @@ server_check() {
         "운영 3PL 망 bp-infra_default 가 없습니다. 실행기가 bp-office DB 에 닿지 못합니다."
       srv_require "grep -Eq '^AIMBASE_RUNNER_API_KEY=.+' agent-bp-office.env && grep -Eq '^AIMBASE_RUNNER_SERVER_MCP_API_KEY=.+' agent-bp-office.env && grep -Eq '^AGENT_API_KEY=.+' agent-bp-office.env" \
         "agent-bp-office.env 에 실행기 키가 없습니다. bootstrap admin bp-office, bootstrap tenant bp-office 를 먼저 실행하세요(운용 가이드 § 2-10)."
+      ;;
+  esac
+}
+
+# $1 서비스. 이미지를 만든 뒤 컨테이너를 다시 만들기 전에 서버에서 할 일.
+server_before_up() {
+  case "$1" in
+    rag-pipeline)
+      # CR-240 문서 검색 서버의 DB 계정. db.env 와 같은 값을 사이드카가 읽는 이름(DB_USER, DB_PASSWORD)으로 둔다. 있으면 그대로 둔다.
+      srv_run "cd $HOST_DIR && umask 077 && { [ -f rag.env ] || { . ./db.env && printf 'DB_USER=%s\nDB_PASSWORD=%s\n' \"\$POSTGRES_USER\" \"\$POSTGRES_PASSWORD\" > rag.env && echo '[chaws] rag.env 만듦'; }; }"
       ;;
   esac
 }

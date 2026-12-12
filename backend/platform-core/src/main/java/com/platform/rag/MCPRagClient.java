@@ -79,12 +79,14 @@ public class MCPRagClient {
 
     /**
      * 사이드카의 MCP 도구를 ToolRegistry에 등록하여 워크플로우/채팅에서 사용 가능하게 함.
+     * CR-240: 플랫폼 도구로 등록해 내장 도구와 같은 허용 목록(mcp.cli-exposed-tools)을 따르게 한다.
+     * 목록에 없는 검색·적재 도구는 워크플로우 TOOL_CALL 로만 쓰이고 AI 실행에는 실리지 않는다.
      */
     private void registerToolsInRegistry() {
         try {
             List<UnifiedToolDef> tools = mcpClient.discoverTools();
             for (UnifiedToolDef tool : tools) {
-                toolRegistry.register(new MCPToolExecutor(mcpClient, tool));
+                toolRegistry.registerPlatformTool(new MCPToolExecutor(mcpClient, tool));
             }
             log.info("Registered {} MCP tool(s) from RAG Pipeline sidecar in ToolRegistry", tools.size());
         } catch (Exception e) {
