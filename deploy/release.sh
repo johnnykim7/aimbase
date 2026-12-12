@@ -13,23 +13,35 @@
 #   bootstrap   SEND_FILES 만 서버 build/ 에 둔다. 다른 서비스는 다시 올리지 않는다
 #   fe          관리 화면. 서버 파일에 FE_DIR 이 있을 때만 있다. 그 커밋의 frontend 를 빌드해 서버 FE_DIR 에 바꿔 넣는다
 #   init        서버 파일의 server_init. 처음 한 번 폴더와 비밀값 파일을 만든다
+#   compose     이미지를 만들지 않고 서버 compose 만 그 커밋 것으로 바꾼 뒤, 서버에 있는 컨테이너 가운데 설정이 바뀐 것을 다시 만든다
 #   그 밖       compose 서비스 이름 그대로
 #
 # 서비스를 올릴 때는 compose 의 build 설정을 보고 재료를 보낸다. context 가 ./build/backend 이면 그 모듈의 jar 와 Dockerfile,
 # ./build/<폴더> 이면 그 커밋의 <폴더> 파일이다. 서버에서 이미지를 만들고 그 서비스만 다시 만든다.
-# 바꾸기 전 이미지에 pre-<시각> 태그를 붙여 되돌리기 명령을 찍고, healthy 뒤 서비스별 커밋을 deploy-backup/deployed.log 에 남긴다.
+# 만들기 전에 그 서비스 컨테이너가 쓰는 이미지에 pre-<서비스>-<시각> 태그를 붙여 되돌리기 명령을 찍고, 그 서비스의 옛 태그를 지운다.
+# 이미지는 도커 디스크 여유를 보고 만든다(scripts/build-with-disk-check.sh). healthy 뒤 서비스별 커밋을 deploy-backup/deployed.log 에 남긴다.
 #
 # 새 서버는 deploy/servers/<서버>.sh 와 그 서버의 compose 파일을 main 에 더하면 ./deploy.sh <서버>-be 처럼 바로 쓸 수 있다.
 # 서버 파일에 적는 값은 deploy/servers/chaws.sh 를 본다. 이미지를 만든 뒤 컨테이너를 다시 만들기 전에 서버에서 할 일이
 # 있으면 서버 파일에 server_before_up <서비스> 를 둔다(예: deploy/servers/wjbid.sh).
 
-# 이미지마다 남길 되돌리기용 pre- 태그 개수(CR-201). 배포가 healthy 로 끝나면 이보다 오래된 것을 지운다.
-# chaws 는 실행기 둘(aimbase-agent, aimbase-agent-3plgw)이 이미지 이름 하나를 같이 써서 둘을 잇달아 올리면 태그가 둘 생긴다.
-# 먼저 올린 실행기의 되돌릴 이미지가 남으려면 2 이상이어야 한다. 바꿀 때는 PRE_IMAGE_KEEP=3 ./deploy.sh chaws-be 처럼 준다.
-PRE_IMAGE_KEEP="${PRE_IMAGE_KEEP:-2}"
-case "$PRE_IMAGE_KEEP" in ''|*[!0-9]*) PRE_IMAGE_KEEP_OK=0 ;; *) PRE_IMAGE_KEEP_OK=$PRE_IMAGE_KEEP ;; esac
-if [ "$PRE_IMAGE_KEEP_OK" -lt 1 ]; then
-  echo "PRE_IMAGE_KEEP 는 1 이상의 숫자여야 합니다: '$PRE_IMAGE_KEEP'"
+# 서비스마다 남길 되돌리기용 pre- 태그 개수(CR-201, CR-242). 기본은 바로 앞 이미지 하나다.
+# 태그를 서비스마다 세므로 이미지 이름 하나를 같이 쓰는 chaws 실행기 둘도 각자 하나씩 남는다(scripts/keep-pre-image.sh).
+# 관리 화면 앞 판 사본도 이 개수만 남긴다. 바꿀 때는 PRE_IMAGE_KEEP=2 ./deploy.sh chaws-be 처럼 준다.
+PRE_IMAGE_KEEP="${PRE_IMAGE_KEEP:-1}"
+# 이미지를 만들 때의 도커 디스크 선(CR-242). 빌드 뒤 예상 사용률이 BUILD_DISK_MAX_PCT 를 넘으면 만들지 않고,
+# 만드는 중에 BUILD_DISK_STOP_PCT 를 넘으면 빌드를 끊는다. 85 는 운영 서버 디스크 경보(bp-infra scripts/server-watch.py)와 같다.
+# 빌드가 더 쓰는 양은 지금 이미지 크기의 BUILD_DISK_IMAGE_TIMES 배로 본다(실측 근거는 scripts/build-with-disk-check.sh 머리말).
+BUILD_DISK_MAX_PCT="${BUILD_DISK_MAX_PCT:-85}"
+BUILD_DISK_STOP_PCT="${BUILD_DISK_STOP_PCT:-95}"
+BUILD_DISK_IMAGE_TIMES="${BUILD_DISK_IMAGE_TIMES:-1}"
+for v in PRE_IMAGE_KEEP BUILD_DISK_MAX_PCT BUILD_DISK_STOP_PCT BUILD_DISK_IMAGE_TIMES; do
+  case "${!v}" in
+    ''|*[!0-9]*|0) echo "$v 는 1 이상의 숫자여야 합니다: '${!v}'"; exit 1 ;;
+  esac
+done
+if [ "$BUILD_DISK_MAX_PCT" -ge "$BUILD_DISK_STOP_PCT" ] || [ "$BUILD_DISK_STOP_PCT" -ge 100 ]; then
+  echo "BUILD_DISK_MAX_PCT($BUILD_DISK_MAX_PCT) < BUILD_DISK_STOP_PCT($BUILD_DISK_STOP_PCT) < 100 이어야 합니다"
   exit 1
 fi
 
@@ -228,25 +240,29 @@ srv_sync_compose() {
   srv_run "cd $HOST_DIR && { [ -f docker-compose.yml ] && cp -p docker-compose.yml deploy-backup/docker-compose.yml.$RELEASE_STAMP || true; } && mv docker-compose.yml.new docker-compose.yml"
 }
 
-# $1 이미지(태그 포함), $2 서비스
+# 아래 두 서버 스크립트는 서버에 올리는 것이 아니라 deploy.sh 의 일부라 worktree 가 아니라 deploy.sh 와 같은 폴더 것을 쓴다.
+
+# $1 이미지(태그 포함), $2 서비스. 이미지를 만들기 전에 부른다. 태그를 붙이지 못해도 배포는 이어 가고 그 사실만 찍는다.
 srv_keep_image() {
-  local repo=${1%:*}
-  srv_run "docker image inspect $1 >/dev/null 2>&1 && docker tag $1 $repo:pre-$RELEASE_STAMP || true"
-  echo "[$SRV_NAME] 되돌리기: docker tag $repo:pre-$RELEASE_STAMP $1 && cd $HOST_DIR && docker compose up -d --no-deps --force-recreate $2"
+  srv_run "bash -s -- $PRE_IMAGE_KEEP $HOST_DIR $2 $1 $RELEASE_STAMP" < "$DEPLOY_ROOT/scripts/keep-pre-image.sh" \
+    || echo "[$SRV_NAME] $2 의 되돌리기 태그를 정리하지 못했습니다. 되돌릴 이미지가 없을 수 있습니다"
 }
 
-# $1 이미지 이름(태그 없이). healthy 를 본 뒤에 부른다. 정리 스크립트는 서버에 올리는 것이 아니라 deploy.sh 의 일부라
-# worktree 가 아니라 deploy.sh 와 같은 폴더 것을 쓴다. 정리가 실패해도 배포는 끝난 것으로 둔다.
-srv_prune_images() {
-  srv_run "bash -s -- $PRE_IMAGE_KEEP $1" < "$DEPLOY_ROOT/scripts/prune-pre-images.sh" \
-    || echo "[$SRV_NAME] $1 의 옛 pre- 태그를 정리하지 못했습니다. 배포는 끝났습니다"
+# $1 서비스, $2 이미지(태그 포함). 디스크가 모자라 만들지 않았거나 만드는 중에 끊었으면 배포를 멈춘다.
+srv_build_image() {
+  if ! srv_run "bash -s -- $HOST_DIR $1 $2 $BUILD_DISK_MAX_PCT $BUILD_DISK_STOP_PCT $BUILD_DISK_IMAGE_TIMES $RELEASE_STAMP" \
+      < "$DEPLOY_ROOT/scripts/build-with-disk-check.sh"; then
+    echo "[$SRV_NAME] $1 이미지를 만들지 못해 배포를 멈춥니다. 컨테이너는 바꾸지 않았습니다."
+    exit 1
+  fi
 }
 
 # $1 서비스. tts-sidecar(4.3GB)와 rag-pipeline(2.3GB, CR-240)은 처음에 모델을 받으므로 compose 의 start_period 에 맞춰 오래 기다린다.
+# healthcheck 가 없는 서비스는 running 이면 된 것으로 본다.
 srv_wait_healthy() {
   local seconds=180
   case "$1" in tts-sidecar|rag-pipeline) seconds=900 ;; esac
-  if ! srv_run "for i in \$(seq 1 $seconds); do s=\$(docker inspect --format '{{.State.Health.Status}}' \$(cd $HOST_DIR && docker compose ps -q $1) 2>/dev/null); [ \"\$s\" = healthy ] && exit 0; sleep 1; done; exit 1"; then
+  if ! srv_run "for i in \$(seq 1 $seconds); do s=\$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}-nocheck{{end}}' \$(cd $HOST_DIR && docker compose ps -q $1) 2>/dev/null); case \"\$s\" in healthy|running-nocheck) exit 0 ;; esac; sleep 1; done; exit 1"; then
     echo "[$SRV_NAME] $1 이 ${seconds}초 안에 healthy 가 되지 않았습니다."
     srv_run "cd $HOST_DIR && docker compose logs --tail 80 $1" || true
     exit 1
@@ -291,15 +307,35 @@ srv_deploy_service() {
   fi
   srv_keep_image "$SVC_IMAGE" "$svc"
   echo "[$SRV_NAME $svc] 이미지 빌드와 재시작"
-  srv_run "cd $HOST_DIR && nice -n 10 docker compose build $svc"
+  srv_build_image "$svc" "$SVC_IMAGE"
   if declare -F server_before_up >/dev/null; then
     server_before_up "$svc"
   fi
   srv_run "cd $HOST_DIR && docker compose up -d --no-deps --force-recreate $svc"
   srv_wait_healthy "$svc"
   srv_record "$svc"
-  srv_prune_images "${SVC_IMAGE%:*}"
   SRV_DONE="$SRV_DONE $svc"
+}
+
+# compose 만 바뀐 때(CR-242 로그 상한처럼) 쓴다. 서버에 컨테이너가 있는 서비스만 다루고 없는 서비스를 새로 띄우지 않는다.
+# 설정이 같은 컨테이너는 compose 가 그대로 둔다. 다시 만드는 컨테이너는 지금 latest 이미지로 뜬다.
+srv_deploy_compose() {
+  local services svc
+  srv_check compose
+  srv_checkout
+  srv_sync_compose
+  services=$(srv_run "cd $HOST_DIR && docker compose ps -a --services" | tr '\n' ' ')
+  if [ -z "${services// /}" ]; then
+    echo "[$SRV_NAME compose] 서버에 컨테이너가 없습니다. 서비스를 먼저 올리세요."
+    exit 1
+  fi
+  echo "[$SRV_NAME compose] $services"
+  srv_run "cd $HOST_DIR && docker compose up -d --no-build $services"
+  for svc in $services; do
+    srv_wait_healthy "$svc"
+  done
+  srv_record compose
+  SRV_DONE="$SRV_DONE compose"
 }
 
 # 관리 화면. 컨테이너가 아니라 서버 nginx 가 FE_DIR 를 바로 읽는 정적 파일이다.
@@ -366,6 +402,11 @@ release_run() {
       srv_checkout
       srv_send_files
       echo "[$SRV_NAME] build/ 의 $SEND_FILES 를 커밋 ${SRV_SHA:0:9} 것으로 둠"
+      return 0
+      ;;
+    compose)
+      srv_deploy_compose
+      echo "배포 완료: $LABEL $HOST$SRV_DONE"
       return 0
       ;;
   esac

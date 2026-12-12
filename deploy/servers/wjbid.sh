@@ -1,6 +1,6 @@
 # 우진비드 AWS 서버. 소스와 빌드 도구 없이 이미지와 환경 파일만 있다. 화면은 없다.
 # 나중에 생길 AXOPM AWS 와 구분해 wjbid 로 부른다. 값의 뜻은 deploy/servers/chaws.sh 를 본다.
-# 대상 이름은 wjbid-sandbox, wjbid-be, wjbid-agent 이고 wjbid 만 주면 GROUP 을 차례로 올린다.
+# 대상 이름은 wjbid-sandbox, wjbid-be, wjbid-agent, wjbid-compose 이고 wjbid 만 주면 GROUP 을 차례로 올린다.
 
 LABEL="우진비드 AWS 서버"
 HOST="ubuntu@54.116.150.247"
