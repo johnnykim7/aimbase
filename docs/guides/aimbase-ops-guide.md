@@ -659,11 +659,11 @@ nginx 가 컨테이너면 `127.0.0.1:8280` 대신 망 `aimbase-apps` 에 합류�
 
 bp-office 가 법무 지식 자료를 넣고 찾을 수 있게 운영 chaws 에 문서 검색 서버 `rag-pipeline` 을 두고 api 의 연결(`RAG_MCP_ENABLED`)을 켭니다(bp-office CR-074 요청). 창구는 지식 소스 만들기, 글 넣기(`ingest-text`), 찾기(`search`), 글 삭제이고 임베딩은 bge-m3(CPU)입니다.
 
-- **올리기**: `CHAWS_COMMIT=origin/main ./deploy.sh chaws-rag-pipeline` 뒤에 `CHAWS_COMMIT=origin/main ./deploy.sh chaws-be`. api 는 기동 때 한 번만 사이드카에 붙으므로 이 순서를 지킵니다. 처음에는 모델 2.3GB 를 받은 뒤 창구를 열어 healthy 까지 몇 분 걸립니다(900초까지 기다림). 모델은 볼륨 `rag-models` 에 남아 다음부터는 바로 뜹니다.
-- **자원**: 코어 4개(`cpus`), 운영 3PL 보다 낮은 CPU 우선순위(`cpu_shares 256`), 메모리 4GB(59 실측 최대 2.2GB), torch 스레드 4. 글을 넣는 동안 4코어가 꽉 돕니다.
+- **올리기**: `CHAWS_COMMIT=origin/main ./deploy.sh chaws-rag-pipeline` 뒤에 `CHAWS_COMMIT=origin/main ./deploy.sh chaws-be`. api 는 기동 때 한 번만 사이드카에 붙으므로 이 순서를 지킵니다. 처음에는 모델 2.3GB 를 받은 뒤 창구를 열어 healthy 까지 몇 분 걸립니다(900초까지 기다림). 모델은 볼륨 `rag-models` 에 남아 다음부터는 바로 뜹니다. 이미지(12GB)를 다시 만들 때는 먼저 `docker system df` 로 도커 디스크 여유를 보고 `docker builder prune -af` 로 빌드 캐시를 지웁니다. 2026-12-13 에 빌드 캐시 40GB 와 배포 백업 이미지가 쌓여 디스크가 꽉 차 운영 DB 가 잠시 멈췄습니다(CR-240 문서 1절 10).
+- **자원**: 코어 4개(`cpus`), 운영 3PL 보다 낮은 CPU 우선순위(`cpu_shares 256`), 메모리 6GB(운영 실측 최대 3.2GB, 글 넣기와 찾기의 재순위 모델 포함), torch 스레드 4. 글을 넣는 동안 4코어가 꽉 돕니다.
 - **비밀값**: `rag.env`(DB_USER, DB_PASSWORD). 배포가 db.env 에서 처음 한 번 만들고 있으면 그대로 둡니다.
 - **AI 실행에 붙지 않음**: 사이드카 도구 40여 개는 내장 도구와 같은 허용 목록 `mcp.cli-exposed-tools` 를 따릅니다. 목록에 없는 검색·적재 도구는 CLI·API 경로의 AI 실행에 실리지 않고 워크플로우 TOOL_CALL 에서만 쓸 수 있습니다. 쓰려면 플랫폼 설정의 그 목록에 이름을 더합니다.
-- **글 하나의 크기**: 59(16코어, 스레드 8)에서 3만 자(60조각)가 34초, 30만 자는 api 의 사이드카 대기 180초(`RAG_MCP_REQUEST_TIMEOUT_SECONDS`)를 넘겨 실패했습니다. 운영 실측값은 CR-240 문서 5절에 있습니다. 소비앱은 자기 대기 시간 안에 끝나는 크기로 글을 나눠 보냅니다.
+- **글 하나의 크기**: 운영(코어 4개)에서 3천 자(6조각)가 기동 뒤 첫 호출 25초(모델 올리기 포함), 3만 자(60조각)가 39~48초입니다. 조각(512자) 하나에 0.65초쯤이라 30만 자는 api 의 사이드카 대기 180초(`RAG_MCP_REQUEST_TIMEOUT_SECONDS`)를 넘겨 실패합니다. 소비앱은 자기 대기 시간 안에 끝나는 크기로 글을 나누고(60초 대기면 2만 자 안) 한 번에 하나씩 보냅니다. 사이드카는 한 호출에 4코어를 다 쓰므로 여러 건을 동시에 보내면 서로 기다립니다. 실측 상세는 CR-240 문서 5절에 있습니다.
 - **점검**: `docker compose logs rag-pipeline`, api 기동 기록의 `Connected to RAG Pipeline MCP Server` 와 `Registered N MCP tool(s)`. 글 넣기가 503 「RAG sidecar is not available」 이면 api 가 뜰 때 사이드카가 없던 것이니 rag-pipeline 이 healthy 인지 보고 api 를 다시 만듭니다.
 
 ### 2-11. 음성 합성 맥 엔진 운영 [CR-165]
