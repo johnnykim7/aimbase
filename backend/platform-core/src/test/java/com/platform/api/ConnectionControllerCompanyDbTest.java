@@ -3,6 +3,7 @@ package com.platform.api;
 import com.platform.action.AdapterRegistry;
 import com.platform.companydb.CompanyDbConfig;
 import com.platform.companydb.CompanyDbConnectionTester;
+import com.platform.companydb.CompanyDbTestReasonCode;
 import com.platform.domain.ConnectionEntity;
 import com.platform.llm.ConnectionAdapterFactory;
 import com.platform.llm.ConnectionManagementService;
@@ -135,19 +136,23 @@ class ConnectionControllerCompanyDbTest {
         OffsetDateTime now = OffsetDateTime.now();
 
         when(tester.test(entity)).thenReturn(new CompanyDbConnectionTester.Result(
-                true, false, 12, List.of(), 0, null, now));
+                true, false, 12, List.of(), 0, null, null, now));
         Map<String, Object> ok = controller.test("erp").data();
-        assertThat(ok).containsEntry("ok", true).containsEntry("writable", false).containsKey("reason");
+        assertThat(ok).containsEntry("ok", true).containsEntry("writable", false).containsKey("reason")
+                .containsEntry("reason_code", null);
         assertThat(entity.getStatus()).isEqualTo("connected");
 
         when(tester.test(entity)).thenReturn(new CompanyDbConnectionTester.Result(
-                false, null, -1, List.of(), 0, "FATAL: password authentication failed", now));
-        assertThat(controller.test("erp").data()).containsEntry("ok", false).containsEntry("connected", false);
+                false, null, -1, List.of(), 0, "FATAL: password authentication failed",
+                CompanyDbTestReasonCode.AUTH_FAILED, now));
+        assertThat(controller.test("erp").data()).containsEntry("ok", false).containsEntry("connected", false)
+                .containsEntry("reason_code", "AUTH_FAILED");
         assertThat(entity.getStatus()).isEqualTo("error");
 
         when(tester.test(entity)).thenReturn(new CompanyDbConnectionTester.Result(
-                true, true, 12, List.of("INSERT ON public.orders"), 3, null, now));
-        assertThat(controller.test("erp").data()).containsEntry("ok", false).containsEntry("write_privilege_count", 3);
+                true, true, 12, List.of("INSERT ON public.orders"), 3, null, CompanyDbTestReasonCode.WRITABLE, now));
+        assertThat(controller.test("erp").data()).containsEntry("ok", false).containsEntry("write_privilege_count", 3)
+                .containsEntry("reason_code", "WRITABLE");
         assertThat(entity.getStatus()).isEqualTo("error");
     }
 

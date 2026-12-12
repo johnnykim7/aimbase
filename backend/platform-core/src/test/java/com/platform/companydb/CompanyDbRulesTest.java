@@ -1,8 +1,10 @@
 package com.platform.companydb;
 
+import com.platform.domain.ConnectionEntity;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.sql.SQLException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -10,6 +12,8 @@ import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 @DisplayName("회사 시스템 DB 연결 값, 문장, 범위 규칙 (CR-215)")
 class CompanyDbRulesTest {
@@ -41,6 +45,41 @@ class CompanyDbRulesTest {
                 .isInstanceOf(CompanyDbConfig.InvalidCompanyDbConfig.class);
         assertThatThrownBy(() -> CompanyDbConfig.parse("postgresql", null))
                 .isInstanceOf(CompanyDbConfig.InvalidCompanyDbConfig.class);
+    }
+
+    @Test
+    void tc_cdb_014_sqlStatesOfAFailedConnectMapToOneReasonCode() {
+        assertThat(code("08001")).isEqualTo(CompanyDbTestReasonCode.UNREACHABLE);
+        assertThat(code("08004")).isEqualTo(CompanyDbTestReasonCode.UNREACHABLE);
+        assertThat(code("08006")).isEqualTo(CompanyDbTestReasonCode.UNREACHABLE);
+        assertThat(code("28P01")).isEqualTo(CompanyDbTestReasonCode.AUTH_FAILED);
+        assertThat(code("28000")).isEqualTo(CompanyDbTestReasonCode.AUTH_FAILED);
+        assertThat(code("3D000")).isEqualTo(CompanyDbTestReasonCode.DB_NOT_FOUND);
+        assertThat(code("42501")).isEqualTo(CompanyDbTestReasonCode.NO_CONNECT_PRIVILEGE);
+        assertThat(code("53300")).isEqualTo(CompanyDbTestReasonCode.UNKNOWN);
+        assertThat(code("57P03")).isEqualTo(CompanyDbTestReasonCode.UNKNOWN);
+        assertThat(code(null)).isEqualTo(CompanyDbTestReasonCode.UNKNOWN);
+    }
+
+    @Test
+    void tc_cdb_014_brokenStoredConfigIsConfigInvalidWithoutConnecting() {
+        ConnectionEntity stored = new ConnectionEntity();
+        stored.setId("erp");
+        stored.setAdapter("postgresql");
+        stored.setType(CompanyDbConfig.TYPE);
+        stored.setConfig(config(0, "pw"));
+        CompanyDbConnector connector = mock(CompanyDbConnector.class);
+
+        CompanyDbConnectionTester.Result result = new CompanyDbConnectionTester(connector).test(stored);
+
+        assertThat(result.connected()).isFalse();
+        assertThat(result.reasonCode()).isEqualTo(CompanyDbTestReasonCode.CONFIG_INVALID);
+        assertThat(result.toResponse()).containsEntry("reason_code", "CONFIG_INVALID").containsEntry("ok", false);
+        verifyNoInteractions(connector);
+    }
+
+    private static CompanyDbTestReasonCode code(String sqlState) {
+        return CompanyDbTestReasonCode.ofConnectFailure(new SQLException("failed", sqlState));
     }
 
     @Test

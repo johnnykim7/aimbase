@@ -3,6 +3,7 @@ package com.platform.integration;
 import com.platform.companydb.CompanyDbConnectionTester;
 import com.platform.companydb.CompanyDbConnector;
 import com.platform.companydb.CompanyDbScopes;
+import com.platform.companydb.CompanyDbTestReasonCode;
 import com.platform.config.PlatformSettingsService;
 import com.platform.domain.ConnectionEntity;
 import com.platform.repository.ConnectionRepository;
@@ -70,7 +71,20 @@ class CompanyDbPostgresTest {
             st.execute("GRANT SELECT, INSERT, DELETE ON public.orders TO rw_user");
             st.execute("CREATE ROLE schema_user LOGIN PASSWORD 'sc-pass'");
             st.execute("GRANT CREATE ON SCHEMA public TO schema_user");
+            st.execute("CREATE ROLE nologin_user NOLOGIN PASSWORD 'nl-pass'");
+            st.execute("CREATE DATABASE erp_locked");
+            st.execute("REVOKE CONNECT ON DATABASE erp_locked FROM PUBLIC");
+            st.execute("CREATE DATABASE erp_catalog_locked");
         }
+        // 권한 조회가 실패하는 DB: 일반 계정이 pg_roles 를 읽지 못하게 막는다
+        try (Connection db = DriverManager.getConnection(jdbcUrl("erp_catalog_locked"), postgres.getUsername(), postgres.getPassword());
+             Statement st = db.createStatement()) {
+            st.execute("REVOKE SELECT ON pg_catalog.pg_roles FROM PUBLIC");
+        }
+    }
+
+    private static String jdbcUrl(String database) {
+        return "jdbc:postgresql://" + postgres.getHost() + ":" + postgres.getFirstMappedPort() + "/" + database;
     }
 
     private static Connection owner() throws Exception {
@@ -95,10 +109,15 @@ class CompanyDbPostgresTest {
     }
 
     private static ConnectionEntity connection(String id, String host, int port, String user, String password) {
+        return connection(id, host, port, "erp", user, password);
+    }
+
+    private static ConnectionEntity connection(String id, String host, int port, String database, String user,
+                                               String password) {
         Map<String, Object> config = new LinkedHashMap<>();
         config.put("host", host);
         config.put("port", port);
-        config.put("database", "erp");
+        config.put("database", database);
         config.put("username", user);
         config.put("password", password);
         ConnectionEntity e = new ConnectionEntity();
@@ -149,6 +168,7 @@ class CompanyDbPostgresTest {
         assertThat(bad.connected()).isFalse();
         assertThat(bad.latencyMs()).isEqualTo(-1);
         assertThat(bad.reason()).contains("password authentication failed").doesNotContain("wrong-pass-77");
+        assertThat(bad.reasonCode()).isEqualTo(CompanyDbTestReasonCode.AUTH_FAILED);
 
         int closedPort;
         try (ServerSocket socket = new ServerSocket(0)) {
@@ -159,7 +179,29 @@ class CompanyDbPostgresTest {
         CompanyDbConnectionTester.Result closed = tester.test(connection("closed", "127.0.0.1", closedPort, "ro_user", "ro-pass"));
         assertThat(closed.connected()).isFalse();
         assertThat(closed.reason()).isNotBlank();
+        assertThat(closed.reasonCode()).isEqualTo(CompanyDbTestReasonCode.UNREACHABLE);
         assertThat(System.currentTimeMillis() - start).isLessThan(10_000);
+    }
+
+    @Test
+    void tc_cdb_014_eachFailureComesBackWithItsReasonCode() {
+        String host = postgres.getHost();
+        int port = postgres.getFirstMappedPort();
+        assertThat(tester.test(connections.get("ro")).toResponse()).containsEntry("ok", true).containsEntry("reason_code", null);
+        assertThat(tester.test(connections.get("rw")).toResponse()).containsEntry("reason_code", "WRITABLE");
+        assertThat(tester.test(connection("nl", host, port, "nologin_user", "nl-pass")).reasonCode())
+                .isEqualTo(CompanyDbTestReasonCode.AUTH_FAILED);
+        assertThat(tester.test(connection("nodb", host, port, "no_such_db", "ro_user", "ro-pass")).reasonCode())
+                .isEqualTo(CompanyDbTestReasonCode.DB_NOT_FOUND);
+        assertThat(tester.test(connection("locked", host, port, "erp_locked", "ro_user", "ro-pass")).reasonCode())
+                .isEqualTo(CompanyDbTestReasonCode.NO_CONNECT_PRIVILEGE);
+
+        CompanyDbConnectionTester.Result unchecked = tester.test(
+                connection("catalog", host, port, "erp_catalog_locked", "ro_user", "ro-pass"));
+        assertThat(unchecked.connected()).isTrue();
+        assertThat(unchecked.writable()).isNull();
+        assertThat(unchecked.reasonCode()).isEqualTo(CompanyDbTestReasonCode.PRIVILEGE_CHECK_FAILED);
+        assertThat(unchecked.reason()).startsWith("write privilege check failed: ");
     }
 
     @Test

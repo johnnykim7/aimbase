@@ -51,7 +51,7 @@ public class CompanyDbConnectionTester {
         try {
             config = CompanyDbConfig.of(connection);
         } catch (CompanyDbConfig.InvalidCompanyDbConfig e) {
-            return Result.failed(e.getMessage());
+            return Result.failed(CompanyDbTestReasonCode.CONFIG_INVALID, e.getMessage());
         }
         long start = System.currentTimeMillis();
         try (Connection db = connector.open(config)) {
@@ -67,14 +67,17 @@ public class CompanyDbConnectionTester {
                 Privileges privileges = writePrivileges(db, connector.maxListedWritePrivileges());
                 return Result.connected(latency, privileges);
             } catch (SQLException e) {
-                log.warn("Company DB {} write privilege check failed: {}", connection.getId(), config.redact(e.getMessage()));
+                log.warn("Company DB {} write privilege check failed (SQLState {}): {}",
+                        connection.getId(), e.getSQLState(), config.redact(e.getMessage()));
                 return Result.uncheckedPrivileges(latency, "write privilege check failed: " + config.redact(firstLine(e)));
             } finally {
                 db.rollback();
             }
         } catch (SQLException e) {
-            log.info("Company DB {} connection test failed: {}", connection.getId(), config.redact(e.getMessage()));
-            return Result.failed(config.redact(firstLine(e)));
+            CompanyDbTestReasonCode code = CompanyDbTestReasonCode.ofConnectFailure(e);
+            log.info("Company DB {} connection test failed ({}, SQLState {}): {}",
+                    connection.getId(), code, e.getSQLState(), config.redact(e.getMessage()));
+            return Result.failed(code, config.redact(firstLine(e)));
         }
     }
 
@@ -120,21 +123,27 @@ public class CompanyDbConnectionTester {
 
     record Privileges(List<String> listed, int total) {}
 
-    /** 연결 시험 결과. {@link #toResponse()} 가 bp-office 계약 v1 의 응답 모양이다(CR-215 5-4). */
+    /**
+     * 연결 시험 결과. {@link #toResponse()} 가 bp-office 계약 v1.1 의 응답 모양이다(CR-215 5-4, CR-241 6절).
+     * {@code reasonCode} 는 {@link #ok()} 면 null 이고 아니면 늘 값이 있다.
+     */
     public record Result(boolean connected, Boolean writable, long latencyMs, List<String> writePrivileges,
-                         int writePrivilegeCount, String reason, OffsetDateTime testedAt) {
+                         int writePrivilegeCount, String reason, CompanyDbTestReasonCode reasonCode,
+                         OffsetDateTime testedAt) {
 
         static Result connected(long latencyMs, Privileges privileges) {
-            return new Result(true, privileges.total() > 0, latencyMs, privileges.listed(), privileges.total(),
-                    null, OffsetDateTime.now());
+            boolean writable = privileges.total() > 0;
+            return new Result(true, writable, latencyMs, privileges.listed(), privileges.total(),
+                    null, writable ? CompanyDbTestReasonCode.WRITABLE : null, OffsetDateTime.now());
         }
 
         static Result uncheckedPrivileges(long latencyMs, String reason) {
-            return new Result(true, null, latencyMs, List.of(), 0, reason, OffsetDateTime.now());
+            return new Result(true, null, latencyMs, List.of(), 0, reason,
+                    CompanyDbTestReasonCode.PRIVILEGE_CHECK_FAILED, OffsetDateTime.now());
         }
 
-        static Result failed(String reason) {
-            return new Result(false, null, -1, List.of(), 0, reason, OffsetDateTime.now());
+        static Result failed(CompanyDbTestReasonCode reasonCode, String reason) {
+            return new Result(false, null, -1, List.of(), 0, reason, reasonCode, OffsetDateTime.now());
         }
 
         public boolean ok() {
@@ -150,6 +159,7 @@ public class CompanyDbConnectionTester {
             body.put("write_privileges", writePrivileges);
             body.put("write_privilege_count", writePrivilegeCount);
             body.put("reason", reason);
+            body.put("reason_code", reasonCode == null ? null : reasonCode.name());
             body.put("tested_at", testedAt.toString());
             return body;
         }
