@@ -1177,8 +1177,8 @@ flowchart LR
 
 | 기능ID | 작업내용 | 의존관계 | 검증기준 | 담당 | 상태 |
 |--------|---------|---------|---------|------|------|
-| PRD-673, BIZ-317 | api: 연결 시험 응답에 실패 구분 `reason_code`, 실패 기록에 SQLState | - | 단위시험 TC-CDB-004, 005, 014 | BE | 진행중 |
-| (확인) | 로컬 bootRun 과 시험용 PostgreSQL 16 계정으로 값마다 한 번씩 시험 | 위 | 시험항목 IT-37-004, 005, 009, 014 (FlowGuard AIMBASE 영역 37) | BE | 진행중 |
+| PRD-673, BIZ-317 | api: 연결 시험 응답에 실패 구분 `reason_code`, 실패 기록에 SQLState | - | 단위시험 TC-CDB-004, 005, 014 | BE | 구현완료 |
+| (확인) | 로컬 bootRun 과 시험용 PostgreSQL 16 계정으로 값마다 한 번씩 시험 | 위 | 시험항목 IT-37-004, 005, 009, 014 (FlowGuard AIMBASE 영역 37) | BE | 완료(로컬). 시험항목은 FlowGuard 가 다시 뜨면 더함 |
 | (배포) | 59 api 반영 | 사용자 승인 | 59 에서 닫힌 포트 연결 시험 | 인프라 | 대기 |
 | (레포 간) | bp-office CR-066: 실패 구분값마다 한국어 문구 설정과 시드 | 계약 v1.1 회신 | bp-office 창이 확인 | bp-office | 회신 뒤 bp-office 차례 |
 
