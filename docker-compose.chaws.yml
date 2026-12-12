@@ -431,8 +431,9 @@ services:
       - ./workspace:/data/workspace
     cpus: 4
     cpu_shares: 256
-    mem_limit: 4g
-    memswap_limit: 4g
+    # 운영 실측(2026-12-13) 3만 자 넣기와 찾기(재순위 모델 포함) 뒤 3.2GB. 4GB 는 여유가 0.8GB 라 6GB 로 둔다
+    mem_limit: 6g
+    memswap_limit: 6g
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/sse')"]
       interval: 15s
