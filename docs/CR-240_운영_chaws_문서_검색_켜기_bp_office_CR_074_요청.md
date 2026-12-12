@@ -19,6 +19,7 @@
 | 6 | 운영 chaws 연결의 도구 목록 | bp_office CLI 연결 3개는 exposed_tools 가 없어 노출 전체를 받고, AI 도우미 연결은 `["http_request"]`. bp_wms, bp_wes, bp_3plgw 연결은 exposed_tools 로 좁혀져 있다. 플랫폼 허용 목록 `mcp.cli-exposed-tools` 는 기본 목록과 같고 사이드카 도구가 없다 |
 | 7 | 59 실측(bp-office 와 같은 API 키 호출, 테넌트 bp_office, 소스 기본값 고정 512자 겹침 50) | 소스 만들기 0.01초. 3만 자(60조각) 33.6초. 30만 자는 api 의 사이드카 대기 180초를 넘겨 360초 뒤 500 으로 끝났고 사이드카는 계속 돌아 360조각까지 넣었다. 찾기 2.3초, 글 삭제 0.05초, 소스 삭제 0.04초. 사이드카 최대 CPU 13.5코어, 메모리 2.2GB |
 | 8 | 운영 배포 길 | 운영에는 origin/main 에 병합된 커밋만 올린다(deploy/release.sh). compose 의 build context 가 `./build/<폴더>` 면 그 커밋의 폴더를 서버 build/ 로 보내 이미지를 만든다. 대상 이름은 compose 서비스 이름 그대로 쓸 수 있다 |
+| 9 | 운영 첫 반영 뒤 실측(2026-12-13 00:21, 아래 5절 4) | 검색 서버 기동 뒤 첫 글 넣기(3천 자)가 조각 0건으로 끝났다. 사이드카 기록: `Security Violation [pathsec.open]: refusing multiply-linked file .../llama_index/core/_static/nltk_cache/corpora/stopwords/english (st_nlink=2)`. 59 기록에도 같은 실패가 11-29, 12-02(기동 뒤 첫 호출) 에 있다. 원인은 둘이다. ① 이미지를 만들 때 uv 가 설치 캐시(`/root/.cache/uv`)를 이미지에 남기고 site-packages 파일을 그 캐시와 하드링크로 묶는다(같은 inode 가 두 경로). ② nltk 3.10.4 의 경로 보안 검사(pathsec)가 하드링크된 데이터 파일 열기를 거절한다. llama_index 의 문장 분할기가 처음 쓰일 때 punkt 분할기를 먼저 만들고 stopwords 를 읽는데, stopwords 읽기가 거절돼 그 호출은 실패하고 분할기는 남아 다음 호출부터는 stopwords 를 읽지 않아 성공한다. 로컬 도커 소형 이미지로 재현했다(캐시를 남기면 st_nlink 2 와 거절, `--no-cache` 면 st_nlink 1 과 성공) |
 
 ## 2. 변경
 
@@ -30,6 +31,8 @@
 | 4 | docker-compose.chaws.yml | api 에 `RAG_MCP_ENABLED=true`, `RAG_MCP_URL=http://rag-pipeline:8000`, 대기 180초. rag-pipeline 서비스 추가: 코어 4개(`cpus`), 운영 3PL 보다 늦게 CPU 를 받음(`cpu_shares 256`), 메모리 4GB, torch 스레드 4, 모델 볼륨 `rag-models`, 모델을 먼저 받은 뒤 창구를 열고 healthy 가 되게 함, 테넌트 없는 호출의 폴백 DB 는 임베딩 표가 없는 `aimbase_master` |
 | 5 | deploy/servers/chaws.sh, deploy/release.sh | rag-pipeline 을 올리기 전에 `rag.env`(DB_USER, DB_PASSWORD)를 db.env 에서 만든다. rag-pipeline 은 모델을 받는 동안 900초까지 기다린다 |
 | 6 | 운용 가이드 § 2-10 | 문서 검색 서버 항목 |
+| 7 | python-sidecar/Dockerfile | `uv pip install` 에 `--no-cache`. 설치 캐시를 이미지에 남기지 않아 하드링크가 생기지 않는다(1절 9). 59 와 운영 이미지를 다시 만든다 |
+| 8 | docker-compose.chaws.yml | rag-pipeline 메모리 한도 4GB 를 6GB 로. 운영 실측 3.2GB(3만 자 넣기와 찾기의 재순위 모델 포함) 라 4GB 는 여유 0.8GB |
 
 api 가 사이드카에 붙는 것은 기동 때 한 번이다. 그래서 운영 반영 순서는 rag-pipeline 을 먼저 올려 healthy 를 본 뒤 api 를 다시 만든다.
 
@@ -55,4 +58,9 @@ api 가 사이드카에 붙는 것은 기동 때 한 번이다. 그래서 운영
 
 ## 5. 확인
 
-(운영 반영 뒤 적는다)
+| 순번 | 확인 | 결과 |
+|---|---|---|
+| 1 | 단위시험 ToolRegistryExposureFilterTest (2026-12-12 07:08, 맥) | 8건 통과(새 1건 포함) |
+| 2 | 59 api 반영(커밋 2437abd2, 07:15) 뒤 기동 기록 | 사이드카 도구 42개 등록, CLI 창구 노출 62개 가운데 사이드카 도구 0개. 반영 전에는 노출 102개에 search_hybrid 등 사이드카 도구가 들어 있었다 |
+| 3 | 59 네 창구(API 키 호출, 07:16) | 소스 만들기 201, 3천 자 넣기 202(6조각, 3.0초), 찾기 200(0.27초), 글 삭제 200, 소스 삭제 204 |
+| 4 | 운영 chaws 반영 | (승인 뒤 적는다) |
