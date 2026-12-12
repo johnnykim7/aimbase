@@ -4,10 +4,19 @@
 # DB 와 Redis 는 운영 bp-postgres, bp-redis 와 나눈다. 스킬 실행 컨테이너는 쓰지 않아 두지 않는다. 문서 검색 서버(rag-pipeline)는 CR-240 부터 둔다.
 # 비밀값은 서버의 db.env, api.env, agent.env 에 있고 저장소에는 없다. ./deploy.sh chaws-init 이 처음 한 번 만든다.
 name: aimbase
+# 컨테이너 로그 크기 상한(CR-242). 상한이 없으면 로그가 운영 DB, Kafka 와 같은 도커 디스크를 끝없이 채운다.
+# 값은 같은 서버 운영 3PL 인프라 컨테이너(bp-infra docker-compose.yml x-logging, CR-INFRA-014)와 같다. 컨테이너마다 최대 150MB.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "50m"
+    max-file: "3"
+
 services:
   db:
     image: pgvector/pgvector:pg16
     restart: unless-stopped
+    logging: *default-logging
     # POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB(aimbase_master). 테넌트 DB 도 이 계정으로 만든다.
     env_file: db.env
     mem_limit: 1g
@@ -22,6 +31,7 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
+    logging: *default-logging
     # 세션은 24시간 TTL 이라 한도에 닿으면 TTL 있는 키부터 비운다.
     command: ["redis-server", "--maxmemory", "192mb", "--maxmemory-policy", "volatile-lru"]
     mem_limit: 256m
@@ -40,6 +50,7 @@ services:
       dockerfile: platform-core/Dockerfile
     init: true
     restart: unless-stopped
+    logging: *default-logging
     env_file: api.env
     environment:
       SPRING_PROFILES_ACTIVE: prod
@@ -94,6 +105,7 @@ services:
       dockerfile: aimbase-agent/Dockerfile
     init: true
     restart: unless-stopped
+    logging: *default-logging
     # 실행기 호출 키(AIMBASE_RUNNER_API_KEY)와 bp_wms 테넌트 실행기 전용 키(AIMBASE_RUNNER_SERVER_MCP_API_KEY, AGENT_API_KEY 같은 값).
     # PGPASSWORD 는 agent-db.env 에 둔다. 커넥션 안내에 비밀번호를 적지 않아 실행 로그에 남지 않게 한다(59 의 .env.runner-wes 와 같은 방식).
     env_file:
@@ -151,6 +163,7 @@ services:
       dockerfile: aimbase-agent/Dockerfile
     init: true
     restart: unless-stopped
+    logging: *default-logging
     # 실행기 호출 키(AIMBASE_RUNNER_API_KEY)와 bp_wes 테넌트 실행기 전용 키(AIMBASE_RUNNER_SERVER_MCP_API_KEY, AGENT_API_KEY 같은 값).
     # wes_cs_ai 의 PGPASSWORD 는 agent-wes-cs-db.env 에 둔다.
     # 처음 세우기 전에는 두 파일이 없다. 없어도 다른 서비스를 올릴 때 compose 가 멈추지 않게 required 를 끈다.
@@ -210,6 +223,7 @@ services:
       dockerfile: aimbase-agent/Dockerfile
     init: true
     restart: unless-stopped
+    logging: *default-logging
     # 실행기 호출 키(AIMBASE_RUNNER_API_KEY)와 bp_wes 테넌트 실행기 전용 키(AIMBASE_RUNNER_SERVER_MCP_API_KEY, AGENT_API_KEY 같은 값).
     # wes_assist_ai 의 PGPASSWORD 는 agent-wes-assist-db.env 에 둔다.
     # 처음 세우기 전에는 두 파일이 없다. 없어도 다른 서비스를 올릴 때 compose 가 멈추지 않게 required 를 끈다.
@@ -271,6 +285,7 @@ services:
       dockerfile: aimbase-agent/Dockerfile
     init: true
     restart: unless-stopped
+    logging: *default-logging
     # 실행기 호출 키(AIMBASE_RUNNER_API_KEY)와 bp_office 테넌트 실행기 전용 키(AIMBASE_RUNNER_SERVER_MCP_API_KEY, AGENT_API_KEY 같은 값).
     # 처음 세우기 전에는 파일이 없다. 없어도 다른 서비스를 올릴 때 compose 가 멈추지 않게 required 를 끈다.
     env_file:
@@ -328,6 +343,7 @@ services:
       dockerfile: aimbase-agent/Dockerfile
     init: true
     restart: unless-stopped
+    logging: *default-logging
     env_file: agent-3plgw.env
     environment:
       AIMBASE_RUNNER_ENABLED: "true"
@@ -381,6 +397,7 @@ services:
       dockerfile: Dockerfile
     init: true
     restart: unless-stopped
+    logging: *default-logging
     volumes:
       - tts-models:/models
     environment:
@@ -410,6 +427,7 @@ services:
       dockerfile: Dockerfile
     init: true
     restart: unless-stopped
+    logging: *default-logging
     command:
       - sh
       - -c
