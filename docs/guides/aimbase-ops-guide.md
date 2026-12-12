@@ -1,6 +1,6 @@
 # Aimbase 운용 가이드
 
-> **v3.59.0** | 2026-12-12 | Aimbase v8.18.0 기준
+> **v3.60.0** | 2026-12-13 | Aimbase v8.18.0 기준
 
 Aimbase 플랫폼을 운영하기 위한 관리자 가이드입니다.
 소비앱 연동은 [aimbase-api-guide.md](aimbase-api-guide.md)를 참조하세요.
@@ -426,7 +426,7 @@ Claude Code 스킬 묶음(`.skill`, `.zip`)을 그대로 올려 모든 테넌트
    echo "SKILL_SANDBOX_API_KEY=$(openssl rand -hex 32)" >> /opt/wjbid/aimbase/sandbox.env && chmod 600 /opt/wjbid/aimbase/sandbox.env
    ```
 2. `WJBID_COMMIT=<main 커밋> ./deploy.sh wjbid` 로 실행 컨테이너, api, 러너를 이 순서로 올린다. 하나씩은 `wjbid-sandbox`, `wjbid-be`, `wjbid-agent`. `origin/main` 에 없는 커밋은 거절하고, 그 커밋으로 체크아웃한 별도 worktree(`~/.cache/aimbase-wjbid-build`)에서 빌드한다(배포 구조는 § 2-23). 서비스별 커밋은 서버 `deploy-backup/deployed.log` 에 남는다(브랜치 규칙은 [Aimbase 개발 인계서](../인계/Aimbase_개발_인계서.md) § 5).
-3. 스크립트가 바꾸기 전 이미지를 `pre-<시각>` 태그로 남기고 되돌리는 명령을 출력한다. 배포가 healthy 로 끝나면 이미지마다 최근 `PRE_IMAGE_KEEP` 개(기본 2)만 남기고 오래된 `pre-<시각>` 태그를 지운다(CR-201, § 2-10 되돌리기). 바꾸기 전 compose 는 서버 `deploy-backup/` 에 남는다.
+3. 스크립트가 이미지를 만들기 전에 그 서비스 컨테이너가 쓰는 이미지를 `pre-<서비스>-<시각>` 태그로 남기고 되돌리는 명령을 출력한다. 그 서비스의 옛 태그는 `PRE_IMAGE_KEEP` 개(기본 1, 바로 앞 이미지)만 남기고 지운다(CR-201, CR-242, § 2-10 되돌리기). 이미지는 도커 디스크 여유를 보고 만든다(§ 2-23 디스크 확인). 바꾸기 전 compose 는 서버 `deploy-backup/` 에 남는다.
 
 스크립트가 쓸 패키지 추가: 운영 망에서 스크립트가 패키지를 내려받을 수 없으므로 이미지에 미리 넣습니다. `skill-sandbox/Dockerfile` 의 `pip install`(Python), `npm install -g`(Node), `apt-get install`(시스템) 줄에 추가하고 `./deploy.sh sandbox` 로 다시 만듭니다. 지금 들어 있는 것은 그 파일이 정본입니다.
 
@@ -536,9 +536,11 @@ ssh -t chaws 'cd /home/ubuntu/aimbase && bash build/chaws-bootstrap.sh token wms
 
 **고치기**: `./deploy.sh chaws-be` 는 api 만, `./deploy.sh chaws-agent` 는 실행기만 다시 만듭니다(`--no-deps`). 올릴 커밋은 `CHAWS_COMMIT` 으로 주며, `origin/main` 에 병합된 커밋만 허용합니다(브랜치 규칙은 [Aimbase 개발 인계서](../인계/Aimbase_개발_인계서.md) § 5). 맥 작업 폴더에는 다른 창의 덜 된 변경이 섞여 있어, 그 커밋만 받은 별도 worktree(`~/.cache/aimbase-chaws-build`)에서 jar 를 빌드하고(배포 구조는 § 2-23) Dockerfile, compose, 설치 스크립트도 거기서 보냅니다. 무엇이 도는지는 서버 `deploy-backup/deployed.log` 에 서비스별 커밋으로 남습니다. db, redis 와 운영 3PL 컨테이너는 다시 만들지 않습니다. 운영 3PL 의 자동 배포는 자기 서비스만 다시 만들고 꼬리표 없는 이미지만 지워 Aimbase 와 겹치지 않습니다.
 
-**되돌리기**: 배포 때 앞 이미지에 `pre-<시각>` 꼬리표를 붙이고 되돌리는 명령을 찍습니다(`docker tag aimbase-api:pre-<시각> aimbase-api:latest && docker compose up -d --no-deps --force-recreate api`). 앞 compose 는 `deploy-backup/docker-compose.yml.<시각>` 에 있습니다.
+**되돌리기**: 배포는 이미지를 만들기 전에 그 서비스 컨테이너가 쓰는 이미지에 `pre-<서비스>-<시각>` 꼬리표를 붙이고 되돌리는 명령을 찍습니다(`docker tag aimbase-api:pre-api-<시각> aimbase-api:latest && docker compose up -d --no-deps --force-recreate api`). 실행기 둘(`aimbase-agent`, `aimbase-agent-3plgw`)은 이미지 이름 `aimbase-aimbase-agent` 를 같이 쓰므로, 한쪽을 이렇게 되돌리면 다른 쪽도 다음에 컨테이너를 다시 만들 때 그 이미지로 뜹니다. 앞 compose 는 `deploy-backup/docker-compose.yml.<시각>` 에 있습니다.
 
-**되돌리기 이미지 정리**(CR-201): 배포가 healthy 로 끝나면 그 이미지의 `pre-<시각>` 태그를 최근 `PRE_IMAGE_KEEP` 개(기본 2)만 남기고 지웁니다. 실행기 둘(`aimbase-agent`, `aimbase-agent-3plgw`)이 이미지 이름 하나를 같이 써서 둘을 잇달아 올리면 태그가 둘 생기므로 2 보다 줄이지 않습니다. 더 남기려면 `PRE_IMAGE_KEEP=3 ./deploy.sh chaws-be` 처럼 줍니다. 컨테이너(멈춘 것 포함)가 쓰는 이미지, `pre-cr146-20261012` 처럼 형식이 다른 태그, 다른 이미지, 볼륨, 빌드 캐시는 건드리지 않습니다. healthy 가 되지 않은 배포는 정리하지 않습니다. 지울 대상만 보려면 맥 레포 폴더에서 `ssh <서버> 'bash -s -- --dry-run 2 aimbase-api aimbase-aimbase-agent' < scripts/prune-pre-images.sh` 를 칩니다.
+**되돌리기 이미지 정리**(CR-201, CR-242): 서비스마다 바로 앞 이미지 하나(`PRE_IMAGE_KEEP`, 기본 1)만 남깁니다. 새 꼬리표를 붙일 때 그 서비스의 옛 꼬리표를 지워, 이미지를 만드는 동안 옛 사본이 디스크를 차지하지 않습니다. 지금 컨테이너가 정상(healthy, healthcheck 가 없으면 running)이 아니면 앞 배포가 실패한 채로 보고 새 꼬리표를 붙이지 않고 옛 것을 그대로 둡니다. 같은 이미지 이름을 latest 로 쓰는 다른 서비스가 있으면 그 서비스 이름으로도 꼬리표를 붙여 둡니다. containerd 이미지 저장소는 꼬리표가 모두 떨어진 이미지를 목록에서 바로 지워, 그대로 두면 그 서비스의 되돌릴 이미지가 없어집니다. CR-201 형식(`pre-<시각>`) 꼬리표는 옛 사본으로 함께 셉니다. 컨테이너(멈춘 것 포함)가 쓰는 이미지, `pre-cr146-20261012` 처럼 형식이 다른 꼬리표, 다른 이미지, 볼륨은 건드리지 않습니다. 할 일만 보려면 맥 레포 폴더에서 `ssh <서버> 'bash -s -- --dry-run 1 <서버 폴더> <서비스> <compose 의 image> <시각>' < scripts/keep-pre-image.sh` 를 칩니다.
+
+**로그 상한**(CR-242): compose 의 컨테이너 10개 모두 로그를 json-file 한 파일 50MB, 3개까지 둡니다(같은 서버 운영 3PL 인프라 CR-INFRA-014 와 같은 값). 컨테이너마다 150MB 를 넘는 오래된 줄은 지워지므로 오래된 기록은 `docker compose logs` 로 볼 수 없습니다. compose 만 바꾼 때는 `CHAWS_COMMIT=<main 커밋> ./deploy.sh chaws-compose` 로 설정이 바뀐 컨테이너만 다시 만듭니다(db, redis 포함, 이미지는 만들지 않음).
 
 **점검**: 한도 대비 쓰는 양은 `docker stats --no-stream $(docker compose ps -q)`. 실행기가 안 붙으면 § 2-9 의 `Aimbase registration failed` 줄을 봅니다. CLI 가 `Not logged in` 으로 실패하면 그 커넥션의 계정 폴더에 로그인이 없는 것입니다.
 
@@ -1145,7 +1147,8 @@ location = /api/v1/chat/voice/stream {
 | 4 | `tts`, `sandbox` | `tts-sidecar`, `skill-sandbox` |
 | 5 | `bootstrap` | `SEND_FILES` 만 서버 `build/` 에 둡니다. 서비스는 다시 생성하지 않습니다 |
 | 6 | `init` | 서버 파일의 `server_init`. 처음 한 번 폴더와 비밀값 파일을 생성합니다 |
-| 7 | 그 밖 | compose 서비스 이름 그대로 |
+| 7 | `compose` | 이미지를 만들지 않고 compose 만 그 커밋 것으로 바꾼 뒤, 서버에 컨테이너가 있는 서비스 가운데 설정이 바뀐 것을 다시 생성합니다. 컨테이너가 없는 서비스는 띄우지 않습니다(CR-242) |
+| 8 | 그 밖 | compose 서비스 이름 그대로 |
 
 **배포 순서**(서비스 하나):
 
@@ -1153,9 +1156,16 @@ location = /api/v1/chat/voice/stream {
 2. 지정한 커밋이 `origin/main` 에 있는지 확인하고, 그 커밋을 별도 worktree(`~/.cache/aimbase-<서버>-build`)에 체크아웃합니다.
 3. 그 커밋의 compose 에서 서비스의 `build` 설정을 읽어 재료를 전송합니다. context 가 `./build/backend` 이면 그 모듈의 jar 와 Dockerfile, `./build/<폴더>` 이면 그 커밋의 `<폴더>` 파일입니다.
 4. compose 를 서버에 반영합니다. 이전 파일은 `deploy-backup/` 에 보관합니다.
-5. 이전 이미지에 `pre-<시각>` 태그를 붙이고 되돌리기 명령을 출력합니다.
-6. 서버에서 이미지를 빌드하고, 서버 파일에 `server_before_up` 이 있으면 실행한 뒤 그 서비스만 다시 생성합니다(`--no-deps`).
-7. `healthy` 를 확인한 뒤 서비스와 커밋을 `deploy-backup/deployed.log` 에 기록하고, 이미지마다 최근 `PRE_IMAGE_KEEP`(기본 2)개의 `pre-` 태그만 보관합니다.
+5. 그 서비스 컨테이너가 쓰는 이미지에 `pre-<서비스>-<시각>` 태그를 붙이고 되돌리기 명령을 출력합니다. 그 서비스의 옛 태그는 `PRE_IMAGE_KEEP`(기본 1)개만 남기고 지웁니다(§ 2-10 되돌리기 이미지 정리).
+6. 도커 디스크 여유를 보고 서버에서 이미지를 빌드합니다(아래 디스크 확인). 서버 파일에 `server_before_up` 이 있으면 실행한 뒤 그 서비스만 다시 생성합니다(`--no-deps`).
+7. `healthy` 를 확인한 뒤 서비스와 커밋을 `deploy-backup/deployed.log` 에 기록합니다.
+
+**디스크 확인**(CR-242, `scripts/build-with-disk-check.sh`): 운영 서버 도커 디스크에는 운영 DB 와 Kafka 도 있어 이미지를 만들다 디스크가 차면 운영 DB 가 멈춥니다(2026-12-13 chaws).
+
+- 빌드 전: 빌드 뒤 예상 사용률이 `BUILD_DISK_MAX_PCT`(기본 85, 운영 서버 디스크 경보와 같음)를 넘으면 빌드 캐시를 지우고 다시 봅니다. 그래도 넘으면 이미지를 만들지 않고 배포를 멈춥니다. 컨테이너는 그대로입니다. 빌드 캐시는 서버 전체 것이라 같은 서버 운영 3PL 의 다음 빌드가 캐시 없이 돌 수 있습니다. 빌드가 더 쓰는 양은 지금 이미지 크기(`docker image ls` 의 SIZE)의 `BUILD_DISK_IMAGE_TIMES`(기본 1)배로 봅니다. 검색 서버 이미지(12.2GB)를 캐시 없이 만들 때 실측 11.5GB 를 더 썼습니다.
+- 빌드 중: 5초마다 여유를 재 사용률이 `BUILD_DISK_STOP_PCT`(기본 95)를 넘으면 빌드를 끊고 빌드 캐시를 지웁니다. 지금 도는 서비스는 그대로입니다.
+- 기록: 빌드 전, 빌드 중 가장 적었던, 빌드 뒤 여유를 서버 `deploy-backup/build-disk.log` 에 남깁니다. 빌드 전에 멈춘 것도 남습니다.
+- 멈췄을 때: 안 쓰는 이미지를 지우거나 도커 디스크를 늘린 뒤 다시 배포합니다. 값을 바꿀 때는 `BUILD_DISK_IMAGE_TIMES=1 CHAWS_COMMIT=<main 커밋> ./deploy.sh chaws-rag-pipeline` 처럼 앞에 줍니다. 빌드 중 멈춤 선은 그대로 지켜집니다.
 
 **서버 파일 값**:
 
@@ -2605,6 +2615,7 @@ psql -U platform -h localhost -p 5432 aimbase_master \
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.60.0 | 2026-12-13 | **CR-242 되돌리기 사본과 로그 상한** (§ 2-8, § 2-10, § 2-23). 되돌리기 꼬리표를 서비스마다 `pre-<서비스>-<시각>` 하나만 남기고 이미지를 만들기 전에 옛 것을 지움, 정상이 아닌 컨테이너는 그대로 둠, 같은 이미지 이름을 쓰는 다른 서비스 보호, `scripts/keep-pre-image.sh`(`prune-pre-images.sh` 대신). 이미지 빌드 전과 빌드 중 도커 디스크 확인(`BUILD_DISK_MAX_PCT` 85, `BUILD_DISK_STOP_PCT` 95, `BUILD_DISK_IMAGE_TIMES` 1, `deploy-backup/build-disk.log`). 배포 대상 `<서버>-compose`. chaws 컨테이너 로그 상한(json-file 50MB 3개) |
 | v3.59.0 | 2026-12-12 | **CR-240 운영 chaws 문서 검색 서버** (§ 2-10 문서 검색 서버). rag-pipeline 서비스와 api 연결 켜기, 배포 대상 `chaws-rag-pipeline`, `rag.env`, 사이드카 도구를 허용 목록으로 거르는 노출 판정 |
 | v3.58.0 | 2026-12-10 | **CR-235 api 재기동 뒤 남은 run 정리** (§ 장애 대응, 설정값). 진행 중 run 의 살아 있음 기록과 5분 끊긴 run 을 `failed`(`heartbeat_lost`)로 닫는 감시기, 설정 2개 |
 | v3.57.0 | 2026-12-10 | **CR-237 API 키만 있는 설치** (bp-office 실행기 절). 실행기 계정 폴더 `api-key.json`, 설치 단계 `api-key`(`CLAUDE_API_KEY`), `connections` 의 API 키 계정, 충돌 오류 `cli_account_auth_conflict`, 빈 Aimbase 첫 준비 순서 |
