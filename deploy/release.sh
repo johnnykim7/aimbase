@@ -30,10 +30,10 @@
 PRE_IMAGE_KEEP="${PRE_IMAGE_KEEP:-1}"
 # 이미지를 만들 때의 도커 디스크 선(CR-242). 빌드 뒤 예상 사용률이 BUILD_DISK_MAX_PCT 를 넘으면 만들지 않고,
 # 만드는 중에 BUILD_DISK_STOP_PCT 를 넘으면 빌드를 끊는다. 85 는 운영 서버 디스크 경보(bp-infra scripts/server-watch.py)와 같다.
-# 빌드가 더 쓰는 양은 지금 이미지 크기의 BUILD_DISK_IMAGE_TIMES 배로 본다(근거는 scripts/build-with-disk-check.sh 머리말).
+# 빌드가 더 쓰는 양은 지금 이미지 크기의 BUILD_DISK_IMAGE_TIMES 배로 본다(실측 근거는 scripts/build-with-disk-check.sh 머리말).
 BUILD_DISK_MAX_PCT="${BUILD_DISK_MAX_PCT:-85}"
 BUILD_DISK_STOP_PCT="${BUILD_DISK_STOP_PCT:-95}"
-BUILD_DISK_IMAGE_TIMES="${BUILD_DISK_IMAGE_TIMES:-2}"
+BUILD_DISK_IMAGE_TIMES="${BUILD_DISK_IMAGE_TIMES:-1}"
 for v in PRE_IMAGE_KEEP BUILD_DISK_MAX_PCT BUILD_DISK_STOP_PCT BUILD_DISK_IMAGE_TIMES; do
   case "${!v}" in
     ''|*[!0-9]*|0) echo "$v 는 1 이상의 숫자여야 합니다: '${!v}'"; exit 1 ;;
