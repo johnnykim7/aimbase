@@ -1,6 +1,6 @@
 # 운영 3PL 서버(CR-162). 운영 3PL 컨테이너와 같은 서버라 그쪽 폴더와 compose 를 쓰지 않는다. 화면은 없다.
 # deploy/release.sh 가 읽는다. 대상 이름은 chaws-be, chaws-agent, chaws-agent-wes-cs, chaws-agent-wes-assist,
-# chaws-agent-3plgw, chaws-agent-bp-office, chaws-tts, chaws-rag-pipeline, chaws-bootstrap, chaws-init 이고 chaws 만 주면 GROUP 을 차례로 올린다.
+# chaws-agent-3plgw, chaws-agent-bp-office, chaws-tts, chaws-rag-pipeline, chaws-bootstrap, chaws-compose, chaws-init 이고 chaws 만 주면 GROUP 을 차례로 올린다.
 
 # 안내에 쓰는 서버 이름
 LABEL="운영 3PL 서버"
