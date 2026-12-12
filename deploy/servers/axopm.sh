@@ -1,7 +1,7 @@
 # AXOPM AWS 서버(CR-221). AXOPM 앱과 같은 서버이고 DB(pgvector)와 Redis 는 AXOPM 이 띄운 /opt/axopm/infra 의 것을 같이 쓴다.
 # 스킬 실행 컨테이너는 없다. 관리 화면은 정적 파일이고 서버 nginx(aimbase.axopm.com, 사무실 IP 만)가 연다(CR-224).
 # 값의 뜻은 deploy/servers/chaws.sh 를 본다.
-# 대상 이름은 axopm-init, axopm-rag-pipeline, axopm-be, axopm-agent, axopm-fe, axopm-bootstrap 이고 axopm 만 주면 GROUP 을 차례로 올린다.
+# 대상 이름은 axopm-init, axopm-rag-pipeline, axopm-be, axopm-agent, axopm-fe, axopm-bootstrap, axopm-compose 이고 axopm 만 주면 GROUP 을 차례로 올린다.
 # 테넌트 자료는 scripts/axopm-tenant-copy.sh 가 59 에서 옮긴다. 처음 세우는 순서는 운용 가이드 § 2-25 에 있다.
 
 LABEL="AXOPM AWS 서버"
