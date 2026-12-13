@@ -62,6 +62,7 @@ public class VectorSearcher {
         if (mcpRagClient.isAvailable()) {
             return searchViaMCP(query, sourceId, topK, embeddingModel);
         }
+        mcpRagClient.failIfConnecting();
         return searchFallback(query, sourceId, topK);
     }
 
@@ -96,6 +97,7 @@ public class VectorSearcher {
                     .toList();
         }
 
+        mcpRagClient.failIfConnecting();
         // Fallback: Java parent-child 검색 (EmbeddingService 필수)
         if (embeddingService == null) {
             throw new IllegalStateException(

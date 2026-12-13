@@ -130,6 +130,30 @@ class MCPRagClientTest {
         verify(mcpServerClient, never()).reconnect();
     }
 
+    @Test
+    void failIfConnecting_whenEnabledButNotConnected_throws() {
+        when(mcpServerClient.isInitialized()).thenReturn(false);
+
+        assertThatThrownBy(() -> client.failIfConnecting())
+                .isInstanceOf(RagSidecarConnectingException.class)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("connecting");
+    }
+
+    @Test
+    void failIfConnecting_whenConnected_passes() {
+        client.failIfConnecting();
+    }
+
+    @Test
+    void failIfConnecting_whenSidecarDisabled_passesSoJavaFallbackRuns() throws Exception {
+        Field enabledField = MCPRagClient.class.getDeclaredField("mcpEnabled");
+        enabledField.setAccessible(true);
+        enabledField.set(client, false);
+
+        client.failIfConnecting();
+    }
+
     private void markToolsRegistered() throws Exception {
         Field registered = MCPRagClient.class.getDeclaredField("toolsRegistered");
         registered.setAccessible(true);

@@ -233,6 +233,7 @@ public class KnowledgeController {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
                         "Knowledge source not found: " + id));
 
+        mcpRagClient.failIfConnecting();
         if (!mcpRagClient.isAvailable()) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                     "RAG sidecar is not available");
@@ -284,6 +285,8 @@ public class KnowledgeController {
     @PostMapping("/search")
     @Operation(summary = "지식 검색 (벡터 유사도)")
     public ApiResponse<Map<String, Object>> search(@RequestBody SearchRequest request) {
+        // CR-243: 소스를 정하지 않은 검색은 소스별 실패를 삼키므로, 사이드카에 붙기 전이면 빈 결과 대신 503 으로 끝낸다
+        mcpRagClient.failIfConnecting();
         int topK = request.topK() != null ? request.topK() : 5;
 
         // 소스명 조회용 맵 구성

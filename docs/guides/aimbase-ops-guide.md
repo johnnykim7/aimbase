@@ -666,7 +666,7 @@ bp-office 가 법무 지식 자료를 넣고 찾을 수 있게 운영 chaws 에 
 - **비밀값**: `rag.env`(DB_USER, DB_PASSWORD). 배포가 db.env 에서 처음 한 번 만들고 있으면 그대로 둡니다.
 - **AI 실행에 붙지 않음**: 사이드카 도구 40여 개는 내장 도구와 같은 허용 목록 `mcp.cli-exposed-tools` 를 따릅니다. 목록에 없는 검색·적재 도구는 CLI·API 경로의 AI 실행에 실리지 않고 워크플로우 TOOL_CALL 에서만 쓸 수 있습니다. 쓰려면 플랫폼 설정의 그 목록에 이름을 더합니다.
 - **글 하나의 크기**: 운영(코어 4개)에서 3천 자(6조각)가 기동 뒤 첫 호출 25초(모델 올리기 포함), 3만 자(60조각)가 39~48초입니다. 조각(512자) 하나에 0.65초쯤이라 30만 자는 api 의 사이드카 대기 180초(`RAG_MCP_REQUEST_TIMEOUT_SECONDS`)를 넘겨 실패합니다. 소비앱은 자기 대기 시간 안에 끝나는 크기로 글을 나누고(60초 대기면 2만 자 안) 한 번에 하나씩 보냅니다. 사이드카는 한 호출에 4코어를 다 쓰므로 여러 건을 동시에 보내면 서로 기다립니다. 실측 상세는 CR-240 문서 5절에 있습니다.
-- **점검**: `docker compose logs rag-pipeline`, api 기록의 `Connected to RAG Pipeline MCP Server`(기동 때) 또는 `Reconnected to RAG Pipeline MCP Server`(다시 붙음)와 `Registered N MCP tool(s)`. 글 넣기가 503 「RAG sidecar is not available」 이면 api 가 아직 사이드카에 붙지 못한 것입니다. rag-pipeline 이 healthy 인지 보고, healthy 뒤 60초가 지나도 api 기록에 `still unavailable` 이 이어지면 주소(`RAG_MCP_URL`)와 망을 봅니다. api 를 다시 만들 필요는 없습니다(CR-243).
+- **점검**: `docker compose logs rag-pipeline`, api 기록의 `Connected to RAG Pipeline MCP Server`(기동 때) 또는 `Reconnected to RAG Pipeline MCP Server`(다시 붙음)와 `Registered N MCP tool(s)`. 찾기나 글 넣기가 503 「RAG sidecar is connecting. Retry shortly.」 이면 api 가 아직 사이드카에 붙지 못한 것입니다. 이때 api 는 다른 임베딩(OpenAI)으로 대신 찾거나 넣지 않으므로 잠시 뒤 다시 시도하면 됩니다. rag-pipeline 이 healthy 인지 보고, healthy 뒤 60초가 지나도 api 기록에 `still unavailable` 이 이어지면 주소(`RAG_MCP_URL`)와 망을 봅니다. api 를 다시 만들 필요는 없습니다(CR-243).
 
 ### 2-11. 음성 합성 맥 엔진 운영 [CR-165]
 
@@ -2615,7 +2615,7 @@ psql -U platform -h localhost -p 5432 aimbase_master \
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
-| v3.60.1 | 2026-12-13 | **CR-243 api 의 검색 서버 재연결** (§ 2-10). api 가 검색 서버에 붙지 못하거나 끊기면 60초마다 스스로 다시 붙으므로 「api 를 다시 만든다」, 「`docker compose restart api`」 안내를 지우고 점검 기록(`Reconnected`, `still unavailable`)을 적었습니다. |
+| v3.60.1 | 2026-12-13 | **CR-243 api 의 검색 서버 재연결** (§ 2-10). api 가 검색 서버에 붙지 못하거나 끊기면 60초마다 스스로 다시 붙으므로 「api 를 다시 만든다」, 「`docker compose restart api`」 안내를 지우고 점검 기록(`Reconnected`, `still unavailable`)을 적었습니다. 붙기 전의 찾기와 글 넣기는 대체 경로 대신 503 「RAG sidecar is connecting. Retry shortly.」 로 답합니다. |
 | v3.60.0 | 2026-12-13 | **CR-242 되돌리기 사본과 로그 상한** (§ 2-8, § 2-10, § 2-23). 되돌리기 꼬리표를 서비스마다 `pre-<서비스>-<시각>` 하나만 남기고 이미지를 만들기 전에 옛 것을 지움, 정상이 아닌 컨테이너는 그대로 둠, 같은 이미지 이름을 쓰는 다른 서비스 보호, `scripts/keep-pre-image.sh`(`prune-pre-images.sh` 대신). 이미지 빌드 전과 빌드 중 도커 디스크 확인(`BUILD_DISK_MAX_PCT` 85, `BUILD_DISK_STOP_PCT` 95, `BUILD_DISK_IMAGE_TIMES` 1, `deploy-backup/build-disk.log`). 배포 대상 `<서버>-compose`. chaws 컨테이너 로그 상한(json-file 50MB 3개) |
 | v3.59.0 | 2026-12-12 | **CR-240 운영 chaws 문서 검색 서버** (§ 2-10 문서 검색 서버). rag-pipeline 서비스와 api 연결 켜기, 배포 대상 `chaws-rag-pipeline`, `rag.env`, 사이드카 도구를 허용 목록으로 거르는 노출 판정 |
 | v3.58.0 | 2026-12-10 | **CR-235 api 재기동 뒤 남은 run 정리** (§ 장애 대응, 설정값). 진행 중 run 의 살아 있음 기록과 5분 끊긴 run 을 `failed`(`heartbeat_lost`)로 닫는 감시기, 설정 2개 |

@@ -40,7 +40,21 @@ api 는 검색 서버 연결을 기동 때 한 번만 시도하고, 실패하면
 
 ## 4. 준비 중에 들어온 요청의 응답
 
-컨타에 승인요청(09:05). 결정이 오면 적는다.
+결정: 2026-12-13 09:15 사용자 ①(컨타 전달). 검색 서버를 쓰도록 설정된 서버(`RAG_MCP_ENABLED=true`)에서는 붙기 전의 찾기와 글 넣기를 자바 대체 경로로 보내지 않고 503 「RAG sidecar is connecting. Retry shortly.」 로 끝낸다.
+
+- 왜: 대체 경로는 OpenAI 임베딩으로 찾거나 넣는다. 검색 서버(bge-m3)가 넣은 자료와 맞지 않는 결과를 내거나 다른 모델의 벡터를 섞어 넣는다. OpenAI 키가 없는 chaws 에서는 「Set spring.ai.openai.api-key」 라는 엉뚱한 안내의 503 이었다.
+- 검색 서버를 끈 서버는 지금처럼 대체 경로를 쓴다.
+- 문구는 소비앱이 받는 API 오류라 다른 API 오류와 같이 영어로 둔다.
+
+| 순번 | 위치 | 바뀌는 것 |
+|---|---|---|
+| 1 | `MCPRagClient.failIfConnecting`, `RagSidecarConnectingException`(신설) | 설정은 켜졌는데 붙지 않았으면 던진다. IllegalStateException 이라 기존 처리기가 503 으로 돌려준다 |
+| 2 | `VectorSearcher.search`, `searchParentChild` | 대체 경로 앞에서 거절 |
+| 3 | `IngestionPipeline.doIngest` | 지식 소스 수집 처음에 거절. 수집 기록은 failed, 오류 문구가 남는다 |
+| 4 | `KnowledgeController.search` | 처음에 거절. 소스를 정하지 않은 검색은 소스별 실패를 삼켜 막지 않으면 빈 결과 200 으로 보인다 |
+| 5 | `KnowledgeController.ingestText` | 붙기 전이면 같은 문구. 검색 서버를 끈 서버는 지금처럼 「RAG sidecar is not available」 |
+
+- 문서 해석(`parse_document`), OCR 처럼 검색 서버가 없으면 자바(PDFBox 등)로 대신하는 기능은 임베딩과 상관없어 그대로 둔다.
 
 ## 5. 확인
 

@@ -116,6 +116,17 @@ public class MCPRagClient {
     }
 
     /**
+     * 사이드카를 쓰도록 설정됐는데 아직 붙지 않았으면 거절한다(CR-243). 검색과 글 넣기는 이때 자바 대체
+     * 경로로 빠지지 않는다. 대체 경로는 OpenAI 임베딩으로 찾거나 넣어, 사이드카(bge-m3)가 넣은 자료와
+     * 맞지 않는 결과를 내거나 다른 모델의 벡터를 섞어 넣는다. 사이드카를 끈 서버는 지금처럼 대체 경로를 쓴다.
+     */
+    public void failIfConnecting() {
+        if (mcpEnabled && !isAvailable()) {
+            throw new RagSidecarConnectingException();
+        }
+    }
+
+    /**
      * CR-142: 사이드카 도구 호출 단일 창구 — 현재 테넌트의 DB 이름을 인자로 주입한다.
      *
      * <p>사이드카는 테넌트 개념이 없어 단일 {@code DB_NAME} env 로 고정되어 있었다. 그 결과 어느

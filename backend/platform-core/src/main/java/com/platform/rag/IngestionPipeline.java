@@ -144,6 +144,7 @@ public class IngestionPipeline {
 
     @SuppressWarnings("unchecked")
     private IngestionResult doIngest(KnowledgeSourceEntity source, IngestionLogEntity logEntity) {
+        mcpRagClient.failIfConnecting();
         String type = source.getType();
         Map<String, Object> config = source.getConfig();
         Map<String, Object> chunkingConfig = source.getChunkingConfig();
