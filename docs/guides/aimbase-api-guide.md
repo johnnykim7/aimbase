@@ -1,6 +1,6 @@
 # Aimbase REST API 통합 가이드
 
-> **v3.55.0** | 2026-12-13 | Aimbase v8.18.0 기준
+> **v3.56.0** | 2026-12-13 | Aimbase v8.18.0 기준
 
 Swagger만으로는 알 수 없는 시나리오별 흐름, 파라미터 조합, 주의사항을 다룹니다.
 
@@ -3857,7 +3857,22 @@ curl -X POST /api/v1/connections \
 2. 실행 입력 `companySystems` 에 연결 번호 목록을 넣습니다
 3. 지시문에는 접속값 대신 「회사 시스템 자료는 company_db_query 도구로 읽는다. connection_id 는 연결 번호, sql 은 SELECT 나 WITH 로 시작하는 한 문장」 이라고 적습니다
 
-도구 입력은 `{"connection_id": "...", "sql": "SELECT ..."}`, 결과는 `{"connection_id", "columns", "rows", "row_count", "truncated"}` 입니다. 범위 밖 연결, 둘 이상의 문장, 쓰기 문장, 시한 초과, 접속 실패는 도구 오류로 돌아가고 단계는 이어집니다. 문장 시한은 30초, 최대 행은 500 행입니다(플랫폼 설정 `company-db.*`).
+도구 입력은 `{"connection_id": "...", "sql": "SELECT ..."}`, 결과는 `{"connection_id", "columns", "rows", "row_count", "truncated"}` 입니다. 범위 밖 연결, 끈 연결(42-4), 둘 이상의 문장, 쓰기 문장, 시한 초과, 접속 실패는 도구 오류로 돌아가고 단계는 이어집니다. 문장 시한은 30초, 최대 행은 500 행입니다(플랫폼 설정 `company-db.*`).
+
+### 42-4. 끄기와 다시 켜기 [CR-245]
+
+회사 시스템을 잠시 막을 때는 연결을 지우지 않고 끕니다. 끈 연결은 설정과 저장된 비밀번호를 그대로 두므로 다시 켤 때 비밀번호를 다시 보내지 않습니다.
+
+```bash
+curl -X POST /api/v1/connections/{id}/disable -H "X-API-Key: $KEY" -H "X-Tenant-Id: $TENANT"
+curl -X POST /api/v1/connections/{id}/enable  -H "X-API-Key: $KEY" -H "X-Tenant-Id: $TENANT"
+```
+
+- 응답은 200 이고 `data` 는 연결입니다. `enabled` 가 바뀐 값이고 `config.password` 는 `"***"` 입니다. 이미 그 상태여도 같은 200 입니다
+- DATABASE 연결만 받습니다. 다른 종류는 400 `connection_not_switchable`, 없는 연결은 404, 연결 관리 방식이 `PLATFORM_MANAGED` 면 403 입니다
+- 끈 연결로는 `company_db_query` 가 접속하지 않고 도구 오류 `CONNECTION_DISABLED: company system connection is turned off: <연결 번호>` 를 돌려줍니다. 조회마다 연결을 다시 읽으므로 이미 돌고 있는 단계도 끈 다음 조회부터 막힙니다
+- 끈 연결의 연결 시험은 접속하지 않고 409 `connection_disabled` 입니다. 다시 켠 뒤 시험하면 저장된 비밀번호로 접속합니다
+- 연결 상태(`status`)는 끄고 켜도 바뀌지 않고 다음 시험 때 바뀝니다
 
 ## 43. 회사 준비 창구와 회사별 AI 연결 [CR-217]
 
@@ -3991,6 +4006,7 @@ AI 도우미가 http_request 로 위임 대상 연결을 부르면 서버가 AI 
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.56.0 | 2026-12-13 | **CR-245 회사 시스템 연결 끄기와 다시 켜기** (§ 42-3, § 42-4). `POST /api/v1/connections/{id}/disable`, `/enable` 추가. 끈 연결은 `company_db_query` 가 `CONNECTION_DISABLED` 오류, 연결 시험이 409 `connection_disabled`. 연결 응답에 `enabled`. bp-office 계약 v1.2 |
 | v3.55.0 | 2026-12-13 | **CR-241 회사 시스템 연결 시험 실패 구분값** (§ 42-2). DATABASE 연결 시험 응답에 `reason_code`(CONFIG_INVALID, UNREACHABLE, AUTH_FAILED, DB_NOT_FOUND, NO_CONNECT_PRIVILEGE, PRIVILEGE_CHECK_FAILED, WRITABLE, UNKNOWN). bp-office 계약 v1.1. 기존 칸은 그대로 |
 | v3.54.0 | 2026-12-13 | **CR-244 프롬프트 템플릿 조건 구간** (§ 16-6). 렌더 창구 `POST /api/v1/prompt-templates/{key}/{version}/render` 와 서버 안 렌더가 `{{#이름}} ... {{/이름}}` 을 처리한다. 값이 있으면 안의 글만 남기고 없으면 구간째 지운다 |
 | v3.53.2 | 2026-12-10 | **CR-235 서버가 내려가 끊긴 run** (§ 4-6). `failed` + `error.reason = heartbeat_lost` 를 실행 상태 표에 더했다. 경로, 칸, 응답 모양은 그대로 |

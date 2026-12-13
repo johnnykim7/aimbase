@@ -1,6 +1,6 @@
 # T3-2. API 설계서
 
-> 설계 버전: 7.48 | 최종 수정: 2026-12-13 | 관련 CR: CR-009, CR-010, CR-011, CR-012, CR-014, CR-015, CR-016, CR-017, CR-018, CR-019, CR-021, CR-025, CR-029, CR-031, CR-032, CR-033, CR-035, CR-036, CR-038, CR-147, CR-149, CR-150, CR-154, CR-156, CR-161, CR-164, CR-165, CR-166, CR-167, CR-168, CR-169, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-194, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192, CR-210, CR-212, CR-213, CR-215, CR-217, CR-218, CR-220, CR-219, CR-199, CR-230, CR-233, CR-237, CR-241
+> 설계 버전: 7.49 | 최종 수정: 2026-12-13 | 관련 CR: CR-009, CR-010, CR-011, CR-012, CR-014, CR-015, CR-016, CR-017, CR-018, CR-019, CR-021, CR-025, CR-029, CR-031, CR-032, CR-033, CR-035, CR-036, CR-038, CR-147, CR-149, CR-150, CR-154, CR-156, CR-161, CR-164, CR-165, CR-166, CR-167, CR-168, CR-169, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-194, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192, CR-210, CR-212, CR-213, CR-215, CR-217, CR-218, CR-220, CR-219, CR-199, CR-230, CR-233, CR-237, CR-241, CR-245
 > DEF-001 반영: 모든 POST/PUT 엔드포인트에 요청 스키마(필수/선택 필드, 타입, 예시) 명시
 
 > **프로젝트**: Aimbase
@@ -138,6 +138,8 @@
 | PUT | `/connections/{id}` | 연결 수정 | 🔒 |
 | DELETE | `/connections/{id}` | 연결 삭제 | 🔒 |
 | POST | `/connections/{id}/test` | 연결 헬스체크 | 🔒 |
+| POST | `/connections/{id}/disable` | 회사 시스템 DB 연결 끄기 (CR-245) | 🔒 |
+| POST | `/connections/{id}/enable` | 회사 시스템 DB 연결 다시 켜기 (CR-245) | 🔒 |
 
 ### 연결 생성/수정 요청 스키마
 
@@ -258,6 +260,18 @@ bp-office 와의 계약 v1(CR-215 문서 5절)이다. 기능은 PRD-672, 673, 67
 | WRITABLE | 쓰기 권한이 있음 | writable true |
 | UNKNOWN | 그 밖의 실패 | 위에 들지 않음 |
 
+**끄기와 다시 켜기** [v7.49, CR-245] `POST /connections/{id}/disable`, `POST /connections/{id}/enable`, 본문 없음. bp-office 와의 계약 v1.2(CR-245 문서 5절)다. 기능은 PRD-699, 규칙은 BIZ-359.
+
+| 경우 | 응답 |
+|------|------|
+| DATABASE 연결 | 200, `data` 는 연결(`enabled` 가 바뀐 값, `config.password` 는 `***`). 이미 그 상태여도 같은 200 이고 아무것도 쓰지 않는다 |
+| DATABASE 밖 종류 | 400 `connection_not_switchable` |
+| 없는 연결 | 404 |
+| 연결 관리 방식 `PLATFORM_MANAGED` | 403 |
+
+- 끈 DATABASE 연결의 시험은 접속하지 않고 409, 본문 `error` 는 `connection_disabled`. 연결 상태는 그대로다
+- 목록, 상세, 생성, 수정 응답의 연결에 `enabled` 가 붙는다. DATABASE 밖 종류는 언제나 true 다
+
 **워크플로우 LLM_CALL 단계 config `db_connections`**
 
 | 칸 | 타입 | 설명 |
@@ -275,7 +289,7 @@ CLI 연결(Claude CLI, Codex CLI)이면 실행기 요청에 `data_session_id`(ru
 
 결과: `{"connection_id": "...", "columns": ["..."], "rows": [[...]], "row_count": 2, "truncated": false}`. 날짜와 시각은 ISO-8601 글, 숫자는 숫자, 그 밖은 글이다.
 
-오류(도구 오류 글, 단계는 이어진다): 범위에 없는 연결, 없는 연결, DATABASE 가 아닌 연결, 둘 이상의 문장, `SELECT`, `WITH` 로 시작하지 않음, 시한 초과, 접속 실패, DB 오류(읽기 전용 트랜잭션의 쓰기 거절 포함).
+오류(도구 오류 글, 단계는 이어진다): 범위에 없는 연결, 없는 연결, DATABASE 가 아닌 연결, 끈 연결(`CONNECTION_DISABLED: company system connection is turned off: <연결 번호>`, CR-245), 둘 이상의 문장, `SELECT`, `WITH` 로 시작하지 않음, 시한 초과, 접속 실패, DB 오류(읽기 전용 트랜잭션의 쓰기 거절 포함).
 
 
 ---

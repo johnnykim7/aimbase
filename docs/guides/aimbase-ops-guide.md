@@ -1,6 +1,6 @@
 # Aimbase 운용 가이드
 
-> **v3.60.2** | 2026-12-13 | Aimbase v8.18.0 기준
+> **v3.61.0** | 2026-12-13 | Aimbase v8.18.0 기준
 
 Aimbase 플랫폼을 운영하기 위한 관리자 가이드입니다.
 소비앱 연동은 [aimbase-api-guide.md](aimbase-api-guide.md)를 참조하세요.
@@ -1313,8 +1313,10 @@ LLM 프로바이더(Anthropic, OpenAI, Ollama 등) 및 외부 어댑터(HTTP, SE
 | 수정 | `PUT /connections/{id}` | 키, 모델 변경 |
 | 삭제 | `DELETE /connections/{id}` | 연결 제거 |
 | 테스트 | `POST /connections/{id}/test` | 연결 상태 확인. 회사 시스템 DB 연결은 실제로 접속해 쓰기 권한까지 본다 |
+| 끄기 | `POST /connections/{id}/disable` | 회사 시스템 DB 연결만. 설정과 비밀번호를 두고 AI 조회와 시험을 막는다(CR-245) |
+| 다시 켜기 | `POST /connections/{id}/enable` | 끈 회사 시스템 DB 연결을 저장된 비밀번호 그대로 다시 쓴다(CR-245) |
 
-**회사 시스템 DB 연결 (CR-215)**: 소비앱의 회사가 AI 에게 읽게 할 업무 DB 읽기 계정이다. `type` `DATABASE`, `adapter` `postgresql`, config `host`, `port`, `database`, `username`, `password`. 화면과 API 응답의 비밀번호는 `***` 이고, 화면에서 저장해도 저장된 비밀번호가 그대로다. 주소, 포트, DB 이름, 계정을 바꾸면 비밀번호를 다시 넣어야 한다. 시험 결과 `writable: true` 면 그 계정에서 `write_privileges` 의 권한을 거둔다. 조회 시한과 최대 행 수는 플랫폼 설정 `company-db.connect-timeout-seconds`(5), `company-db.query-timeout-seconds`(30), `company-db.max-rows`(500) 이다. 시험이 실패하면 `reason_code` 로 볼 곳을 가른다(CR-241): UNREACHABLE 은 주소, 포트, 방화벽, AUTH_FAILED 는 계정과 비밀번호, DB_NOT_FOUND 는 DB 이름, NO_CONNECT_PRIVILEGE 는 그 DB 의 CONNECT 권한, CONFIG_INVALID 는 연결 설정, PRIVILEGE_CHECK_FAILED 는 권한 조회를 막은 카탈로그 권한이다. UNKNOWN 이면 api 기록의 `Company DB ... failed` 줄에 남은 SQLState 를 본다.
+**회사 시스템 DB 연결 (CR-215)**: 소비앱의 회사가 AI 에게 읽게 할 업무 DB 읽기 계정이다. `type` `DATABASE`, `adapter` `postgresql`, config `host`, `port`, `database`, `username`, `password`. 화면과 API 응답의 비밀번호는 `***` 이고, 화면에서 저장해도 저장된 비밀번호가 그대로다. 주소, 포트, DB 이름, 계정을 바꾸면 비밀번호를 다시 넣어야 한다. 시험 결과 `writable: true` 면 그 계정에서 `write_privileges` 의 권한을 거둔다. 조회 시한과 최대 행 수는 플랫폼 설정 `company-db.connect-timeout-seconds`(5), `company-db.query-timeout-seconds`(30), `company-db.max-rows`(500) 이다. 시험이 실패하면 `reason_code` 로 볼 곳을 가른다(CR-241): UNREACHABLE 은 주소, 포트, 방화벽, AUTH_FAILED 는 계정과 비밀번호, DB_NOT_FOUND 는 DB 이름, NO_CONNECT_PRIVILEGE 는 그 DB 의 CONNECT 권한, CONFIG_INVALID 는 연결 설정, PRIVILEGE_CHECK_FAILED 는 권한 조회를 막은 카탈로그 권한이다. UNKNOWN 이면 api 기록의 `Company DB ... failed` 줄에 남은 SQLState 를 본다. 회사 시스템을 잠시 막을 때는 연결을 지우지 말고 끈다(CR-245). 끈 연결은 `enabled: false` 로 보이고 설정과 비밀번호가 그대로라 다시 켤 때 비밀번호를 다시 넣지 않는다. 끈 연결의 AI 조회는 `CONNECTION_DISABLED` 도구 오류, 시험은 409 `connection_disabled` 다. 끄고 켠 기록은 감사 기록 `connection_disable`, `connection_enable` 에 남는다.
 
 **LLM Connection 생성 예시**:
 
@@ -2615,6 +2617,7 @@ psql -U platform -h localhost -p 5432 aimbase_master \
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.61.0 | 2026-12-13 | **CR-245 회사 시스템 연결 끄기와 다시 켜기** (§ 3-1). 연결 작업 표에 끄기, 다시 켜기. 회사 시스템 DB 연결의 꺼짐 동작과 감사 기록 |
 | v3.60.2 | 2026-12-13 | **CR-241 연결 시험 실패 구분** (§ 3-1). 회사 시스템 DB 연결 시험의 `reason_code` 별로 볼 곳 |
 | v3.60.1 | 2026-12-13 | **CR-243 api 의 검색 서버 재연결** (§ 2-10). api 가 검색 서버에 붙지 못하거나 끊기면 60초마다 스스로 다시 붙으므로 「api 를 다시 만든다」, 「`docker compose restart api`」 안내를 지우고 점검 기록(`Reconnected`, `still unavailable`)을 적었습니다. 붙기 전의 찾기와 글 넣기는 대체 경로 대신 503 「RAG sidecar is connecting. Retry shortly.」 로 답합니다. |
 | v3.60.0 | 2026-12-13 | **CR-242 되돌리기 사본과 로그 상한** (§ 2-8, § 2-10, § 2-23). 되돌리기 꼬리표를 서비스마다 `pre-<서비스>-<시각>` 하나만 남기고 이미지를 만들기 전에 옛 것을 지움, 정상이 아닌 컨테이너는 그대로 둠, 같은 이미지 이름을 쓰는 다른 서비스 보호, `scripts/keep-pre-image.sh`(`prune-pre-images.sh` 대신). 이미지 빌드 전과 빌드 중 도커 디스크 확인(`BUILD_DISK_MAX_PCT` 85, `BUILD_DISK_STOP_PCT` 95, `BUILD_DISK_IMAGE_TIMES` 1, `deploy-backup/build-disk.log`). 배포 대상 `<서버>-compose`. chaws 컨테이너 로그 상한(json-file 50MB 3개) |
