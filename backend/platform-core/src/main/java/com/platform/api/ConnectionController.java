@@ -3,17 +3,21 @@ package com.platform.api;
 import com.platform.action.AdapterRegistry;
 import com.platform.action.model.HealthStatus;
 import com.platform.companydb.CompanyDbConfig;
+import com.platform.companydb.CompanyDbConnectionSwitch;
 import com.platform.companydb.CompanyDbConnectionTester;
 import com.platform.domain.ConnectionEntity;
 import com.platform.llm.ConnectionAdapterFactory;
 import com.platform.llm.ConnectionManagementService;
 import com.platform.repository.ConnectionRepository;
+import com.platform.auth.UserPrincipal;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -30,17 +34,20 @@ public class ConnectionController {
     private final ConnectionAdapterFactory connectionAdapterFactory;
     private final ConnectionManagementService connectionManagementService;
     private final CompanyDbConnectionTester companyDbTester;
+    private final CompanyDbConnectionSwitch companyDbSwitch;
 
     public ConnectionController(ConnectionRepository connectionRepository,
                                  AdapterRegistry adapterRegistry,
                                  ConnectionAdapterFactory connectionAdapterFactory,
                                  ConnectionManagementService connectionManagementService,
-                                 CompanyDbConnectionTester companyDbTester) {
+                                 CompanyDbConnectionTester companyDbTester,
+                                 CompanyDbConnectionSwitch companyDbSwitch) {
         this.connectionRepository = connectionRepository;
         this.adapterRegistry = adapterRegistry;
         this.connectionAdapterFactory = connectionAdapterFactory;
         this.connectionManagementService = connectionManagementService;
         this.companyDbTester = companyDbTester;
+        this.companyDbSwitch = companyDbSwitch;
     }
 
     @GetMapping
@@ -131,11 +138,29 @@ public class ConnectionController {
         connectionRepository.deleteById(id);
     }
 
+    @PostMapping("/{id}/disable")
+    @Operation(summary = "회사 시스템 DB 연결 끄기")
+    public ApiResponse<ConnectionEntity> disable(@PathVariable String id) {
+        connectionManagementService.checkTenantCanModifyConnections();
+        return ApiResponse.ok(ConnectionSecretMasker.masked(companyDbSwitch.setEnabled(id, false, currentUserId())));
+    }
+
+    @PostMapping("/{id}/enable")
+    @Operation(summary = "회사 시스템 DB 연결 다시 켜기")
+    public ApiResponse<ConnectionEntity> enable(@PathVariable String id) {
+        connectionManagementService.checkTenantCanModifyConnections();
+        return ApiResponse.ok(ConnectionSecretMasker.masked(companyDbSwitch.setEnabled(id, true, currentUserId())));
+    }
+
     @PostMapping("/{id}/test")
     @Operation(summary = "연결 테스트")
     public ApiResponse<Map<String, Object>> test(@PathVariable String id) {
         ConnectionEntity entity = connectionRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Connection not found: " + id));
+        if (CompanyDbConfig.isCompanyDb(entity) && !entity.isEnabled()) {
+            // CR-245 BIZ-359: 끈 연결은 접속하지 않는다. 시험 결과가 아니므로 연결 상태도 쓰지 않는다
+            throw new ErrorCodeException(HttpStatus.CONFLICT, CompanyDbConnectionSwitch.DISABLED);
+        }
 
         try {
             if (CompanyDbConfig.isCompanyDb(entity)) {
@@ -164,6 +189,13 @@ public class ConnectionController {
             connectionRepository.save(entity);
             return ApiResponse.error(e.getMessage());
         }
+    }
+
+    private static String currentUserId() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth == null || !auth.isAuthenticated()) return null;
+        if (auth.getPrincipal() instanceof UserPrincipal up) return up.getUsername();
+        return auth.getName();
     }
 
     public record ConnectionRequest(

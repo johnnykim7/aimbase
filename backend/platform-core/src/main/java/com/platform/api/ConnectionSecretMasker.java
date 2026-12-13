@@ -35,6 +35,7 @@ final class ConnectionSecretMasker {
         copy.setAdapter(source.getAdapter());
         copy.setType(source.getType());
         copy.setStatus(source.getStatus());
+        copy.setEnabled(source.isEnabled());
         copy.setHealthConfig(source.getHealthConfig());
         copy.setCreatedAt(source.getCreatedAt());
         copy.setUpdatedAt(source.getUpdatedAt());
