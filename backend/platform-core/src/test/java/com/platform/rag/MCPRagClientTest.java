@@ -41,9 +41,7 @@ class MCPRagClientTest {
         mcpClientField.setAccessible(true);
         mcpClientField.set(client, mcpServerClient);
 
-        Field connectedField = MCPRagClient.class.getDeclaredField("connected");
-        connectedField.setAccessible(true);
-        connectedField.set(client, true);
+        lenient().when(mcpServerClient.isInitialized()).thenReturn(true);
 
         Field enabledField = MCPRagClient.class.getDeclaredField("mcpEnabled");
         enabledField.setAccessible(true);
@@ -62,6 +60,104 @@ class MCPRagClientTest {
         enabledField.set(client, false);
 
         assertThat(client.isAvailable()).isFalse();
+    }
+
+    // ─── CR-243: 연결 유지 ───────────────────────────────────────────
+
+    @Test
+    void isAvailable_whenSessionNotInitialized_returnsFalse() {
+        when(mcpServerClient.isInitialized()).thenReturn(false);
+
+        assertThat(client.isAvailable()).isFalse();
+    }
+
+    @Test
+    void maintainConnection_whenNotConnected_reconnectsAndRegistersTools() {
+        when(mcpServerClient.isInitialized()).thenReturn(false, true);
+        when(mcpServerClient.discoverTools()).thenReturn(List.of());
+
+        client.maintainConnection();
+
+        verify(mcpServerClient).reconnect();
+        verify(mcpServerClient).discoverTools();
+        verify(mcpServerClient, never()).callTool(any(), any());
+    }
+
+    @Test
+    void maintainConnection_whenSidecarStillDown_retriesLaterWithoutRegistering() {
+        when(mcpServerClient.isInitialized()).thenReturn(false);
+        doThrow(new RuntimeException("Connection refused")).when(mcpServerClient).reconnect();
+
+        client.maintainConnection();
+
+        verify(mcpServerClient).reconnect();
+        verify(mcpServerClient, never()).discoverTools();
+    }
+
+    @Test
+    void maintainConnection_whenConnectedAndRegistered_onlyPings() throws Exception {
+        markToolsRegistered();
+        when(mcpServerClient.callTool(eq("list_document_formats"), any())).thenReturn("{}");
+
+        client.maintainConnection();
+
+        verify(mcpServerClient).callTool(eq("list_document_formats"), any());
+        verify(mcpServerClient, never()).reconnect();
+        verify(mcpServerClient, never()).discoverTools();
+    }
+
+    @Test
+    void maintainConnection_registersToolsOnceAfterReconnect() {
+        when(mcpServerClient.isInitialized()).thenReturn(false, true, true);
+        when(mcpServerClient.discoverTools()).thenReturn(List.of());
+        when(mcpServerClient.callTool(eq("list_document_formats"), any())).thenReturn("{}");
+
+        client.maintainConnection();
+        client.maintainConnection();
+
+        verify(mcpServerClient, times(1)).reconnect();
+        verify(mcpServerClient, times(1)).discoverTools();
+    }
+
+    @Test
+    void maintainConnection_whenPingFails_doesNotThrow() throws Exception {
+        markToolsRegistered();
+        when(mcpServerClient.callTool(eq("list_document_formats"), any()))
+                .thenThrow(new RuntimeException("session terminated"));
+
+        client.maintainConnection();
+
+        verify(mcpServerClient, never()).reconnect();
+    }
+
+    @Test
+    void failIfConnecting_whenEnabledButNotConnected_throws() {
+        when(mcpServerClient.isInitialized()).thenReturn(false);
+
+        assertThatThrownBy(() -> client.failIfConnecting())
+                .isInstanceOf(RagSidecarConnectingException.class)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("connecting");
+    }
+
+    @Test
+    void failIfConnecting_whenConnected_passes() {
+        client.failIfConnecting();
+    }
+
+    @Test
+    void failIfConnecting_whenSidecarDisabled_passesSoJavaFallbackRuns() throws Exception {
+        Field enabledField = MCPRagClient.class.getDeclaredField("mcpEnabled");
+        enabledField.setAccessible(true);
+        enabledField.set(client, false);
+
+        client.failIfConnecting();
+    }
+
+    private void markToolsRegistered() throws Exception {
+        Field registered = MCPRagClient.class.getDeclaredField("toolsRegistered");
+        registered.setAccessible(true);
+        registered.set(client, true);
     }
 
     // ─── ingestDocument ──────────────────────────────────────────────

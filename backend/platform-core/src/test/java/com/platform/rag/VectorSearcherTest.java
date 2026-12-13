@@ -14,7 +14,10 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -107,6 +110,28 @@ class VectorSearcherTest {
 
         assertThat(results).hasSize(1);
         assertThat(results.get(0).content()).isEqualTo("검색 결과");
+    }
+
+    // ─── CR-243: 사이드카에 붙기 전에는 대체 경로로 빠지지 않는다 ─────
+
+    @Test
+    void search_whenSidecarConnecting_failsWithoutFallback() {
+        when(mcpRagClient.isAvailable()).thenReturn(false);
+        doThrow(new RagSidecarConnectingException()).when(mcpRagClient).failIfConnecting();
+
+        assertThatThrownBy(() -> vectorSearcher.search("쿼리", "src-1", 5))
+                .isInstanceOf(RagSidecarConnectingException.class);
+        verifyNoInteractions(embeddingService, embeddingRepository);
+    }
+
+    @Test
+    void searchParentChild_whenSidecarConnecting_failsWithoutFallback() {
+        when(mcpRagClient.isAvailable()).thenReturn(false);
+        doThrow(new RagSidecarConnectingException()).when(mcpRagClient).failIfConnecting();
+
+        assertThatThrownBy(() -> vectorSearcher.searchParentChild("쿼리", "src-1", 5))
+                .isInstanceOf(RagSidecarConnectingException.class);
+        verifyNoInteractions(embeddingService, embeddingRepository);
     }
 
     // ─── CR-170: 검색 결과의 문서 ID 와 벡터 유사도 ─────────────────────
