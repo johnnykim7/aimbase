@@ -1,6 +1,6 @@
 # Aimbase 운용 가이드
 
-> **v3.61.0** | 2026-12-13 | Aimbase v8.18.0 기준
+> **v3.61.1** | 2026-12-14 | Aimbase v8.18.0 기준
 
 Aimbase 플랫폼을 운영하기 위한 관리자 가이드입니다.
 소비앱 연동은 [aimbase-api-guide.md](aimbase-api-guide.md)를 참조하세요.
@@ -661,7 +661,7 @@ nginx 가 컨테이너면 `127.0.0.1:8280` 대신 망 `aimbase-apps` 에 합류�
 
 bp-office 가 법무 지식 자료를 넣고 찾을 수 있게 운영 chaws 에 문서 검색 서버 `rag-pipeline` 을 두고 api 의 연결(`RAG_MCP_ENABLED`)을 켭니다(bp-office CR-074 요청). 창구는 지식 소스 만들기, 글 넣기(`ingest-text`), 찾기(`search`), 글 삭제이고 임베딩은 bge-m3(CPU)입니다.
 
-- **올리기**: `CHAWS_COMMIT=origin/main ./deploy.sh chaws-rag-pipeline` 뒤에 `CHAWS_COMMIT=origin/main ./deploy.sh chaws-be`. api 는 사이드카에 붙지 못하면 60초마다 다시 붙어 보므로(CR-243) 순서가 바뀌어도 사이드카가 healthy 가 된 뒤 스스로 붙습니다. 처음에는 모델 2.3GB 를 받은 뒤 창구를 열어 healthy 까지 몇 분 걸립니다(900초까지 기다림). 모델은 볼륨 `rag-models` 에 남아 다음부터는 바로 뜹니다. 이미지(12GB)를 다시 만들 때는 먼저 `docker system df` 로 도커 디스크 여유를 보고 `docker builder prune -af` 로 빌드 캐시를 지웁니다. 2026-12-13 에 빌드 캐시 40GB 와 배포 백업 이미지가 쌓여 디스크가 꽉 차 운영 DB 가 잠시 멈췄습니다(CR-240 문서 1절 10).
+- **올리기**: `CHAWS_COMMIT=origin/main ./deploy.sh chaws-rag-pipeline` 뒤에 `CHAWS_COMMIT=origin/main ./deploy.sh chaws-be`. api 는 사이드카에 붙지 못하면 60초마다 다시 붙어 보므로(CR-243) 순서가 바뀌어도 사이드카가 healthy 가 된 뒤 스스로 붙습니다. 처음에는 모델 2.3GB 를 받은 뒤 창구를 열어 healthy 까지 몇 분 걸립니다(900초까지 기다림). 모델은 볼륨 `rag-models` 에 남아 다음부터는 바로 뜹니다. 이미지(12GB)를 다시 만들 때의 도커 디스크 확인은 배포 스크립트가 합니다. 빌드 뒤 예상 사용률이 85% 를 넘으면 빌드 캐시를 지우고 다시 보고, 그래도 넘으면 만들지 않습니다(CR-242, § 2-8). 2026-12-13 에 빌드 캐시 40GB 와 배포 백업 이미지가 쌓여 디스크가 꽉 차 운영 DB 가 잠시 멈춘 뒤 들어간 확인입니다(CR-240 문서 1절 10).
 - **자원**: 코어 4개(`cpus`), 운영 3PL 보다 낮은 CPU 우선순위(`cpu_shares 256`), 메모리 6GB(운영 실측 최대 3.2GB, 글 넣기와 찾기의 재순위 모델 포함), torch 스레드 4. 글을 넣는 동안 4코어가 꽉 돕니다.
 - **비밀값**: `rag.env`(DB_USER, DB_PASSWORD). 배포가 db.env 에서 처음 한 번 만들고 있으면 그대로 둡니다.
 - **AI 실행에 붙지 않음**: 사이드카 도구 40여 개는 내장 도구와 같은 허용 목록 `mcp.cli-exposed-tools` 를 따릅니다. 목록에 없는 검색·적재 도구는 CLI·API 경로의 AI 실행에 실리지 않고 워크플로우 TOOL_CALL 에서만 쓸 수 있습니다. 쓰려면 플랫폼 설정의 그 목록에 이름을 더합니다.
@@ -2617,6 +2617,7 @@ psql -U platform -h localhost -p 5432 aimbase_master \
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.61.1 | 2026-12-14 | **CR-240 문서 검색 서버 올리기 안내 보정** (§ 2-10). 이미지를 다시 만들 때 손으로 하던 도커 디스크 확인과 빌드 캐시 삭제 안내를 배포 스크립트의 자동 확인(CR-242)으로 바꿨습니다 |
 | v3.61.0 | 2026-12-13 | **CR-245 회사 시스템 연결 끄기와 다시 켜기** (§ 3-1). 연결 작업 표에 끄기, 다시 켜기. 회사 시스템 DB 연결의 꺼짐 동작과 감사 기록 |
 | v3.60.2 | 2026-12-13 | **CR-241 연결 시험 실패 구분** (§ 3-1). 회사 시스템 DB 연결 시험의 `reason_code` 별로 볼 곳 |
 | v3.60.1 | 2026-12-13 | **CR-243 api 의 검색 서버 재연결** (§ 2-10). api 가 검색 서버에 붙지 못하거나 끊기면 60초마다 스스로 다시 붙으므로 「api 를 다시 만든다」, 「`docker compose restart api`」 안내를 지우고 점검 기록(`Reconnected`, `still unavailable`)을 적었습니다. 붙기 전의 찾기와 글 넣기는 대체 경로 대신 503 「RAG sidecar is connecting. Retry shortly.」 로 답합니다. |
