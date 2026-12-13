@@ -10,6 +10,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -265,6 +266,110 @@ class PromptTemplateServiceTest {
                     "{{x}} and {{x}} again",
                     Map.of("x", "val"));
             assertThat(result).isEqualTo("val and val again");
+        }
+    }
+
+    @Nested
+    @DisplayName("renderTemplate() 조건 구간 (CR-244)")
+    class ConditionalSection {
+
+        private static final String HEAD = "이 사진은 창고 재고 이동 지시서 한 장이다. 사람이 펜으로 손으로 쓴 도착 로케이션 글자만 읽어라. "
+                + "「도착 로케이션」 손글씨 칸이 있으면 그 칸을 읽는다. 인쇄된 글자(출발 로케이션, 상품, 표의 인쇄된 도착 로케이션)는 읽지 않는다. "
+                + "사진이 돌아가 있어도 글자 방향에 맞춰 읽는다. ";
+        private static final String TAIL = "JSON 만 출력한다. 설명 · 마크다운 금지. 형식: {\"toLocation\": \"읽은 글자\"}. "
+                + "손글씨가 없거나 읽을 수 없으면 {\"toLocation\": null}.";
+        private static final String RELOCATION_SHEET = HEAD
+                + "{{#pattern}}도착 로케이션 번호는 보통 {{pattern}} 모양이다(A 는 영문자나 숫자 한 글자, 예: {{example}}). "
+                + "줄여 쓰기도 하므로 모양에 맞추려고 글자를 고치거나 더하지 말고 쓰인 그대로 옮긴다. "
+                + "한 글자만 쓴 칸 앞에 0 을 붙이지 않고, 쓰지 않은 칸은 적지 않는다. {{/pattern}}"
+                + "{{#separator}}칸과 칸 사이는 {{separator}} 로 잇는다. {{/separator}}"
+                + TAIL;
+
+        private String patternSentence(String pattern, String example) {
+            return "도착 로케이션 번호는 보통 " + pattern + " 모양이다(A 는 영문자나 숫자 한 글자, 예: " + example + "). "
+                    + "줄여 쓰기도 하므로 모양에 맞추려고 글자를 고치거나 더하지 말고 쓰인 그대로 옮긴다. "
+                    + "한 글자만 쓴 칸 앞에 0 을 붙이지 않고, 쓰지 않은 칸은 적지 않는다. ";
+        }
+
+        @Test
+        @DisplayName("요청서 표 1번: 세 값이 모두 있으면 두 구간 글이 실리고 표시는 남지 않음")
+        void allValues_keepsBothSections() {
+            String result = service.renderTemplate(RELOCATION_SHEET,
+                    Map.of("pattern", "A0-00-00", "example", "A1-01-02", "separator", "-"));
+            assertThat(result).isEqualTo(HEAD + patternSentence("A0-00-00", "A1-01-02")
+                    + "칸과 칸 사이는 - 로 잇는다. " + TAIL);
+        }
+
+        @Test
+        @DisplayName("요청서 표 2번: 구분 기호가 없으면 그 구간만 통째로 빠짐")
+        void noSeparator_dropsSeparatorSection() {
+            String result = service.renderTemplate(RELOCATION_SHEET,
+                    Map.of("pattern", "A0000", "example", "A1012"));
+            assertThat(result).isEqualTo(HEAD + patternSentence("A0000", "A1012") + TAIL);
+        }
+
+        @Test
+        @DisplayName("요청서 표 3번: 빈 변수 맵이면 두 구간이 모두 빠짐")
+        void emptyVariables_dropsAllSections() {
+            assertThat(service.renderTemplate(RELOCATION_SHEET, Map.of())).isEqualTo(HEAD + TAIL);
+        }
+
+        @Test
+        @DisplayName("변수 맵이 null 이어도 구간은 빠짐")
+        void nullVariables_dropsAllSections() {
+            assertThat(service.renderTemplate(RELOCATION_SHEET, null)).isEqualTo(HEAD + TAIL);
+        }
+
+        @Test
+        @DisplayName("요청서 표 4번: 구간이 없는 템플릿은 값 없는 변수까지 지금과 같음")
+        void noSection_unchanged() {
+            String template = "{{a}} 와 {{missing}} 그리고 {x} {{ b }} {{#}} {{/}}";
+            assertThat(service.renderTemplate(template, Map.of("a", "1"))).isEqualTo("1 와 {{missing}} 그리고 {x} {{ b }} {{#}} {{/}}");
+            assertThat(service.renderTemplate(template, Map.of())).isEqualTo(template);
+        }
+
+        @Test
+        @DisplayName("null, 빈 글자, 거짓 값은 없는 값으로 보고 구간을 지움")
+        void falsyValues_dropSection() {
+            Map<String, Object> vars = new HashMap<>();
+            vars.put("n", null);
+            vars.put("e", "");
+            vars.put("f", false);
+            vars.put("t", true);
+            vars.put("z", 0);
+            String result = service.renderTemplate("[{{#n}}N{{/n}}][{{#e}}E{{/e}}][{{#f}}F{{/f}}][{{#t}}T{{/t}}][{{#z}}Z{{z}}{{/z}}]", vars);
+            assertThat(result).isEqualTo("[][][][T][Z0]");
+        }
+
+        @Test
+        @DisplayName("짝이 맞지 않는 표시는 글자 그대로 둠")
+        void unpairedMarkers_keptLiterally() {
+            Map<String, Object> vars = Map.of("a", "1", "b", "2");
+            assertThat(service.renderTemplate("앞 {{#a}} 뒤 {{a}}", vars)).isEqualTo("앞 {{#a}} 뒤 1");
+            assertThat(service.renderTemplate("앞 {{/a}} 뒤", vars)).isEqualTo("앞 {{/a}} 뒤");
+            assertThat(service.renderTemplate("{{#a}}가{{/b}}", vars)).isEqualTo("{{#a}}가{{/b}}");
+            assertThat(service.renderTemplate("{{#c}} 홀로", Map.of())).isEqualTo("{{#c}} 홀로");
+        }
+
+        @Test
+        @DisplayName("같은 이름 구간이 여러 번 나오면 각각 처리")
+        void repeatedSections_eachHandled() {
+            String template = "{{#a}}1:{{a}} {{/a}}{{#b}}B {{/b}}{{#a}}2:{{a}}{{/a}}";
+            assertThat(service.renderTemplate(template, Map.of("a", "x"))).isEqualTo("1:x 2:x");
+            assertThat(service.renderTemplate(template, Map.of("b", "y"))).isEqualTo("B ");
+        }
+
+        @Test
+        @DisplayName("줄이 바뀌는 구간도 처리")
+        void multilineSection() {
+            assertThat(service.renderTemplate("가\n{{#a}}나\n다\n{{/a}}라", Map.of())).isEqualTo("가\n라");
+        }
+
+        @Test
+        @DisplayName("변수 값에 든 구간 표시 글자는 구간으로 읽지 않음")
+        void sectionMarkersInValue_notInterpreted() {
+            String result = service.renderTemplate("값: {{v}}", Map.of("v", "{{#x}}숨김{{/x}}"));
+            assertThat(result).isEqualTo("값: {{#x}}숨김{{/x}}");
         }
     }
 

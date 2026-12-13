@@ -29,6 +29,7 @@ public class PromptTemplateService {
     private static final Logger log = LoggerFactory.getLogger(PromptTemplateService.class);
     private static final long CACHE_TTL_MS = 5 * 60 * 1000L; // 5분
     private static final Pattern VAR_PATTERN = Pattern.compile("\\{\\{(\\w+)}}");
+    private static final Pattern SECTION_PATTERN = Pattern.compile("\\{\\{#(\\w+)}}(.*?)\\{\\{/\\1}}", Pattern.DOTALL);
 
     /** CR-049 BIZ-098: cascade 합산 길이 경고 임계 (8 KB). */
     public static final int CASCADE_WARN_BYTES = 8 * 1024;
@@ -204,9 +205,13 @@ public class PromptTemplateService {
 
     /**
      * 템플릿 문자열에 변수 치환.
+     * 조건 구간 {{#이름}} ... {{/이름}} 은 변수 값이 있으면 표시만 지우고, 없으면 구간째 지운다(CR-244).
+     * 구간을 변수 치환보다 먼저 처리해, 변수 값에 든 구간 표시 글자는 구간으로 읽지 않는다.
      */
     public String renderTemplate(String template, Map<String, Object> variables) {
-        if (template == null || variables == null || variables.isEmpty()) return template;
+        if (template == null) return template;
+        template = renderSections(template, variables);
+        if (variables == null || variables.isEmpty()) return template;
 
         Matcher matcher = VAR_PATTERN.matcher(template);
         StringBuilder sb = new StringBuilder();
@@ -221,6 +226,25 @@ public class PromptTemplateService {
     }
 
     // --- private ---
+
+    /** 구간 안의 구간은 지원하지 않으므로 같은 이름의 가장 가까운 닫는 표시와 짝을 짓는다. 짝 없는 표시는 걸리지 않아 그대로 남는다. */
+    private static String renderSections(String template, Map<String, Object> variables) {
+        if (!template.contains("{{#")) return template;
+        Matcher matcher = SECTION_PATTERN.matcher(template);
+        StringBuilder sb = new StringBuilder();
+        while (matcher.find()) {
+            Object value = variables == null ? null : variables.get(matcher.group(1));
+            matcher.appendReplacement(sb, Matcher.quoteReplacement(isPresent(value) ? matcher.group(2) : ""));
+        }
+        matcher.appendTail(sb);
+        return sb.toString();
+    }
+
+    private static boolean isPresent(Object value) {
+        if (value == null) return false;
+        if (value instanceof Boolean b) return b;
+        return !value.toString().isEmpty();
+    }
 
     private String loadFromFile(String key) {
         String path = "prompts/" + key.replace('.', '/') + ".txt";
