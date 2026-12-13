@@ -1,6 +1,6 @@
 # Aimbase REST API 통합 가이드
 
-> **v3.53.2** | 2026-12-10 | Aimbase v8.18.0 기준
+> **v3.54.0** | 2026-12-13 | Aimbase v8.18.0 기준
 
 Swagger만으로는 알 수 없는 시나리오별 흐름, 파라미터 조합, 주의사항을 다룹니다.
 
@@ -1463,6 +1463,24 @@ GET /api/v1/prompt-templates/preview?tenantId=...&projectId=...
 
 - secret 패턴(API_KEY=, sk-, ghp_ 등) 감지 시 audit_log 기록 + Response 헤더 `X-Secret-Warning` 반환. 저장은 진행됨.
 - 버저닝은 기존 `prompt_templates.version` 컬럼 재사용 (편집 이력 보관).
+
+### 16-6. 렌더 (변수 치환과 조건 구간) [CR-244]
+
+```
+POST /api/v1/prompt-templates/{key}/{version}/render
+```
+
+**Body**: 변수 맵. 예 `{"pattern": "A0000", "example": "A1012"}`
+
+**Response**: `data.rendered`(렌더한 글), `data.token_estimate`(글자 수 / 4).
+
+- `{{이름}}` 은 변수 값으로 바뀝니다. 값이 없는 변수는 `{{이름}}` 그대로 남습니다.
+- 조건 구간 `{{#이름}} ... {{/이름}}` 은 변수 `이름` 의 값이 있으면 표시 두 개만 지우고 안의 글을 남깁니다. 안의 `{{변수}}` 도 바뀝니다. 값이 없으면(맵에 없음, null, 빈 글자, `false`) 구간 전체를 지웁니다. 숫자 0 은 값이 있는 것으로 봅니다.
+- 변수 맵이 비어 있어도 조건 구간은 처리합니다(구간은 모두 지워집니다).
+- 같은 이름의 구간이 여러 번 나오면 각각 처리합니다. 구간 안의 구간은 지원하지 않습니다.
+- 짝이 맞지 않는 표시(`{{#이름}}` 만 있음)는 글자 그대로 둡니다.
+- 변수 값에 든 `{{#이름}}` 같은 글자는 구간으로 읽지 않습니다.
+- 같은 규칙이 서버 안에서 템플릿을 렌더하는 모든 곳에 적용됩니다.
 
 ---
 
@@ -3960,6 +3978,7 @@ AI 도우미가 http_request 로 위임 대상 연결을 부르면 서버가 AI 
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.54.0 | 2026-12-13 | **CR-244 프롬프트 템플릿 조건 구간** (§ 16-6). 렌더 창구 `POST /api/v1/prompt-templates/{key}/{version}/render` 와 서버 안 렌더가 `{{#이름}} ... {{/이름}}` 을 처리한다. 값이 있으면 안의 글만 남기고 없으면 구간째 지운다 |
 | v3.53.2 | 2026-12-10 | **CR-235 서버가 내려가 끊긴 run** (§ 4-6). `failed` + `error.reason = heartbeat_lost` 를 실행 상태 표에 더했다. 경로, 칸, 응답 모양은 그대로 |
 | v3.53.1 | 2026-12-10 | **CR-237 CLI 계정 인증 충돌 오류** (§ 5, § 25-3). 오류 머리 `cli_account_auth_conflict`. 계정 폴더에 1년 토큰과 API 키가 함께 있으면 실행기가 거절하고, 연결 묶음은 그 커넥션을 5분 빼고 다음으로 넘긴다 |
 | v3.53.0 | 2026-12-10 | **CR-233 위젯 대화 연결 고정과 조회 위임** (§ 17-2, § 44). 위젯 토큰 발급에 `connection_ids`, `delegation` 칸. 위임 값은 서버에만 두고 AI 도우미가 위임 대상 HTTP 연결을 부를 때만 머리글로 붙인다. 오류 코드 `widget_connection_not_allowed`, `widget_delegation_missing`, `widget_override_not_allowed`, `widget_delegation_unavailable` 등 |
