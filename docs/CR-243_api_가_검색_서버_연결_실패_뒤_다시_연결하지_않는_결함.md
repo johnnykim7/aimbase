@@ -6,7 +6,7 @@
 - 원본: docs/origins/원본_요구사항_CR243_api_가_검색_서버_연결_실패_뒤_다시_연결하지_않는_결함_20261213.md
 - 결정: 2026-12-13 08:59 사용자. api 가 검색 서버에 연결하지 못했거나 연결이 끊겼을 때 사람 손 없이 다시 연결되게 고친다
 - 앞 건: CR-240(운영 chaws 문서 검색 서버), CR-242(12-13 08:55 운영 반영 뒤 api 를 손으로 다시 시작함)
-- 상태: 진행중
+- 상태: 운영 반영과 확인 끝(2026-12-13 09:41). 완료 처리는 사용자 승인 대기
 
 ## 1. 지금 (2026-12-13 09:00 부터, 코드와 chaws)
 
@@ -99,6 +99,16 @@ origin/dev `2aea8de9` 를 `./deploy.sh be` 로 api 에 올렸다. 올리기 전 
 2. PR 을 main 에 병합한다.
 3. `CHAWS_COMMIT=<병합 커밋> ./deploy.sh chaws-be` 로 chaws api 만 다시 만든다. 실행 중인 AI 작업이 없는 때에 한다. api 가 다시 뜨는 1분 남짓 동안 Aimbase 호출이 끊긴다.
 4. 확인: api 기동 기록 「Connected」(또는 「Reconnected」)와 「Registered 42 MCP tool(s)」, 실행기 재등록. 운영 검색 서버는 다시 켜지 않는다(검색 서버만 다시 켜는 확인은 59 에서 끝냈다).
+
+반영 기록 (2026-12-13, chaws)
+
+| 순번 | 한 것 | 결과 |
+|---|---|---|
+| 1 | 09:35 PR #28 main 병합(사용자 09:33 승인) | 병합 커밋 `0935b264`. PR 자동 검사(BE, FE)는 이 건과 무관하게 실패한다(맥 전용 Java 경로 `org.gradle.java.home`, 맥 전용 FE 패키지). 앞 PR #27 도 같다 |
+| 2 | `CHAWS_COMMIT=0935b264 ./deploy.sh chaws-be` | api 이미지 빌드(디스크 여유 83.6GB, 빌드 뒤 77.9GB), api 만 다시 생성, healthy. 되돌리기 꼬리표 `aimbase-api:pre-api-20261213-093444` |
+| 3 | api 기동 기록 | 09:39:20 「Connected to RAG Pipeline MCP Server」, 「Registered 42 MCP tool(s)」, 09:39:26 Started. 실행기 5개 신호가 새 api 로 들어옴 |
+| 4 | 주기 핑 | 09:40:50 api 가 같은 세션으로 검색 서버에 보낸 호출이 202 로 받아짐. 「health ping failed」, 「still unavailable」 0건 |
+| 5 | 찾기(`/knowledge-sources/search`, 서버 안 python, 대리 토큰) | bp_office 200, 결과 0건. chaws 의 테넌트 4개(bp_office, bp_3plgw, bp_wes, bp_wms) 모두 지식 소스가 없어 검색 서버까지 가는 찾기는 운영에서 보지 못했다. 자료를 넣는 것은 운영 데이터 쓰기라 하지 않았다. 검색 서버를 거친 찾기와 끊긴 동안의 503 은 59 에서 봤다(5.3) |
 
 ## 범위 밖
 
