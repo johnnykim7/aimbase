@@ -2,17 +2,21 @@ package com.platform.api;
 
 import com.platform.action.AdapterRegistry;
 import com.platform.companydb.CompanyDbConfig;
+import com.platform.companydb.CompanyDbConnectionSwitch;
 import com.platform.companydb.CompanyDbConnectionTester;
 import com.platform.companydb.CompanyDbTestReasonCode;
 import com.platform.domain.ConnectionEntity;
 import com.platform.llm.ConnectionAdapterFactory;
 import com.platform.llm.ConnectionManagementService;
+import com.platform.policy.AuditLogger;
 import com.platform.repository.ConnectionRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.OffsetDateTime;
 import java.util.LinkedHashMap;
@@ -23,8 +27,15 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -34,13 +45,18 @@ class ConnectionControllerCompanyDbTest {
     private ConnectionRepository repository;
     private CompanyDbConnectionTester tester;
     private ConnectionController controller;
+    private ConnectionManagementService management;
+    private AuditLogger audit;
 
     @BeforeEach
     void setUp() {
         repository = mock(ConnectionRepository.class);
         tester = mock(CompanyDbConnectionTester.class);
+        management = mock(ConnectionManagementService.class);
+        audit = mock(AuditLogger.class);
         controller = new ConnectionController(repository, mock(AdapterRegistry.class),
-                mock(ConnectionAdapterFactory.class), mock(ConnectionManagementService.class), tester);
+                mock(ConnectionAdapterFactory.class), management, tester,
+                new CompanyDbConnectionSwitch(repository, audit));
         when(repository.save(any(ConnectionEntity.class))).thenAnswer(inv -> inv.getArgument(0));
     }
 
@@ -173,5 +189,88 @@ class ConnectionControllerCompanyDbTest {
         assertThat(shown).containsEntry("password", "not-a-db-field");
         assertThat(((Map<?, ?>) shown.get("auth")).get("value")).isEqualTo("***");
         verify(tester, never()).test(any());
+    }
+
+    private static ConnectionEntity stored(boolean enabled) {
+        ConnectionEntity e = stored();
+        e.setEnabled(enabled);
+        return e;
+    }
+
+    @Test
+    @DisplayName("TC-CDB-015 끄기와 켜기는 바뀔 때만 켜짐 칸을 쓰고 감사 기록을 남긴다. 같은 상태면 그대로다")
+    void tc_cdb_015_disableAndEnableAreIdempotentAndAudited() {
+        when(repository.findById("erp")).thenReturn(Optional.of(stored(true)), Optional.of(stored(false)));
+        when(repository.updateEnabled("erp", false)).thenReturn(1);
+        ConnectionEntity disabled = controller.disable("erp").data();
+        assertThat(disabled.isEnabled()).isFalse();
+        assertThat(disabled.getConfig().get("password")).isEqualTo("***");
+
+        when(repository.findById("erp")).thenReturn(Optional.of(stored(false)));
+        when(repository.updateEnabled("erp", false)).thenReturn(0);
+        assertThat(controller.disable("erp").data().isEnabled()).isFalse();
+        verify(audit, times(1)).log(eq("connection_disable"), eq("erp"), any(), isNull(), anyMap(), isNull());
+
+        when(repository.findById("erp")).thenReturn(Optional.of(stored(false)), Optional.of(stored(true)));
+        when(repository.updateEnabled("erp", true)).thenReturn(1);
+        ConnectionEntity enabled = controller.enable("erp").data();
+        assertThat(enabled.isEnabled()).isTrue();
+        assertThat(enabled.getConfig().get("password")).isEqualTo("***");
+        verify(audit, times(1)).log(eq("connection_enable"), eq("erp"), any(), isNull(), anyMap(), isNull());
+        // 설정과 비밀번호는 켜짐 칸만 바꾸는 문장으로 건드리지 않는다
+        verify(repository, never()).save(any(ConnectionEntity.class));
+    }
+
+    @Test
+    @DisplayName("TC-CDB-015 DATABASE 밖 종류는 400, 없는 연결은 404, PLATFORM_MANAGED 는 403 이고 아무것도 쓰지 않는다")
+    void tc_cdb_015_rejectsOtherTypesMissingAndPlatformManaged() {
+        ConnectionEntity llm = stored();
+        llm.setType("llm");
+        when(repository.findById("llm")).thenReturn(Optional.of(llm));
+        assertThatThrownBy(() -> controller.disable("llm"))
+                .isInstanceOfSatisfying(ErrorCodeException.class, e -> {
+                    assertThat(e.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+                    assertThat(e.code()).isEqualTo("connection_not_switchable");
+                });
+
+        when(repository.findById("none")).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> controller.enable("none"))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND));
+
+        doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN)).when(management).checkTenantCanModifyConnections();
+        assertThatThrownBy(() -> controller.disable("erp"))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
+        verify(repository, never()).updateEnabled(anyString(), anyBoolean());
+        verify(audit, never()).log(anyString(), anyString(), any(), any(), anyMap(), any());
+    }
+
+    @Test
+    @DisplayName("TC-CDB-017 끈 연결의 시험은 접속하지 않고 409 connection_disabled 이며 연결 상태를 쓰지 않는다")
+    void tc_cdb_017_disabledConnectionTestIsRejectedWithoutConnecting() {
+        when(repository.findById("erp")).thenReturn(Optional.of(stored(false)));
+        assertThatThrownBy(() -> controller.test("erp"))
+                .isInstanceOfSatisfying(ErrorCodeException.class, e -> {
+                    assertThat(e.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+                    assertThat(e.code()).isEqualTo("connection_disabled");
+                });
+        verify(tester, never()).test(any());
+        verify(repository, never()).save(any(ConnectionEntity.class));
+
+        when(repository.findById("erp")).thenReturn(Optional.of(stored(false)));
+        ConnectionEntity shown = controller.get("erp").data();
+        assertThat(shown.isEnabled()).isFalse();
+        assertThat(shown.getConfig().get("password")).isEqualTo("***");
+    }
+
+    @Test
+    @DisplayName("TC-CDB-018 켜짐 칸은 수정 저장에서 빠져 시험 결과 저장과 수정이 끈 것을 되돌리지 않는다")
+    void tc_cdb_018_enabledColumnIsNotWrittenByOtherSaves() throws Exception {
+        jakarta.persistence.Column column = ConnectionEntity.class.getDeclaredField("enabled")
+                .getAnnotation(jakarta.persistence.Column.class);
+        assertThat(column.updatable()).isFalse();
+        assertThat(column.insertable()).isTrue();
+        assertThat(new ConnectionEntity().isEnabled()).isTrue();
     }
 }

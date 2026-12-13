@@ -44,6 +44,8 @@ public class CompanyDbQueryTool implements EnhancedToolExecutor {
 
     public static final String NAME = "company_db_query";
     static final String NOT_IN_SCOPE = "connection is not in this step's company system scope: ";
+    /** CR-245: AI 가 그 시스템을 조회 실패로 적을 수 있게 끈 연결이라는 것을 글에 싣는다(BIZ-318). */
+    static final String DISABLED = "CONNECTION_DISABLED: company system connection is turned off: ";
     /** PostgreSQL 문장 시한 초과 SQLSTATE */
     private static final String QUERY_CANCELED = "57014";
 
@@ -109,6 +111,10 @@ public class CompanyDbQueryTool implements EnhancedToolExecutor {
         }
         if (!CompanyDbConfig.isCompanyDb(connection.get())) {
             return ToolResult.error("connection is not a company system database: " + connectionId);
+        }
+        // CR-245: 조회마다 연결을 저장소에서 다시 읽으므로, 이미 돌고 있는 단계도 끈 다음 조회부터 막힌다
+        if (!connection.get().isEnabled()) {
+            return ToolResult.error(DISABLED + connectionId);
         }
         CompanyDbConfig config;
         try {
