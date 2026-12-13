@@ -186,6 +186,11 @@ export interface WidgetOptions {
    * 달면 그 안은 읽지도 만지지도 않고, data-aimbase-confirm 을 달면 누르기 전에 승인 요청 카드로 묻는다
    */
   screenActions?: boolean;
+  /**
+   * CR-246: 참이면 창을 처음 열 때(말풍선 누름, open(), 열기 전 sendMessage)까지 토큰을 받지 않고 서버를 부르지 않는다
+   * (BIZ-360). 붙을 때 열려 있는 옆 칸과 칸 안은 붙을 때 받는다. 기본 false
+   */
+  tokenOnOpen?: boolean;
   theme?: {
     mode?: "light" | "dark" | "auto";
     cssVars?: Record<string, string>;
@@ -246,6 +251,8 @@ export interface WidgetHandle {
    */
   keepScreenKey(next: string | null): boolean;
   sendMessage(text: string): Promise<void>;
+  /** CR-246: 토큰 받기를 시작했는지. tokenOnOpen 위젯을 다시 만들 때 처음 열기를 다시 기다리지 않게 붙이는 쪽이 본다 */
+  hasStarted(): boolean;
   abort(): Promise<void>;
   subscribeWorkflow(runId: string): () => void; // unsubscribe fn
   destroy(): void;

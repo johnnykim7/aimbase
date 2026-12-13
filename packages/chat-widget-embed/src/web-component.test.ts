@@ -5,6 +5,8 @@ const created: WidgetOptions[] = [];
 const updates: unknown[] = [];
 /** 위젯이 화면 키 바뀜에 대화를 이어 간다고 답할지(CR-230) */
 let keep = false;
+/** 위젯이 토큰 받기를 시작했다고 답할지(CR-246) */
+let started = false;
 vi.mock("./widget", () => ({
   createWidget: (options: WidgetOptions) => {
     created.push(options);
@@ -15,6 +17,7 @@ vi.mock("./widget", () => ({
       isOpen: () => false,
       update: (patch: unknown) => void updates.push(patch),
       keepScreenKey: () => keep,
+      hasStarted: () => started,
       subscribeWorkflow: () => () => {},
     };
   },
@@ -144,5 +147,53 @@ describe("TC-CHT-204 화면 조작 속성", () => {
     el.attributeChangedCallback("screen-actions", "on", "off");
     expect(updates).toEqual([{ screenActions: true }, { screenActions: false }]);
     expect(created).toHaveLength(count);
+  });
+});
+
+describe("TC-CHT-234 처음 열 때 토큰 받기 속성 (위젯 요소)", () => {
+  const resolver = async () => ({ token: "t", expires_at: 0, refresh_after: 0 });
+  const withAttr = (value: string) => ({
+    authResolver: resolver,
+    attrs: new Map([["base-url", "https://aimbase.example"], ["token-on-open", value]]),
+  });
+
+  it("token-on-open=\"on\" 이면 처음 열 때 받고, off 나 없으면 지금처럼 붙을 때 받는다", () => {
+    started = false;
+    upgrade(withAttr("on")).connectedCallback();
+    expect(created[created.length - 1].tokenOnOpen).toBe(true);
+    upgrade(withAttr("off")).connectedCallback();
+    expect(created[created.length - 1].tokenOnOpen).toBeUndefined();
+    upgrade({ authResolver: resolver }).connectedCallback();
+    expect(created[created.length - 1].tokenOnOpen).toBeUndefined();
+  });
+
+  it("받기 전에 화면 키가 바뀌면 다시 만든 위젯도 처음 열기를 기다린다", () => {
+    started = false;
+    keep = false;
+    const el = upgrade(withAttr("on"));
+    el.connectedCallback();
+    const count = created.length;
+    el.attributeChangedCallback("screen-key", "orders", "claims");
+    expect(created).toHaveLength(count + 1);
+    expect(created[created.length - 1].tokenOnOpen).toBe(true);
+  });
+
+  it("받기 시작한 뒤 화면 키가 바뀌거나 다시 붙으면 지금처럼 바로 받는다", () => {
+    keep = false;
+    started = false;
+    const el = upgrade(withAttr("on"));
+    el.connectedCallback();
+    started = true;
+    el.attributeChangedCallback("screen-key", "orders", "claims");
+    expect(created[created.length - 1].tokenOnOpen).toBeUndefined();
+
+    started = false;
+    const again = upgrade(withAttr("on"));
+    again.connectedCallback();
+    started = true;
+    (again as unknown as { disconnectedCallback(): void }).disconnectedCallback();
+    started = false;
+    again.connectedCallback();
+    expect(created[created.length - 1].tokenOnOpen).toBeUndefined();
   });
 });

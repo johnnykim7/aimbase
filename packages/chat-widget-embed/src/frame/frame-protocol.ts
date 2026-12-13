@@ -26,6 +26,8 @@ export const CONTEXT_REPLY_TIMEOUT_MS = 2_000;
 export const SCREEN_REPLY_TIMEOUT_MS = 30_000;
 /** CR-230: 화면 조작을 켜는 속성 값. screen-actions="on" */
 export const SCREEN_ACTIONS_ON = "on";
+/** CR-246: 창을 처음 열 때까지 토큰을 받지 않게 하는 속성 값. token-on-open="on" */
+export const TOKEN_ON_OPEN_ON = "on";
 
 /** <aimbase-chat> 이 받는 속성. 연결 스크립트는 이 이름들만 전용 페이지에 넘긴다. */
 export const CHAT_ATTRIBUTE_NAMES = [
@@ -53,6 +55,7 @@ export const CHAT_ATTRIBUTE_NAMES = [
   "header-notice",
   "bubble-button",
   "screen-actions",
+  "token-on-open",
 ] as const;
 
 export type ChatAttributeName = (typeof CHAT_ATTRIBUTE_NAMES)[number];

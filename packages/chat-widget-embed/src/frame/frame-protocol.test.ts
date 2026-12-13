@@ -148,7 +148,7 @@ describe("TC-CHT-182 화면 자료", () => {
 
 describe("TC-CHT-172 속성 목록", () => {
   it("<aimbase-chat> 이 받는 속성 전부가 목록에 있다", () => {
-    expect(CHAT_ATTRIBUTE_NAMES).toHaveLength(24);
+    expect(CHAT_ATTRIBUTE_NAMES).toHaveLength(25);
     expect(CHAT_ATTRIBUTE_NAMES).toContain("history-list");
     expect(CHAT_ATTRIBUTE_NAMES).toContain("screen-actions");
   });
@@ -167,5 +167,16 @@ describe("TC-CHT-205 iframe 메시지 (약속)", () => {
     expect(unseal(seal({ type: "screen:clear" }))).toEqual({ type: "screen:clear" });
     const reply = { type: "screen:reply", id: "1", result: { status: "failed", code: "not_allowed" } } as const;
     expect(unseal(seal(reply))).toEqual(reply);
+  });
+});
+
+describe("TC-CHT-234 처음 열 때 토큰 받기 속성 (연결 요소 약속)", () => {
+  it("token-on-open 을 init 에 실어 전용 페이지 채팅창에 넘긴다", () => {
+    const message = initMessage([
+      { name: "base-url", value: FRAME },
+      { name: "display", value: "bubble" },
+      { name: "token-on-open", value: "on" },
+    ]);
+    expect(message.attrs["token-on-open"]).toBe("on");
   });
 });

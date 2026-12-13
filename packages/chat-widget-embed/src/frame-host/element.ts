@@ -32,7 +32,7 @@ const SCRIPT_URL =
   typeof document !== "undefined" ? ((document.currentScript as HTMLScriptElement | null)?.src || null) : null;
 
 /** 붙을 때만 읽는 속성. 바뀌어도 전용 페이지에 넘기지 않는다 */
-const MOUNT_ONLY = new Set(["display", "base-url", "token-endpoint", FRAME_SRC_ATTRIBUTE]);
+const MOUNT_ONLY = new Set(["display", "base-url", "token-endpoint", "token-on-open", FRAME_SRC_ATTRIBUTE]);
 
 export class AimbaseChatFrameElement extends HTMLElement {
   /** 고급 사용. token-endpoint 대신 토큰을 직접 준다 */

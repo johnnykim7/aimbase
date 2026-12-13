@@ -1,5 +1,5 @@
 import { createWidget } from "./widget";
-import { CHAT_ATTRIBUTE_NAMES, SCREEN_ACTIONS_ON } from "./frame/frame-protocol";
+import { CHAT_ATTRIBUTE_NAMES, SCREEN_ACTIONS_ON, TOKEN_ON_OPEN_ON } from "./frame/frame-protocol";
 import { fetchWidgetToken } from "./frame/token-endpoint";
 import { LOCALES, type Locale, type LocalizedList, type LocalizedText } from "./frame/i18n";
 import { bubbleOffsetPx } from "./frame/widget-look";
@@ -61,6 +61,11 @@ function parseLocalizedText(raw: string | null): LocalizedText | undefined {
  */
 export class AimbaseChatElement extends HTMLElement {
   private handle: WidgetHandle | null = null;
+  /**
+   * CR-246: 이 요소의 위젯이 토큰 받기를 시작했다. 화면 키로 다시 만들거나 다시 붙여도 처음 열기를 다시 기다리지 않고
+   * 지금처럼 바로 받는다(BIZ-360)
+   */
+  private started = false;
 
   /** 사용자가 JS 로 직접 설정할 수 있는 프로퍼티 */
   declare public authResolver: WidgetOptions["authResolver"] | null;
@@ -96,6 +101,7 @@ export class AimbaseChatElement extends HTMLElement {
       case "screen-key": {
         if (this.handle.keepScreenKey(newValue)) break;
         const wasOpen = this.handle.isOpen();
+        this.started ||= this.handle.hasStarted();
         this.handle.destroy();
         this.handle = null;
         this.connectedCallback();
@@ -179,6 +185,7 @@ export class AimbaseChatElement extends HTMLElement {
       headerNotice: parseLocalizedText(this.getAttribute("header-notice")),
       bubbleButton: this.getAttribute("bubble-button") === "off" ? false : undefined,
       screenActions: this.getAttribute("screen-actions") === SCREEN_ACTIONS_ON ? true : undefined,
+      tokenOnOpen: this.getAttribute("token-on-open") === TOKEN_ON_OPEN_ON && !this.started ? true : undefined,
       on: {
         // 붙이는 앱이 새 대화 번호를 따라가도록 엘리먼트 이벤트로 알린다.
         onNewConversation: (detail) =>
@@ -190,6 +197,7 @@ export class AimbaseChatElement extends HTMLElement {
   }
 
   disconnectedCallback(): void {
+    if (this.handle) this.started ||= this.handle.hasStarted();
     this.handle?.destroy();
     this.handle = null;
   }

@@ -374,6 +374,11 @@ export function createWidget(initialOptions: WidgetOptions): WidgetHandle {
   const settingsLoads = new LatestLoad();
   /** 위젯이 뜰 때 받는 것을 기다리는 질문을 멈춘다. 아직 보내지 않아 서버에 멈출 것이 없다 */
   let stopWaiting: (() => void) | null = null;
+  /**
+   * CR-246: 뜰 때 받는 것(토큰, 위젯 설정)을 시작했는지. tokenOnOpen 이면 처음 창을 열 때까지 idle 로 남아
+   * 토큰과 서버 호출이 없다(BIZ-360). 처음 열 때 토큰을 받지 못했으면 idle 로 돌아가 다음에 열 때 다시 받는다
+   */
+  let startState: "idle" | "running" | "done" = "idle";
 
   // ── 틀에 등록된 것 ─────────────────────────
   const events = new Emitter<WidgetEvents>();
@@ -623,6 +628,7 @@ export function createWidget(initialOptions: WidgetOptions): WidgetHandle {
     windowDrag?.setOpen(v);
     reportFrame();
     events.emit("panelToggle", { open: v });
+    if (v) begin();
   }
 
   function setExpanded(v: boolean): void {
@@ -990,6 +996,8 @@ export function createWidget(initialOptions: WidgetOptions): WidgetHandle {
 
   /** 화면 언어를 바꾸면 평가 이유 이름만 그 언어로 다시 받는다. 못 받으면 앞 이름을 그대로 쓴다. */
   async function reloadSettingsFor(asked: Locale): Promise<void> {
+    // CR-246: 받기 시작하기 전이면 처음 열 때 이 언어로 받는다
+    if (startState === "idle") return;
     const sameTarget = settingsLoads.mark();
     try {
       const s = await api.settings(target(), asked);
@@ -1578,6 +1586,8 @@ export function createWidget(initialOptions: WidgetOptions): WidgetHandle {
     const trimmed = text.trim();
     const readyAtts = draftAttachments.filter((a) => a.status === "ready" && a.serverMeta);
     if (!trimmed && readyAtts.length === 0) return;
+    // CR-246: 창을 열기 전에 붙이는 앱이 보낸 질문도 대화를 쓰는 것이다. 받기 시작해야 첫 질문이 설정을 기다린다
+    begin();
 
     const payload = readyAtts.map((a) => ({
       attachmentId: a.serverMeta!.attachment_id,
@@ -2705,18 +2715,32 @@ export function createWidget(initialOptions: WidgetOptions): WidgetHandle {
   }
   refreshMenus();
   events.on("settingsLoaded", () => refreshMenus());
-  startup.hold(
-    (async () => {
-      try {
-        await tokens.ensureLoaded();
-        if (sttSupported() && tokens.hasScope("chat:stt")) micBtn.hidden = false;
-      } catch {
-        // 토큰을 못 읽으면 첫 요청에서 오류로 보인다.
-      }
-      await loadSettings();
-    })(),
-  );
-  void startup.finish();
+
+  /**
+   * 뜰 때 받는 것. 토큰을 받고 위젯 설정을 읽는다. 기능의 첫 조회(지난 대화, 선호)는 설정을 받은 뒤 돈다.
+   * CR-246: tokenOnOpen 이면 처음 창을 열 때나 열기 전 sendMessage 때 부르고, 그때의 옵션 값으로 받는다(BIZ-360)
+   */
+  function begin(): void {
+    if (startState !== "idle") return;
+    startState = "running";
+    startup.hold(
+      (async () => {
+        let loaded = false;
+        try {
+          await tokens.ensureLoaded();
+          loaded = true;
+          if (sttSupported() && tokens.hasScope("chat:stt")) micBtn.hidden = false;
+        } catch {
+          // 토큰을 못 읽으면 첫 요청에서 오류로 보인다.
+        }
+        await loadSettings();
+        // 처음 열 때 받지 못했으면 다시 열 때 다시 받는다. 붙을 때 받는 위젯은 지금처럼 다시 받지 않는다
+        startState = loaded || !options.tokenOnOpen ? "done" : "idle";
+      })(),
+    );
+    void startup.finish();
+  }
+  if (!options.tokenOnOpen || open) begin();
 
   /** CR-194: 붙이는 앱이 위젯 요소를 다시 만들지 않고 바꾼 옵션(T3-4 속성 변경). */
   function update(patch: WidgetUpdate): void {
@@ -2736,7 +2760,8 @@ export function createWidget(initialOptions: WidgetOptions): WidgetHandle {
       }
     }
     // 고를 수 있는 모델과 깊게 생각하기가 연결과 묶음마다 달라 설정을 다시 받는다.
-    if (reload) void loadSettings();
+    // CR-246: 받기 시작하기 전이면 값만 바꾸고 처음 열 때 이 연결로 받는다
+    if (reload && startState !== "idle") void loadSettings();
     if ("emptySubtitle" in patch) {
       options.emptySubtitle = patch.emptySubtitle ?? undefined;
       renderEmpty();
@@ -2768,6 +2793,7 @@ export function createWidget(initialOptions: WidgetOptions): WidgetHandle {
     update: (patch: WidgetUpdate) => update(patch),
     keepScreenKey: (next: string | null) => keepScreenKey(next),
     sendMessage: (text: string) => sendMessage(text),
+    hasStarted: () => startState !== "idle",
     abort: () => stop(),
     subscribeWorkflow: (runId: string) => {
       let unsub: (() => void) | null = null;
