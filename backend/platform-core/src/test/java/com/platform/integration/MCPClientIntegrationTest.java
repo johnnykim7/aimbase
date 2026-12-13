@@ -383,9 +383,14 @@ class MCPClientIntegrationTest {
         mcpClientField.setAccessible(true);
         mcpClientField.set(target, mockClient);
 
-        Field connectedField = clazz.getDeclaredField("connected");
-        connectedField.setAccessible(true);
-        connectedField.set(target, true);
+        try {
+            Field connectedField = clazz.getDeclaredField("connected");
+            connectedField.setAccessible(true);
+            connectedField.set(target, true);
+        } catch (NoSuchFieldException e) {
+            // MCPRagClient 는 연결 여부를 MCPServerClient 의 초기화 표시로 본다(CR-243)
+            lenient().when(mockClient.isInitialized()).thenReturn(true);
+        }
 
         Field enabledField = clazz.getDeclaredField("mcpEnabled");
         enabledField.setAccessible(true);

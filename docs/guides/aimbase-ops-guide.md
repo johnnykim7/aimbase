@@ -1,6 +1,6 @@
 # Aimbase 운용 가이드
 
-> **v3.60.0** | 2026-12-13 | Aimbase v8.18.0 기준
+> **v3.60.1** | 2026-12-13 | Aimbase v8.18.0 기준
 
 Aimbase 플랫폼을 운영하기 위한 관리자 가이드입니다.
 소비앱 연동은 [aimbase-api-guide.md](aimbase-api-guide.md)를 참조하세요.
@@ -540,7 +540,7 @@ ssh -t chaws 'cd /home/ubuntu/aimbase && bash build/chaws-bootstrap.sh token wms
 
 **되돌리기 이미지 정리**(CR-201, CR-242): 서비스마다 바로 앞 이미지 하나(`PRE_IMAGE_KEEP`, 기본 1)만 남깁니다. 새 꼬리표를 붙일 때 그 서비스의 옛 꼬리표를 지워, 이미지를 만드는 동안 옛 사본이 디스크를 차지하지 않습니다. 지금 컨테이너가 정상(healthy, healthcheck 가 없으면 running)이 아니면 앞 배포가 실패한 채로 보고 새 꼬리표를 붙이지 않고 옛 것을 그대로 둡니다. 같은 이미지 이름을 latest 로 쓰는 다른 서비스가 있으면 그 서비스 이름으로도 꼬리표를 붙여 둡니다. containerd 이미지 저장소는 꼬리표가 모두 떨어진 이미지를 목록에서 바로 지워, 그대로 두면 그 서비스의 되돌릴 이미지가 없어집니다. CR-201 형식(`pre-<시각>`) 꼬리표는 옛 사본으로 함께 셉니다. 컨테이너(멈춘 것 포함)가 쓰는 이미지, `pre-cr146-20261012` 처럼 형식이 다른 꼬리표, 다른 이미지, 볼륨은 건드리지 않습니다. 할 일만 보려면 맥 레포 폴더에서 `ssh <서버> 'bash -s -- --dry-run 1 <서버 폴더> <서비스> <compose 의 image> <시각>' < scripts/keep-pre-image.sh` 를 칩니다.
 
-**로그 상한**(CR-242): compose 의 컨테이너 10개 모두 로그를 json-file 한 파일 50MB, 3개까지 둡니다(같은 서버 운영 3PL 인프라 CR-INFRA-014 와 같은 값). 컨테이너마다 150MB 를 넘는 오래된 줄은 지워지므로 오래된 기록은 `docker compose logs` 로 볼 수 없습니다. compose 만 바꾼 때는 `CHAWS_COMMIT=<main 커밋> ./deploy.sh chaws-compose` 로 설정이 바뀐 컨테이너만 다시 만듭니다(db, redis 포함, 이미지는 만들지 않음). rag-pipeline 도 같이 다시 만들어지면 api 가 모델을 싣는 검색 서버에 붙지 못하고 다시 시도하지 않으므로, 끝난 뒤 `docker compose restart api` 로 다시 붙입니다(api 기동 기록 「Connected to RAG Pipeline」).
+**로그 상한**(CR-242): compose 의 컨테이너 10개 모두 로그를 json-file 한 파일 50MB, 3개까지 둡니다(같은 서버 운영 3PL 인프라 CR-INFRA-014 와 같은 값). 컨테이너마다 150MB 를 넘는 오래된 줄은 지워지므로 오래된 기록은 `docker compose logs` 로 볼 수 없습니다. compose 만 바꾼 때는 `CHAWS_COMMIT=<main 커밋> ./deploy.sh chaws-compose` 로 설정이 바뀐 컨테이너만 다시 만듭니다(db, redis 포함, 이미지는 만들지 않음). rag-pipeline 도 같이 다시 만들어지면 api 가 모델을 싣는 검색 서버에 처음에는 붙지 못하지만, 검색 서버가 healthy 가 된 뒤 60초 안에 스스로 다시 붙습니다(api 기록 「Reconnected to RAG Pipeline MCP Server」, CR-243).
 
 **점검**: 한도 대비 쓰는 양은 `docker stats --no-stream $(docker compose ps -q)`. 실행기가 안 붙으면 § 2-9 의 `Aimbase registration failed` 줄을 봅니다. CLI 가 `Not logged in` 으로 실패하면 그 커넥션의 계정 폴더에 로그인이 없는 것입니다.
 
@@ -661,12 +661,12 @@ nginx 가 컨테이너면 `127.0.0.1:8280` 대신 망 `aimbase-apps` 에 합류�
 
 bp-office 가 법무 지식 자료를 넣고 찾을 수 있게 운영 chaws 에 문서 검색 서버 `rag-pipeline` 을 두고 api 의 연결(`RAG_MCP_ENABLED`)을 켭니다(bp-office CR-074 요청). 창구는 지식 소스 만들기, 글 넣기(`ingest-text`), 찾기(`search`), 글 삭제이고 임베딩은 bge-m3(CPU)입니다.
 
-- **올리기**: `CHAWS_COMMIT=origin/main ./deploy.sh chaws-rag-pipeline` 뒤에 `CHAWS_COMMIT=origin/main ./deploy.sh chaws-be`. api 는 기동 때 한 번만 사이드카에 붙으므로 이 순서를 지킵니다. 처음에는 모델 2.3GB 를 받은 뒤 창구를 열어 healthy 까지 몇 분 걸립니다(900초까지 기다림). 모델은 볼륨 `rag-models` 에 남아 다음부터는 바로 뜹니다. 이미지(12GB)를 다시 만들 때는 먼저 `docker system df` 로 도커 디스크 여유를 보고 `docker builder prune -af` 로 빌드 캐시를 지웁니다. 2026-12-13 에 빌드 캐시 40GB 와 배포 백업 이미지가 쌓여 디스크가 꽉 차 운영 DB 가 잠시 멈췄습니다(CR-240 문서 1절 10).
+- **올리기**: `CHAWS_COMMIT=origin/main ./deploy.sh chaws-rag-pipeline` 뒤에 `CHAWS_COMMIT=origin/main ./deploy.sh chaws-be`. api 는 사이드카에 붙지 못하면 60초마다 다시 붙어 보므로(CR-243) 순서가 바뀌어도 사이드카가 healthy 가 된 뒤 스스로 붙습니다. 처음에는 모델 2.3GB 를 받은 뒤 창구를 열어 healthy 까지 몇 분 걸립니다(900초까지 기다림). 모델은 볼륨 `rag-models` 에 남아 다음부터는 바로 뜹니다. 이미지(12GB)를 다시 만들 때는 먼저 `docker system df` 로 도커 디스크 여유를 보고 `docker builder prune -af` 로 빌드 캐시를 지웁니다. 2026-12-13 에 빌드 캐시 40GB 와 배포 백업 이미지가 쌓여 디스크가 꽉 차 운영 DB 가 잠시 멈췄습니다(CR-240 문서 1절 10).
 - **자원**: 코어 4개(`cpus`), 운영 3PL 보다 낮은 CPU 우선순위(`cpu_shares 256`), 메모리 6GB(운영 실측 최대 3.2GB, 글 넣기와 찾기의 재순위 모델 포함), torch 스레드 4. 글을 넣는 동안 4코어가 꽉 돕니다.
 - **비밀값**: `rag.env`(DB_USER, DB_PASSWORD). 배포가 db.env 에서 처음 한 번 만들고 있으면 그대로 둡니다.
 - **AI 실행에 붙지 않음**: 사이드카 도구 40여 개는 내장 도구와 같은 허용 목록 `mcp.cli-exposed-tools` 를 따릅니다. 목록에 없는 검색·적재 도구는 CLI·API 경로의 AI 실행에 실리지 않고 워크플로우 TOOL_CALL 에서만 쓸 수 있습니다. 쓰려면 플랫폼 설정의 그 목록에 이름을 더합니다.
 - **글 하나의 크기**: 운영(코어 4개)에서 3천 자(6조각)가 기동 뒤 첫 호출 25초(모델 올리기 포함), 3만 자(60조각)가 39~48초입니다. 조각(512자) 하나에 0.65초쯤이라 30만 자는 api 의 사이드카 대기 180초(`RAG_MCP_REQUEST_TIMEOUT_SECONDS`)를 넘겨 실패합니다. 소비앱은 자기 대기 시간 안에 끝나는 크기로 글을 나누고(60초 대기면 2만 자 안) 한 번에 하나씩 보냅니다. 사이드카는 한 호출에 4코어를 다 쓰므로 여러 건을 동시에 보내면 서로 기다립니다. 실측 상세는 CR-240 문서 5절에 있습니다.
-- **점검**: `docker compose logs rag-pipeline`, api 기동 기록의 `Connected to RAG Pipeline MCP Server` 와 `Registered N MCP tool(s)`. 글 넣기가 503 「RAG sidecar is not available」 이면 api 가 뜰 때 사이드카가 없던 것이니 rag-pipeline 이 healthy 인지 보고 api 를 다시 만듭니다.
+- **점검**: `docker compose logs rag-pipeline`, api 기록의 `Connected to RAG Pipeline MCP Server`(기동 때) 또는 `Reconnected to RAG Pipeline MCP Server`(다시 붙음)와 `Registered N MCP tool(s)`. 글 넣기가 503 「RAG sidecar is not available」 이면 api 가 아직 사이드카에 붙지 못한 것입니다. rag-pipeline 이 healthy 인지 보고, healthy 뒤 60초가 지나도 api 기록에 `still unavailable` 이 이어지면 주소(`RAG_MCP_URL`)와 망을 봅니다. api 를 다시 만들 필요는 없습니다(CR-243).
 
 ### 2-11. 음성 합성 맥 엔진 운영 [CR-165]
 
@@ -2615,6 +2615,7 @@ psql -U platform -h localhost -p 5432 aimbase_master \
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.60.1 | 2026-12-13 | **CR-243 api 의 검색 서버 재연결** (§ 2-10). api 가 검색 서버에 붙지 못하거나 끊기면 60초마다 스스로 다시 붙으므로 「api 를 다시 만든다」, 「`docker compose restart api`」 안내를 지우고 점검 기록(`Reconnected`, `still unavailable`)을 적었습니다. |
 | v3.60.0 | 2026-12-13 | **CR-242 되돌리기 사본과 로그 상한** (§ 2-8, § 2-10, § 2-23). 되돌리기 꼬리표를 서비스마다 `pre-<서비스>-<시각>` 하나만 남기고 이미지를 만들기 전에 옛 것을 지움, 정상이 아닌 컨테이너는 그대로 둠, 같은 이미지 이름을 쓰는 다른 서비스 보호, `scripts/keep-pre-image.sh`(`prune-pre-images.sh` 대신). 이미지 빌드 전과 빌드 중 도커 디스크 확인(`BUILD_DISK_MAX_PCT` 85, `BUILD_DISK_STOP_PCT` 95, `BUILD_DISK_IMAGE_TIMES` 1, `deploy-backup/build-disk.log`). 배포 대상 `<서버>-compose`. chaws 컨테이너 로그 상한(json-file 50MB 3개) |
 | v3.59.0 | 2026-12-12 | **CR-240 운영 chaws 문서 검색 서버** (§ 2-10 문서 검색 서버). rag-pipeline 서비스와 api 연결 켜기, 배포 대상 `chaws-rag-pipeline`, `rag.env`, 사이드카 도구를 허용 목록으로 거르는 노출 판정 |
 | v3.58.0 | 2026-12-10 | **CR-235 api 재기동 뒤 남은 run 정리** (§ 장애 대응, 설정값). 진행 중 run 의 살아 있음 기록과 5분 끊긴 run 을 `failed`(`heartbeat_lost`)로 닫는 감시기, 설정 2개 |

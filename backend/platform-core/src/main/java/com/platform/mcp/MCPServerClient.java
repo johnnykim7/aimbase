@@ -35,7 +35,8 @@ public class MCPServerClient implements AutoCloseable {
     private final boolean streamable;
     // SSE 세션 무효화(사이드카 재기동 등) 시 reconnect 로 교체하므로 final 아님.
     private McpSyncClient client;
-    private boolean initialized = false;
+    // 호출자가 락 없이 읽어 연결 여부를 판단한다(MCPRagClient.isAvailable, 재연결 주기 작업).
+    private volatile boolean initialized = false;
 
     /**
      * 세션 생명주기 보호 — ReadWriteLock.

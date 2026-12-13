@@ -51,7 +51,8 @@ public class MCPRagClient {
     private int requestTimeoutSeconds;
 
     private MCPServerClient mcpClient;
-    private boolean connected = false;
+    // 사이드카 도구를 ToolRegistry 에 올렸는지. 기동 때 연결에 실패하면 재연결이 성공한 뒤에 올린다.
+    private volatile boolean toolsRegistered = false;
 
     public MCPRagClient(ObjectMapper objectMapper, @Lazy ToolRegistry toolRegistry,
                         @Lazy com.platform.tenant.TenantDataSourceManager tenantDataSourceManager) {
@@ -60,20 +61,23 @@ public class MCPRagClient {
         this.tenantDataSourceManager = tenantDataSourceManager;
     }
 
+    /**
+     * 기동 때 한 번 붙어 본다. 사이드카가 아직 모델을 싣고 있어 실패해도 클라이언트는 남겨 두고,
+     * {@link #maintainConnection()} 이 주기적으로 다시 붙인다(CR-243).
+     */
     @PostConstruct
     public void init() {
-        if (mcpEnabled) {
-            try {
-                mcpClient = new MCPServerClient("rag-pipeline", "sse", Map.of("url", mcpServerUrl), requestTimeoutSeconds);
-                mcpClient.connect();
-                connected = true;
-                log.info("Connected to RAG Pipeline MCP Server at {} (requestTimeout={}s)", mcpServerUrl, requestTimeoutSeconds);
-                registerToolsInRegistry();
-            } catch (Exception e) {
-                log.warn("Failed to connect to RAG Pipeline MCP Server at {}: {}. Falling back to Java implementation.",
-                        mcpServerUrl, e.getMessage());
-                connected = false;
-            }
+        if (!mcpEnabled) {
+            return;
+        }
+        mcpClient = new MCPServerClient("rag-pipeline", "sse", Map.of("url", mcpServerUrl), requestTimeoutSeconds);
+        try {
+            mcpClient.connect();
+            log.info("Connected to RAG Pipeline MCP Server at {} (requestTimeout={}s)", mcpServerUrl, requestTimeoutSeconds);
+            registerToolsInRegistry();
+        } catch (Exception e) {
+            log.warn("Failed to connect to RAG Pipeline MCP Server at {}: {}. Will retry in the background.",
+                    mcpServerUrl, e.getMessage());
         }
     }
 
@@ -81,6 +85,7 @@ public class MCPRagClient {
      * 사이드카의 MCP 도구를 ToolRegistry에 등록하여 워크플로우/채팅에서 사용 가능하게 함.
      * CR-240: 플랫폼 도구로 등록해 내장 도구와 같은 허용 목록(mcp.cli-exposed-tools)을 따르게 한다.
      * 목록에 없는 검색·적재 도구는 워크플로우 TOOL_CALL 로만 쓰이고 AI 실행에는 실리지 않는다.
+     * 실행기는 같은 mcpClient 를 들고 있어 재연결 뒤에도 그대로 쓴다(CR-243).
      */
     private void registerToolsInRegistry() {
         try {
@@ -88,6 +93,7 @@ public class MCPRagClient {
             for (UnifiedToolDef tool : tools) {
                 toolRegistry.registerPlatformTool(new MCPToolExecutor(mcpClient, tool));
             }
+            toolsRegistered = true;
             log.info("Registered {} MCP tool(s) from RAG Pipeline sidecar in ToolRegistry", tools.size());
         } catch (Exception e) {
             log.warn("Failed to register sidecar tools in ToolRegistry: {}", e.getMessage());
@@ -101,8 +107,12 @@ public class MCPRagClient {
         }
     }
 
+    /**
+     * 사이드카와 세션이 살아 있는지. 호출 중 재연결까지 실패하면 MCPServerClient 가 초기화 표시를
+     * 내리므로, 끊긴 뒤에는 다음 주기에 다시 붙을 때까지 false 다.
+     */
     public boolean isAvailable() {
-        return mcpEnabled && connected;
+        return mcpEnabled && mcpClient != null && mcpClient.isInitialized();
     }
 
     /**
@@ -144,26 +154,40 @@ public class MCPRagClient {
     }
 
     /**
-     * 사이드카 SSE 세션 워밍업 핑.
+     * 사이드카 연결 유지(CR-243). 붙어 있지 않으면 다시 붙이고, 붙어 있으면 핑으로 세션을 확인한다.
      *
-     * SDK 0.10.0 의 SSE 세션은 사이드카 재기동/유휴 시 무효화되는데, MCPServerClient 가
-     * 죽은 session_id 로 POST 하면 사이드카는 404("Could not find session") 를 주지만 SDK 가
-     * 이를 응답으로 전파하지 못해 다음 첫 tool call 이 requestTimeout 풀타임아웃(180초) 으로 hang 한다.
-     * 가벼운 호출(list_document_formats, 인자 없음)을 주기적으로 보내 세션을 살아있게 유지 →
-     * 첫 호출 cold-start hang 자체를 예방한다. 실패하면 callTool 내부 재연결 로직이 새 세션을 만든다.
-     * (MCPServerManager.healthCheckAndReconnect 의 사이드카 버전)
+     * <p>사이드카는 모델을 다 실은 뒤에 창구를 열어, api 가 먼저 뜨거나 사이드카만 다시 켜지면 그동안의
+     * 연결 시도는 실패한다. 예전에는 기동 때 한 번만 붙고 실패하면 이 확인도 건너뛰어 api 를 다시
+     * 켜야만 붙었다. 다시 붙일 때는 클라이언트를 새로 만드는 reconnect 를 쓴다. 초기화에 실패한
+     * 클라이언트에 initialize 만 다시 부르면 SDK 가 새 SSE 연결을 연다는 보장이 없다.</p>
+     *
+     * <p>핑(list_document_formats, 인자 없음)은 사이드카 재기동이나 유휴로 무효가 된 SSE 세션을 미리
+     * 찾아 바꾼다. 죽은 세션으로 보낸 첫 호출이 requestTimeout 까지 멈추는 것을 막는다. 핑이 실패하면
+     * callTool 이 한 번 재연결하고, 그것도 실패하면 초기화 표시가 내려가 다음 주기에 여기서 다시 붙인다.</p>
      */
     @Scheduled(fixedDelayString = "${rag.mcp.healthcheck.interval-ms:60000}",
                initialDelayString = "${rag.mcp.healthcheck.initial-delay-ms:90000}")
-    public void healthCheckPing() {
-        if (!mcpEnabled || !connected || mcpClient == null) {
+    public void maintainConnection() {
+        if (!mcpEnabled || mcpClient == null) {
             return;
         }
-        try {
-            mcpClient.callTool("list_document_formats", Map.of());
-        } catch (Exception e) {
-            // callTool 내부에서 이미 1회 재연결을 시도한다. 여기까지 오면 사이드카 자체가 죽은 상태.
-            log.warn("RAG sidecar health ping failed (session may be re-established on next call): {}", e.getMessage());
+        if (!mcpClient.isInitialized()) {
+            try {
+                mcpClient.reconnect();
+                log.info("Reconnected to RAG Pipeline MCP Server at {}", mcpServerUrl);
+            } catch (Exception e) {
+                log.warn("RAG Pipeline MCP Server at {} still unavailable, will retry: {}", mcpServerUrl, e.getMessage());
+                return;
+            }
+        } else {
+            try {
+                mcpClient.callTool("list_document_formats", Map.of());
+            } catch (Exception e) {
+                log.warn("RAG sidecar health ping failed: {}", e.getMessage());
+            }
+        }
+        if (mcpClient.isInitialized() && !toolsRegistered) {
+            registerToolsInRegistry();
         }
     }
 
