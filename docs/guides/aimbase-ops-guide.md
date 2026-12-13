@@ -540,7 +540,7 @@ ssh -t chaws 'cd /home/ubuntu/aimbase && bash build/chaws-bootstrap.sh token wms
 
 **되돌리기 이미지 정리**(CR-201, CR-242): 서비스마다 바로 앞 이미지 하나(`PRE_IMAGE_KEEP`, 기본 1)만 남깁니다. 새 꼬리표를 붙일 때 그 서비스의 옛 꼬리표를 지워, 이미지를 만드는 동안 옛 사본이 디스크를 차지하지 않습니다. 지금 컨테이너가 정상(healthy, healthcheck 가 없으면 running)이 아니면 앞 배포가 실패한 채로 보고 새 꼬리표를 붙이지 않고 옛 것을 그대로 둡니다. 같은 이미지 이름을 latest 로 쓰는 다른 서비스가 있으면 그 서비스 이름으로도 꼬리표를 붙여 둡니다. containerd 이미지 저장소는 꼬리표가 모두 떨어진 이미지를 목록에서 바로 지워, 그대로 두면 그 서비스의 되돌릴 이미지가 없어집니다. CR-201 형식(`pre-<시각>`) 꼬리표는 옛 사본으로 함께 셉니다. 컨테이너(멈춘 것 포함)가 쓰는 이미지, `pre-cr146-20261012` 처럼 형식이 다른 꼬리표, 다른 이미지, 볼륨은 건드리지 않습니다. 할 일만 보려면 맥 레포 폴더에서 `ssh <서버> 'bash -s -- --dry-run 1 <서버 폴더> <서비스> <compose 의 image> <시각>' < scripts/keep-pre-image.sh` 를 칩니다.
 
-**로그 상한**(CR-242): compose 의 컨테이너 10개 모두 로그를 json-file 한 파일 50MB, 3개까지 둡니다(같은 서버 운영 3PL 인프라 CR-INFRA-014 와 같은 값). 컨테이너마다 150MB 를 넘는 오래된 줄은 지워지므로 오래된 기록은 `docker compose logs` 로 볼 수 없습니다. compose 만 바꾼 때는 `CHAWS_COMMIT=<main 커밋> ./deploy.sh chaws-compose` 로 설정이 바뀐 컨테이너만 다시 만듭니다(db, redis 포함, 이미지는 만들지 않음).
+**로그 상한**(CR-242): compose 의 컨테이너 10개 모두 로그를 json-file 한 파일 50MB, 3개까지 둡니다(같은 서버 운영 3PL 인프라 CR-INFRA-014 와 같은 값). 컨테이너마다 150MB 를 넘는 오래된 줄은 지워지므로 오래된 기록은 `docker compose logs` 로 볼 수 없습니다. compose 만 바꾼 때는 `CHAWS_COMMIT=<main 커밋> ./deploy.sh chaws-compose` 로 설정이 바뀐 컨테이너만 다시 만듭니다(db, redis 포함, 이미지는 만들지 않음). rag-pipeline 도 같이 다시 만들어지면 api 가 모델을 싣는 검색 서버에 붙지 못하고 다시 시도하지 않으므로, 끝난 뒤 `docker compose restart api` 로 다시 붙입니다(api 기동 기록 「Connected to RAG Pipeline」).
 
 **점검**: 한도 대비 쓰는 양은 `docker stats --no-stream $(docker compose ps -q)`. 실행기가 안 붙으면 § 2-9 의 `Aimbase registration failed` 줄을 봅니다. CLI 가 `Not logged in` 으로 실패하면 그 커넥션의 계정 폴더에 로그인이 없는 것입니다.
 
