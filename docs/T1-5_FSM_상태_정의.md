@@ -1,6 +1,6 @@
 # T1-5. FSM 상태 정의서
 
-> 설계 버전: 1.8 | 최종 수정: 2026-12-10 | 관련 CR: CR-001, CR-164, CR-166, CR-167, CR-174, CR-185, CR-217, CR-230, CR-235
+> 설계 버전: 1.9 | 최종 수정: 2026-12-15 | 관련 CR: CR-001, CR-164, CR-166, CR-167, CR-174, CR-185, CR-217, CR-230, CR-235, CR-247
 
 > **프로젝트**: Aimbase
 > **작성일**: 2026-03-10 (역설계)
@@ -458,6 +458,34 @@ stateDiagram-v2
 | CANCELLED | 응답 중지나 스트림 끊김으로 기다림을 닫았다 | 없음 |
 
 금지 전이: 끝난 상태(RECEIVED, TIMEOUT, CANCELLED)에서 WAITING 으로 돌아가지 않는다. 끝난 동작에 온 결과는 409 `screen_action_closed` 다. 승인 뒤 다시 누르는 것은 새 동작 번호다.
+
+---
+
+## MeetingStream (회의 듣기 하나, 저장하지 않음) [CR-247]
+
+Aimbase 서버와 받아쓰기 서버 메모리에만 있다. 회사와 회의 번호가 키다.
+
+```mermaid
+stateDiagram-v2
+    [*] --> CONNECTING : 손잡기와 start
+    CONNECTING --> LISTENING : 받아쓰기 서버 ready
+    CONNECTING --> [*] : 받아쓰기 서버에 잇지 못함(1011)
+    LISTENING --> DETACHED : 소비앱 연결이 끊김
+    DETACHED --> CONNECTING : 같은 회의 번호로 다시 start
+    DETACHED --> EXPIRED : meeting.stream.resume-seconds 지남
+    LISTENING --> ENDED : end 받고 final 보냄, 최대 길이 넘음(4408)
+    LISTENING --> [*] : 받아쓰기 서버가 끊김(1011)
+```
+
+| 상태 | 뜻 | 다음 상태 |
+|---|---|---|
+| CONNECTING | 받아쓰기 서버에 잇고 준비를 기다린다. 다시 잇기면 말한 사람 정보를 찾는다 | LISTENING |
+| LISTENING | 소리를 받아 확정 마디와 미확정 글을 보낸다 | DETACHED, ENDED |
+| DETACHED | 소비앱 연결이 끊겼다. 말한 사람 정보와 등록 목소리를 두고 다시 잇기를 기다린다 | CONNECTING, EXPIRED |
+| ENDED | 회의가 끝났다. 말한 사람 정보와 등록 목소리를 지웠다 | 없음 |
+| EXPIRED | 다시 잇기 시간이 지나 지웠다 | 없음 |
+
+금지 전이: ENDED, EXPIRED 에서 LISTENING 으로 돌아가지 않는다. 같은 회의 번호로 다시 열면 새 회의이고 S1 부터 다시 매긴다. 받아쓰기 서버가 다시 뜨면 DETACHED 의 말한 사람 정보도 없어진다.
 
 ---
 

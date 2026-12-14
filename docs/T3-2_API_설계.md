@@ -1,6 +1,6 @@
 # T3-2. API 설계서
 
-> 설계 버전: 7.49 | 최종 수정: 2026-12-13 | 관련 CR: CR-009, CR-010, CR-011, CR-012, CR-014, CR-015, CR-016, CR-017, CR-018, CR-019, CR-021, CR-025, CR-029, CR-031, CR-032, CR-033, CR-035, CR-036, CR-038, CR-147, CR-149, CR-150, CR-154, CR-156, CR-161, CR-164, CR-165, CR-166, CR-167, CR-168, CR-169, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-194, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192, CR-210, CR-212, CR-213, CR-215, CR-217, CR-218, CR-220, CR-219, CR-199, CR-230, CR-233, CR-237, CR-241, CR-245
+> 설계 버전: 7.50 | 최종 수정: 2026-12-15 | 관련 CR: CR-009, CR-010, CR-011, CR-012, CR-014, CR-015, CR-016, CR-017, CR-018, CR-019, CR-021, CR-025, CR-029, CR-031, CR-032, CR-033, CR-035, CR-036, CR-038, CR-147, CR-149, CR-150, CR-154, CR-156, CR-161, CR-164, CR-165, CR-166, CR-167, CR-168, CR-169, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-194, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192, CR-210, CR-212, CR-213, CR-215, CR-217, CR-218, CR-220, CR-219, CR-199, CR-230, CR-233, CR-237, CR-241, CR-245, CR-247
 > DEF-001 반영: 모든 POST/PUT 엔드포인트에 요청 스키마(필수/선택 필드, 타입, 예시) 명시
 
 > **프로젝트**: Aimbase
@@ -4599,6 +4599,51 @@ api(ADMIN, SUPER_ADMIN, 테넌트 키):
 | `delegation_missing` | 위임 대상 연결인데 이 대화에 묶인 위임이 없거나 끝났거나 대상이 다름 |
 | `delegation_method_not_allowed` | 방법이 `delegation.methods`(없으면 GET) 밖 |
 | `delegation_other_connection` | 위임이 묶인 대화에서 위임 대상이 아닌 HTTP 연결을 부름(BIZ-349) |
+
+## 회의 듣기와 목소리 특징값 [v7.50, CR-247]
+
+설계 상세: [CR-247_bp_office_회의의_실시간_듣기와_말하기_CR_078_요청.md](CR-247_bp_office_회의의_실시간_듣기와_말하기_CR_078_요청.md) 7절. 소비앱 약속: [협업/회신_CR-078_회의의_실시간_듣기와_말하기.md](협업/회신_CR-078_회의의_실시간_듣기와_말하기.md) 4 ~ 6절.
+
+| 메서드 | 경로 | 설명 | 인증 |
+|--------|------|------|------|
+| GET(웹소켓) | `/speech/meetings/{meeting_id}/stream` | 회의 듣기 | API 키 머리값 `X-API-Key`, `X-Tenant-Id` |
+| POST | `/speech/speaker-embeddings` | 목소리 특징값 만들기 | API 키 머리값 |
+
+### GET(웹소켓) `/speech/meetings/{meeting_id}/stream` [PRD-701, PRD-702]
+
+- `meeting_id`: `[A-Za-z0-9_-]{1,64}`. 회사와 함께 회의를 가른다(BIZ-361)
+- 연결마다 처음에 글 `{"type":"start","language":"ko","offset_ms":0,"voices":[{"person_id":"emp-102","method":"ecapa-voxceleb-192-v1","embedding":"<base64>"}]}`. 그다음 바이너리 WebM(Opus) 조각, 끝에 `{"type":"end"}`
+- 서버가 보내는 글: `ready`(resumed, ignored_voices), `segment`(seq, start_ms, end_ms, text, speaker, person_id), `buffer`(text), `final`
+- 시각은 `offset_ms` 에 이 연결에서 받은 소리의 위치를 더한 밀리초다
+- 받아쓰기 서버에는 연결의 `base_url` 을 ws, wss 로 바꾸고 `/meeting` 에 머리값 `X-Api-Key` 로 붙는다. 주소에 키를 싣지 않는다
+
+| 때 | 상태, 번호 | 오류 | 경우 |
+|------|------|------|------|
+| 손잡기 | 401 | `unauthorized` | 키가 없거나 틀림 |
+| 손잡기 | 400 | `meeting_invalid:meeting_id` | 회의 번호 모양이 틀림 |
+| 손잡기 | 409 | `meeting_disabled` | `meeting.stream.enabled` false |
+| 손잡기 | 503 | `meeting_stt_unavailable` | 그 회사에 활성 `stt_local` 연결이 없음 |
+| 연결 중 | 4400 | `start_invalid` | 첫 글이 start 가 아니거나 모양이 틀림 |
+| 연결 중 | 4409 | `meeting_busy` | 같은 회의가 다른 연결로 열려 있음 |
+| 연결 중 | 4429 | `meeting_limit` | 동시 회의 수가 `meeting.stream.max-concurrent` |
+| 연결 중 | 4408 | `meeting_too_long` | `meeting.stream.max-seconds` 넘음 |
+| 연결 중 | 1011 | `upstream` | 받아쓰기 서버에 잇지 못했거나 끊김, 준비나 마지막 글 시간 초과 |
+
+### POST `/speech/speaker-embeddings` [PRD-703]
+
+**Request**: multipart `file`(webm, wav, mp3, mp4, ogg)
+
+**Response**: `{ "success": true, "data": { "method": "ecapa-voxceleb-192-v1", "dimensions": 192, "embedding": "<base64 float32 LE>", "speech_seconds": 11.8 } }`
+
+| 상태 | 오류 | 경우 |
+|------|------|------|
+| 400 | `voice_too_short:min_seconds=8` | 말소리가 `speaker.enroll.min-speech-seconds` 미만 |
+| 400 | `voice_multiple_speakers` | 목소리가 둘 이상 |
+| 400 | `voice_invalid_audio` | 읽을 수 없는 소리 |
+| 413 | `voice_file_too_large:max_mb=25` | `speaker.enroll.max-file-mb` 초과 |
+| 503 | `voice_engine_unavailable` | 활성 `stt_local` 연결이 없거나 받아쓰기 서버가 꺼졌거나 준비 중 |
+
+- 녹음과 특징값은 저장하거나 기록에 남기지 않는다(BIZ-364)
 
 ## 작성 가이드
 
