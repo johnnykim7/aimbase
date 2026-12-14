@@ -15,9 +15,8 @@ if [ -f .env ]; then
   set -a; . ./.env; set +a
 fi
 
-PORT="${TRANSCRIBE_PORT:-8291}"
-# 공유기 포트포워딩(8291)으로 서버가 직접 호출하므로 전체 인터페이스에 바인딩한다.
-HOST="${TRANSCRIBE_HOST:-0.0.0.0}"
+# 포트는 src/serve.py 가 연다. 평문 TRANSCRIBE_PORT(8291), TLS TRANSCRIBE_TLS_PORT(8292, CR-247).
+# 공유기 포트 전달로 서버가 직접 부르므로 전체 인터페이스에 묶는다(TRANSCRIBE_HOST 기본 0.0.0.0).
 
 # launchd 로 뜨면 PATH 가 /usr/bin:/bin 뿐이라 음성 디코딩에 쓰는 ffmpeg(homebrew)를 못 찾는다.
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
@@ -26,8 +25,7 @@ export WHISPER_BACKEND="${WHISPER_BACKEND:-auto}"
 export WHISPER_MODEL="${WHISPER_MODEL:-large-v3}"
 export WHISPER_BATCH_SIZE="${WHISPER_BATCH_SIZE:-12}"
 
-exec .venv/bin/uvicorn app:app \
-  --app-dir src \
-  --host "$HOST" \
-  --port "$PORT" \
-  --timeout-keep-alive 600
+# 목소리 모델(CR-247)은 실행본 폴더의 sb_models 에 받는다.
+export SPEAKER_MODEL_DIR="${SPEAKER_MODEL_DIR:-./sb_models/spkrec-ecapa-voxceleb}"
+
+exec .venv/bin/python src/serve.py

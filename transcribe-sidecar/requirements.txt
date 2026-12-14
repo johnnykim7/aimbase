@@ -14,3 +14,7 @@ ffmpeg-python>=0.2.0
 websockets>=13.0
 torch>=2.0.0
 torchaudio>=2.0.0
+
+# CR-247 말한 사람 나누기와 목소리 특징값(ECAPA-TDNN). hyperpyyaml 은 ruamel.yaml 0.19 에서 깨진다(2026-12-15 실측)
+speechbrain==1.1.2
+ruamel.yaml<0.19
