@@ -31,6 +31,13 @@ public class ConnectionEntity {
     @Column(length = 20)
     private String status = "disconnected";
 
+    /**
+     * CR-245 BIZ-359: 끄기, 켜기 창구만 쓴다. 시험 결과 저장과 수정은 읽어 둔 연결을 통째로 저장하므로, 그 사이에
+     * 끈 것이 읽어 둔 값으로 다시 켜지지 않게 수정 저장에서 뺀다.
+     */
+    @Column(nullable = false, updatable = false)
+    private boolean enabled = true;
+
     @Type(JsonBinaryType.class)
     @Column(name = "health_config", columnDefinition = "jsonb")
     private Map<String, Object> healthConfig;
@@ -58,6 +65,8 @@ public class ConnectionEntity {
     public void setConfig(Map<String, Object> config) { this.config = config; }
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
+    public boolean isEnabled() { return enabled; }
+    public void setEnabled(boolean enabled) { this.enabled = enabled; }
     public Map<String, Object> getHealthConfig() { return healthConfig; }
     public void setHealthConfig(Map<String, Object> healthConfig) { this.healthConfig = healthConfig; }
     public OffsetDateTime getCreatedAt() { return createdAt; }
