@@ -15,6 +15,9 @@ Aimbase Transcribe Sidecar — 회의녹음 배치 전사 (faster-whisper)
 
   TRANSCRIBE_API_KEY   X-Api-Key 헤더로 요구할 키. 공유기 포트포워딩으로
                        인터넷에 노출되므로 반드시 설정한다. 미설정이면 기동을 거부한다.
+
+CR-247 회의 듣기(/meeting)와 목소리 특징값(/speaker-embedding)을 더했다.
+모델 추론은 lane 의 한 줄에서 하나씩 돈다(BIZ-367).
 """
 
 import asyncio
@@ -29,8 +32,10 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile, WebSocket
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
+
+import lane
 
 logging.basicConfig(
     level=logging.INFO,
@@ -68,10 +73,32 @@ async def lifespan(app: FastAPI):
     # 스트리밍 받아쓰기는 MLX 전용이다. 첫 연결이 모델 올리기(실측 약 10초)를 기다리지 않게
     # 기동 때 뒤에서 올려 둔다. 그동안 배치 전사와 /health 는 그대로 받는다.
     if BACKEND == "mlx":
+        from meeting import sweep_forever
         from streaming import preload
 
         app.state.stream_preload = asyncio.create_task(preload())
+        app.state.speaker_preload = asyncio.create_task(_preload_speaker())
+        app.state.meeting_sweeper = asyncio.create_task(sweep_forever())
     yield
+
+
+async def _preload_speaker():
+    try:
+        await _speaker_model()
+    except Exception:
+        log.exception("[CR-247] 목소리 모델을 미리 올리지 못했다. 첫 요청에서 다시 시도한다")
+
+
+_speaker_lock = asyncio.Lock()
+
+
+async def _speaker_model():
+    import speaker
+
+    async with _speaker_lock:
+        if not speaker.ready():
+            await lane.run(speaker.load)
+    return speaker
 
 
 app = FastAPI(title="Aimbase Transcribe Sidecar", version="0.1.0", lifespan=lifespan)
@@ -207,7 +234,16 @@ def health():
         "device": DEVICE,
         "loaded": _model is not None,
         "stream_loaded": stream_ready(),
+        "speaker_loaded": speaker_ready(),
     }
+
+
+def speaker_ready() -> bool:
+    if BACKEND != "mlx":
+        return False
+    import speaker
+
+    return speaker.ready()
 
 
 def stream_ready() -> bool:
@@ -257,6 +293,85 @@ async def stream(websocket: WebSocket):
     await handle_stream(websocket, session_id)
 
 
+@app.websocket("/meeting")
+async def meeting(websocket: WebSocket):
+    """
+    CR-247: 회의 듣기와 말한 사람 나누기. Aimbase 서버만 붙는다.
+
+    키는 머리값 X-Api-Key 로만 받는다. 주소에 키를 실으면 접속 기록에 남는다.
+    """
+    from meeting import handle_meeting
+    from streaming import get_asr
+
+    provided = websocket.headers.get("x-api-key")
+    if not provided or not hmac.compare_digest(provided, API_KEY):
+        await websocket.close(code=1008, reason="unauthorized")
+        return
+    try:
+        await get_asr()
+        await _speaker_model()
+    except Exception:
+        log.exception("[CR-247] 모델을 올리지 못해 회의를 받지 않음")
+        await websocket.close(code=1011, reason="model unavailable")
+        return
+    await websocket.accept()
+    await handle_meeting(websocket)
+
+
+# 소비앱이 보낸 파일을 Aimbase 가 먼저 거르지만 여기서도 끝없이 받지는 않는다.
+SPEAKER_FILE_MAX_BYTES = 64 * 1024 * 1024
+
+
+@app.post("/speaker-embedding")
+async def speaker_embedding(
+    file: UploadFile = File(...),
+    min_speech_seconds: float = Form(8.0),
+    same_threshold: float = Form(0.60),
+    x_api_key: str | None = Header(None, alias="X-Api-Key"),
+):
+    """CR-247: 등록 녹음 하나로 목소리 특징값을 만든다. 녹음과 특징값은 저장하지 않는다(BIZ-364)."""
+    _require_api_key(x_api_key)
+    if BACKEND != "mlx":
+        return _error(503, "voice_engine_unavailable")
+    raw = await file.read(SPEAKER_FILE_MAX_BYTES + 1)
+    if len(raw) > SPEAKER_FILE_MAX_BYTES:
+        return _error(413, "voice_file_too_large")
+    try:
+        speaker = await _speaker_model()
+    except Exception:
+        log.exception("[CR-247] 목소리 모델을 올리지 못함")
+        return _error(503, "voice_engine_unavailable")
+
+    pcm = await _decode_pcm(raw)
+    if pcm is None or len(pcm) == 0:
+        return _error(400, "voice_invalid_audio")
+    try:
+        result = await lane.run(speaker.enroll, pcm, min_speech_seconds, same_threshold)
+    except speaker.EnrollError as e:
+        return _error(400, e.code)
+    log.info("[CR-247] 목소리 특징값 만듦: %.1fs 말소리", result["speech_seconds"])
+    return result
+
+
+def _error(status: int, code: str):
+    return JSONResponse(status_code=status, content={"error": code})
+
+
+async def _decode_pcm(raw: bytes):
+    """아무 소리 파일이나 16kHz 한 채널 float32 로. 읽지 못하면 None."""
+    import numpy as np
+
+    proc = await asyncio.create_subprocess_exec(
+        "ffmpeg", "-loglevel", "error", "-i", "pipe:0",
+        "-f", "s16le", "-acodec", "pcm_s16le", "-ac", "1", "-ar", "16000", "pipe:1",
+        stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+    )
+    out, _ = await proc.communicate(raw)
+    if proc.returncode != 0 or not out:
+        return None
+    return np.frombuffer(out[: len(out) // 2 * 2], dtype=np.int16).astype(np.float32) / 32768.0
+
+
 @app.post("/transcribe", response_model=TranscribeResponse)
 async def transcribe(
     file: UploadFile = File(...),
@@ -274,12 +389,16 @@ async def transcribe(
             shutil.copyfileobj(file.file, tmp)
             tmp_path = tmp.name
 
-        model = get_model()
+        def run():
+            model = get_model()
+            if BACKEND == "mlx":
+                return _transcribe_mlx(model, tmp_path, language)
+            return _transcribe_faster(model, tmp_path, language, beam_size)
+
         started = time.time()
-        if BACKEND == "mlx":
-            segments, detected_lang = _transcribe_mlx(model, tmp_path, language)
-        else:
-            segments, detected_lang = _transcribe_faster(model, tmp_path, language, beam_size)
+        # 긴 녹음은 몇 분이 걸린다. 이벤트 루프에서 돌리면 그동안 회의와 실시간 받아쓰기가 멈추므로
+        # 추론 줄 밖의 따로 줄에서 돌린다(BIZ-367).
+        segments, detected_lang = await lane.run_batch(run)
         elapsed = time.time() - started
         # MLX 는 duration 을 주지 않으므로 마지막 세그먼트 끝을 쓴다.
         duration = segments[-1].end if segments else 0.0
