@@ -4628,6 +4628,7 @@ api(ADMIN, SUPER_ADMIN, 테넌트 키):
 | 연결 중 | 4429 | `meeting_limit` | 동시 회의 수가 `meeting.stream.max-concurrent` |
 | 연결 중 | 4408 | `meeting_too_long` | `meeting.stream.max-seconds` 넘음 |
 | 연결 중 | 1011 | `upstream` | 받아쓰기 서버에 잇지 못했거나 끊김, 준비나 마지막 글 시간 초과 |
+| 연결 중 | 1001 | `idle` | `meeting.stream.idle-timeout-seconds` 동안 pong, 글, 소리가 하나도 오지 않음. Aimbase 가 `meeting.stream.ping-seconds` 마다 ping 을 보낸다 |
 
 ### POST `/speech/speaker-embeddings` [PRD-703]
 
