@@ -32,6 +32,9 @@ class Settings:
     # Server
     MCP_HOST: str = os.getenv("MCP_HOST", "0.0.0.0")
     MCP_PORT: int = int(os.getenv("MCP_PORT", "8002"))
+    # 쉬는 연결을 닫기까지의 시간(초). api(JDK HttpClient)는 30초 쉰 연결을 닫는다. 이보다 짧으면 api 가 막 닫힌
+    # 연결로 요청을 보내 세션을 새로 맺고, 그때 돌던 다른 호출이 끊긴다.
+    MCP_KEEP_ALIVE_SECONDS: int = int(os.getenv("MCP_KEEP_ALIVE_SECONDS", "75"))
 
     # CR-036: Aimbase BE API (프롬프트 템플릿 벌크 로드)
     AIMBASE_API_URL: str = os.getenv("AIMBASE_API_URL", "http://localhost:8181")
