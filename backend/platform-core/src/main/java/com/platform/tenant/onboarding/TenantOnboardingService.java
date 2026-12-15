@@ -128,6 +128,33 @@ public class TenantOnboardingService {
     }
 
     /**
+     * 정지한 테넌트를 다시 켠다. DB 연결, DB 판 올리기, 상태 저장 순서라 앞에서 실패하면 상태가 바뀌지 않는다.
+     * 기동 때 판 올리기는 연결이 있는 테넌트만 하므로, 정지한 동안 배포된 판은 여기서 올린다.
+     * 이미 active 여도 연결이 없으면 다시 만들어, 실패한 뒤 같은 요청을 다시 보내 풀 수 있다.
+     *
+     * @return 상태나 연결이 바뀌었으면 true
+     */
+    public boolean reactivate(TenantEntity tenant) {
+        String tenantId = tenant.getId();
+        boolean connected = dataSourceManager.connectIfAbsent(tenantId, tenant.getDbHost(), tenant.getDbPort(),
+                tenant.getDbName(), tenant.getDbUsername(), FlywayMultiTenantConfig::migrateTenantDatabase);
+        if ("active".equals(tenant.getStatus())) {
+            return connected;
+        }
+        try {
+            tenant.setStatus("active");
+            tenantRepository.save(tenant);
+        } catch (RuntimeException e) {
+            // 정지 상태로 남는 테넌트에 연결이 있으면 주기 작업이 그 DB 를 계속 읽는다.
+            if (connected) {
+                dataSourceManager.removeTenantDataSource(tenantId);
+            }
+            throw e;
+        }
+        return true;
+    }
+
+    /**
      * 테넌트 DB 및 Master 레코드 삭제 (테넌트 삭제 시).
      */
     // @Transactional 제거: DROP DATABASE도 트랜잭션 블록 안에서 실행 불가

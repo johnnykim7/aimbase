@@ -13,6 +13,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 
 /**
  * 테넌트별 HikariCP DataSource를 관리하는 컴포넌트.
@@ -94,6 +95,42 @@ public class TenantDataSourceManager {
         tenantDataSources.put(tenantId, ds);
         log.info("Added DataSource for new tenant: {}", tenantId);
         return ds;
+    }
+
+    /**
+     * 정지했던 테넌트의 연결을 다시 만든다. 이미 있으면 그대로 둔다.
+     *
+     * <p>비밀번호를 받지 않는다. {@code tenants.db_password_encrypted} 는 되돌릴 수 없는 해시라 접속에 쓸 수 없으므로,
+     * 기동 때 불러오는 연결과 같이 설정값으로 접속한다.</p>
+     *
+     * @param prepare 요청과 주기 작업이 이 연결을 쓰기 전에 할 일. 실패하면 연결을 닫고 등록하지 않는다
+     * @return 이번에 새로 만들었으면 true
+     */
+    public boolean connectIfAbsent(String tenantId, String host, int port, String dbName, String username,
+                                   Consumer<DataSource> prepare) {
+        if (tenantDataSources.containsKey(tenantId)) {
+            return false;
+        }
+        Map<String, Object> config = new HashMap<>();
+        config.put("db_host", host);
+        config.put("db_port", port);
+        config.put("db_name", dbName);
+        config.put("db_username", username);
+
+        HikariDataSource ds = createDataSource(config);
+        try {
+            prepare.accept(ds);
+        } catch (RuntimeException e) {
+            ds.close();
+            throw e;
+        }
+        // 같은 요청이 동시에 오면 먼저 넣은 연결을 쓰고 늦은 쪽은 닫는다.
+        if (tenantDataSources.putIfAbsent(tenantId, ds) != null) {
+            ds.close();
+            return false;
+        }
+        log.info("Reconnected DataSource for tenant: {}", tenantId);
+        return true;
     }
 
     /**
