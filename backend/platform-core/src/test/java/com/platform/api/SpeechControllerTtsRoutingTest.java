@@ -116,7 +116,7 @@ class SpeechControllerTtsRoutingTest {
 
         String openAiUrl = "http://127.0.0.1:" + fakeOpenAi.getAddress().getPort() + "/v1/audio/speech";
         catalog = new TtsVoiceCatalog(settings);
-        TtsServiceRouter router = new TtsServiceRouter(new LocalTtsService(connectionRepository),
+        TtsServiceRouter router = new TtsServiceRouter(new LocalTtsService(connectionRepository, new com.platform.speech.MacServerTls()),
                 new OpenAiTtsService(connectionRepository, objectMapper, openAiUrl), catalog, settings);
         controller = new SpeechController(mock(SpeechService.class), router, catalog);
     }
@@ -206,7 +206,7 @@ class SpeechControllerTtsRoutingTest {
 
         assertThat(res.getStatusCode().value()).isEqualTo(200);
         assertThat(res.getHeaders().getFirst(SpeechController.ENGINE_HEADER)).isEqualTo("openai");
-        assertThatThrownBy(() -> new LocalTtsService(connectionRepository).synthesize(SPOKEN_BRIEFING, "ko-female-01", 1.0))
+        assertThatThrownBy(() -> new LocalTtsService(connectionRepository, new com.platform.speech.MacServerTls()).synthesize(SPOKEN_BRIEFING, "ko-female-01", 1.0))
                 .isInstanceOf(SpeechException.class)
                 .satisfies(e -> assertThat(e.getMessage()).doesNotEndWith("null"));
     }

@@ -99,6 +99,21 @@ class PlatformSettingsServiceTest {
                 .containsExactly("skills.read-max-bytes");
     }
 
+    /** CR-247: 회의 듣기와 목소리 특징값 설정도 런타임 설정 화면 묶음으로 나온다. */
+    @Test
+    void getAllGrouped_includesMeetingAndSpeakerSettings() {
+        when(configRepository.findByConfigKeyStartingWith(anyString()))
+                .thenReturn(List.of());
+        when(configRepository.findByConfigKeyStartingWith("meeting."))
+                .thenReturn(List.of(entity("meeting.stream.max-concurrent", "2")));
+        when(configRepository.findByConfigKeyStartingWith("speaker."))
+                .thenReturn(List.of(entity("speaker.enroll.max-file-mb", "25")));
+
+        var grouped = service.getAllGrouped(null);
+
+        assertThat(grouped).containsOnlyKeys("meeting", "speaker");
+    }
+
     /** CR-185 TC-CHT-115: 대화 승인 대기는 10 ~ 240 초만 받는다. */
     @Test
     void chatApprovalTimeout_acceptsOnlyTenTo240() {
