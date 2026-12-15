@@ -165,11 +165,14 @@ public class MCPServerClient implements AutoCloseable {
      * @return 새로 연결했으면 true
      */
     public boolean reconnectIfDead() {
-        McpSyncClient checked = client;
-        if (initialized && isAlive(checked)) {
-            return false;
+        // 연결이 없으면 다른 호출이 지금 새로 연결하는 중일 수 있으므로 client 를 닫지 않는다
+        McpSyncClient checked = initialized ? client : null;
+        if (checked != null) {
+            if (isAlive(checked)) {
+                return false;
+            }
+            closeLost(checked);
         }
-        closeLost(checked);
         reconnectUnlessReplaced(checked);
         return true;
     }
@@ -194,19 +197,20 @@ public class MCPServerClient implements AutoCloseable {
     }
 
     /**
-     * failed 를 닫고 새 client 로 다시 초기화한다. 다른 호출이 이미 새로 연결했으면 그 연결을 쓰고, 그 연결이 초기화에
-     * 실패해 있으면 다시 만든다.
-     * 세션 교체는 write 락(배타)이라 진행 중인 read 호출이 다 빠진 뒤에 일어난다.
+     * 새 client 로 다시 초기화한다. 다른 호출이 이미 새로 연결했으면 그 연결을 쓰고, 그 연결이 초기화에 실패해 있으면
+     * 다시 만든다. 세션 교체는 write 락(배타)이라 진행 중인 read 호출이 다 빠진 뒤에 일어난다.
+     *
+     * @param failed 바꿀 연결. 연결이 없었으면 null
      */
     private void reconnectUnlessReplaced(McpSyncClient failed) {
         sessionLock.writeLock().lock();
         try {
-            if (client != failed && initialized) {
+            if (initialized && client != failed) {
                 return;
             }
             closeQuietly(client);
-            this.client = buildClient();
             this.initialized = false;
+            this.client = buildClient();
             connectLocked();
             log.info("MCP server '{}' reconnected (new session)", serverId);
         } finally {

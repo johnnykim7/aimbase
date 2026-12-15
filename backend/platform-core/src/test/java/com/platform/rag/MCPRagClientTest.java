@@ -123,8 +123,19 @@ class MCPRagClientTest {
     }
 
     @Test
+    void failIfConnecting_whenNotConnected_reconnectsRightAway() {
+        when(mcpServerClient.isInitialized()).thenReturn(false);
+
+        assertThatThrownBy(() -> client.failIfConnecting()).isInstanceOf(RagSidecarConnectingException.class);
+
+        verify(mcpServerClient, timeout(5000)).reconnectIfDead();
+    }
+
+    @Test
     void failIfConnecting_whenConnected_passes() {
         client.failIfConnecting();
+
+        verify(mcpServerClient, never()).reconnectIfDead();
     }
 
     @Test

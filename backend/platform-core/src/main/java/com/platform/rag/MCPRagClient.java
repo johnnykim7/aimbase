@@ -19,6 +19,7 @@ import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Python RAG Pipeline MCP Server 호출 클라이언트.
@@ -53,6 +54,8 @@ public class MCPRagClient {
     private MCPServerClient mcpClient;
     // 사이드카 도구를 ToolRegistry 에 올렸는지. 기동 때 연결에 실패하면 재연결이 성공한 뒤에 올린다.
     private volatile boolean toolsRegistered = false;
+    /** 주기 작업과 거절된 요청이 겹쳐 다시 붙이지 않게 한다. */
+    private final ReentrantLock maintaining = new ReentrantLock();
 
     public MCPRagClient(ObjectMapper objectMapper, @Lazy ToolRegistry toolRegistry,
                         @Lazy com.platform.tenant.TenantDataSourceManager tenantDataSourceManager) {
@@ -119,9 +122,11 @@ public class MCPRagClient {
      * 사이드카를 쓰도록 설정됐는데 아직 붙지 않았으면 거절한다(CR-243). 검색과 글 넣기는 이때 자바 대체
      * 경로로 빠지지 않는다. 대체 경로는 OpenAI 임베딩으로 찾거나 넣어, 사이드카(bge-m3)가 넣은 자료와
      * 맞지 않는 결과를 내거나 다른 모델의 벡터를 섞어 넣는다. 사이드카를 끈 서버는 지금처럼 대체 경로를 쓴다.
+     * 거절하면서 뒤에서 바로 다시 붙여, 부른 쪽이 다음 주기가 아니라 다시 보낼 때부터 쓸 수 있게 한다(CR-248).
      */
     public void failIfConnecting() {
         if (mcpEnabled && !isAvailable()) {
+            Thread.startVirtualThread(this::maintainConnection);
             throw new RagSidecarConnectingException();
         }
     }
@@ -188,19 +193,20 @@ public class MCPRagClient {
     @Scheduled(fixedDelayString = "${rag.mcp.healthcheck.interval-ms:60000}",
                initialDelayString = "${rag.mcp.healthcheck.initial-delay-ms:90000}")
     public void maintainConnection() {
-        if (!mcpEnabled || mcpClient == null) {
+        if (!mcpEnabled || mcpClient == null || !maintaining.tryLock()) {
             return;
         }
         try {
             if (mcpClient.reconnectIfDead()) {
                 log.info("Reconnected to RAG Pipeline MCP Server at {}", mcpServerUrl);
             }
+            if (!toolsRegistered) {
+                registerToolsInRegistry();
+            }
         } catch (Exception e) {
             log.warn("RAG Pipeline MCP Server at {} still unavailable, will retry: {}", mcpServerUrl, e.getMessage());
-            return;
-        }
-        if (!toolsRegistered) {
-            registerToolsInRegistry();
+        } finally {
+            maintaining.unlock();
         }
     }
 
