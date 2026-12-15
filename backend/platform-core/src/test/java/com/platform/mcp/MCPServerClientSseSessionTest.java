@@ -27,6 +27,7 @@ class MCPServerClientSseSessionTest {
 
     private static final int KEEP_ALIVES = 600;
     private static final int REQUEST_TIMEOUT_SECONDS = 3;
+    private static final int LARGE_ANSWER_CHARS = 20_000_000;
 
     private final ObjectMapper mapper = new ObjectMapper();
     private final AtomicInteger sseConnections = new AtomicInteger();
@@ -113,6 +114,14 @@ class MCPServerClientSseSessionTest {
         assertThat(client.callTool("echo", Map.of())).isEqualTo("ok");
     }
 
+    /** TC-RAG-ING-007. 스캔 PDF 20쪽을 그림으로 받는 답은 SDK 2.1.0 의 기본 한도(16MB)를 넘을 수 있다. */
+    @Test
+    void readsAnswerLargerThanSdkDefaultLimit() {
+        assertThat(client.callTool("large", Map.of())).hasSize(LARGE_ANSWER_CHARS);
+        assertThat(client.callTool("echo", Map.of())).isEqualTo("ok");
+        assertThat(sseConnections).hasValue(1);
+    }
+
     private void startServer(int port) throws IOException {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
         server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
@@ -155,8 +164,11 @@ class MCPServerClientSseSessionTest {
 
     private Object callTool(String name) {
         toolCalls.add(name);
-        return "silent".equals(name) ? null
-                : Map.of("content", List.of(Map.of("type", "text", "text", "ok")), "isError", false);
+        if ("silent".equals(name)) {
+            return null;
+        }
+        String text = "large".equals(name) ? "x".repeat(LARGE_ANSWER_CHARS) : "ok";
+        return Map.of("content", List.of(Map.of("type", "text", "text", text)), "isError", false);
     }
 
     private synchronized void send(String frame) throws IOException {
