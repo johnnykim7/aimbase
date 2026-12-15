@@ -1,6 +1,6 @@
 # T3-2. API 설계서
 
-> 설계 버전: 7.50 | 최종 수정: 2026-12-15 | 관련 CR: CR-009, CR-010, CR-011, CR-012, CR-014, CR-015, CR-016, CR-017, CR-018, CR-019, CR-021, CR-025, CR-029, CR-031, CR-032, CR-033, CR-035, CR-036, CR-038, CR-147, CR-149, CR-150, CR-154, CR-156, CR-161, CR-164, CR-165, CR-166, CR-167, CR-168, CR-169, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-194, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192, CR-210, CR-212, CR-213, CR-215, CR-217, CR-218, CR-220, CR-219, CR-199, CR-230, CR-233, CR-237, CR-241, CR-245, CR-247
+> 설계 버전: 7.51 | 최종 수정: 2026-12-15 | 관련 CR: CR-009, CR-010, CR-011, CR-012, CR-014, CR-015, CR-016, CR-017, CR-018, CR-019, CR-021, CR-025, CR-029, CR-031, CR-032, CR-033, CR-035, CR-036, CR-038, CR-147, CR-149, CR-150, CR-154, CR-156, CR-161, CR-164, CR-165, CR-166, CR-167, CR-168, CR-169, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-194, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192, CR-210, CR-212, CR-213, CR-215, CR-217, CR-218, CR-220, CR-219, CR-199, CR-230, CR-233, CR-237, CR-241, CR-245, CR-247, CR-248
 > DEF-001 반영: 모든 POST/PUT 엔드포인트에 요청 스키마(필수/선택 필드, 타입, 예시) 명시
 
 > **프로젝트**: Aimbase
@@ -959,8 +959,8 @@ Master DB에 저장되며 모든 테넌트가 사용 가능. `SUPER_ADMIN` 권�
 | DELETE | `/knowledge-sources/{id}` | 지식소스 삭제 | 🔒 |
 | POST | `/knowledge-sources/{id}/sync` | 인제스션 실행. 모은 문서가 있으면 지식소스 전체를 다시 만들고, 없으면(`api`) 그대로 둔다 (CR-170) | 🔒 |
 | POST | `/knowledge-sources/{id}/upload` | 파일 업로드 (multipart, v3.0 CR-010) | 🔒 |
-| POST | `/knowledge-sources/{id}/ingest-text` | 텍스트 직접 인제스션 (v3.0 CR-011). 같은 `documentId` 의 임베딩만 바꾸고 다른 문서는 남는다 (CR-170) | 🔒 |
-| DELETE | `/knowledge-sources/{id}/documents/{documentId}` | 개별 문서 삭제 (v3.0 CR-011) | 🔒 |
+| POST | `/knowledge-sources/{id}/ingest-text` | 텍스트 직접 인제스션 (v3.0 CR-011). 같은 `documentId` 의 임베딩만 바꾸고 다른 문서는 남는다 (CR-170). 새 조각을 다 만든 뒤 한 번에 바꾸며 실패하면 앞 조각이 남는다. 바쁘면 503, 180초 안에 끝나지 않으면 504 이고 둘 다 `Retry-After` 를 싣는다 (CR-248, BIZ-369) | 🔒 |
+| DELETE | `/knowledge-sources/{id}/documents/{documentId}` | 개별 문서 삭제 (v3.0 CR-011). 없는 문서면 200, `deletedChunks` 0 (CR-248) | 🔒 |
 | POST | `/knowledge-sources/search` | 벡터 검색 | 🔒 |
 | GET | `/knowledge-sources/{id}/ingestion-logs` | 인제스션 로그 조회 | 🔒 |
 
@@ -1609,7 +1609,7 @@ file: (binary) — PDF, DOCX, XLSX, PPTX, CSV, TXT, MD, HTML (최대 50MB)
 
 | Tool 이름 | 설명 | 관련 기능ID |
 |-----------|------|------------|
-| `ingest_document` | 문서 파싱(Unstructured) → 시맨틱 청킹 → 임베딩 → pgvector 저장. `document_id` 가 있으면 그 문서의 임베딩만, 없으면 지식소스 전체를 바꾼다 (CR-170) | PRD-052, PY-001, PY-002 |
+| `ingest_document` | 문서 파싱(Unstructured) → 시맨틱 청킹 → 임베딩 → pgvector 저장. `document_id` 가 있으면 그 문서의 임베딩만, 없으면 지식소스 전체를 바꾼다 (CR-170). 한 번에 한 건만 돌고, 차례가 오지 않거나 같은 문서가 돌고 있으면 `success` false, `busy` true, `retry_after_seconds` 를 돌려준다 (CR-248) | PRD-052, PY-001, PY-002 |
 | `search_hybrid` | 하이브리드 검색(BM25 + 벡터) + 리랭킹. 결과에 `document_id`, `vector_score` 를 싣는다 (CR-170) | PRD-053, PY-003, PY-004 |
 | `embed_texts` | 텍스트 배열을 임베딩 벡터로 변환 | PY-002 |
 | `chunk_document` | 문서를 시맨틱 청크로 분할 (인제스션 미수행) | PY-001 |
