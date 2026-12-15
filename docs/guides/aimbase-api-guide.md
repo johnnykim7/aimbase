@@ -4021,7 +4021,7 @@ AI 도우미가 http_request 로 위임 대상 연결을 부르면 서버가 AI 
 | 서버에서 앱 | 글 `{"type":"buffer","text":"..."}` | 말하는 중인 덩어리를 2초마다 다시 받아쓴 미확정 글. 다음 것이 앞 것을 갈아 끼웁니다 |
 | 서버에서 앱 | 글 `{"type":"final"}` | `end` 뒤 마지막. 보낸 뒤 1000 으로 닫습니다 |
 
-| 때 | 상태, 번호 | 까닭 | 경우 |
+| 때 | 상태, 번호 | 이유 | 경우 |
 |---|---|---|---|
 | 핸드셰이크 | 401 | `unauthorized` | 키가 없거나 틀림 |
 | 핸드셰이크 | 400 | `meeting_invalid:meeting_id` | 회의 번호 모양이 틀림 |
@@ -4032,11 +4032,11 @@ AI 도우미가 http_request 로 위임 대상 연결을 부르면 서버가 AI 
 | 연결 중 | 4429 | `meeting_limit` | 서버 전체 동시 회의 수가 `meeting.stream.max-concurrent` |
 | 연결 중 | 4408 | `meeting_too_long` | `meeting.stream.max-seconds` 넘음 |
 | 연결 중 | 1011 | `upstream` | 받아쓰기 서버에 잇지 못했거나 끊김, 준비나 마지막 글 시간 초과 |
-| 연결 중 | 1001 | `idle` | 서버가 `meeting.stream.ping-seconds` 마다 ping 을 보내고 `meeting.stream.idle-timeout-seconds` 동안 pong, 글, 소리가 하나도 오지 않음. 소리가 없다는 까닭으로는 닫지 않습니다 |
+| 연결 중 | 1001 | `idle` | 서버가 `meeting.stream.ping-seconds` 마다 ping 을 보내고 `meeting.stream.idle-timeout-seconds` 동안 pong, 글, 소리가 하나도 오지 않음. 소리가 없다는 이유로는 닫지 않습니다 |
 
 - 다시 잇기: `end` 없이 끊긴 뒤 `meeting.stream.resume-seconds` 안에 같은 `meeting_id` 로 다시 열면 `ready.resumed` 가 true 이고 말한 사람 키와 목소리 대조가 이어집니다.
 - 기준값(`meeting.speaker.*`)과 다시 잇기 시간은 앱이 아니라 런타임 설정이 정합니다. `start` 에 실어 보내도 서버 값으로 덮습니다.
-- 감사 로그 `MEETING_STREAM` 에 회의 번호, 이은 시간, 받은 소리 바이트, 넘긴 목소리 수, 끝난 까닭(`final`, `final_timeout`, `too_long`, `idle`, `connect_failed`, `upstream_closed`, `client_closed` 등)만 남깁니다.
+- 감사 로그 `MEETING_STREAM` 에 회의 번호, 이은 시간, 받은 소리 바이트, 넘긴 목소리 수, 끝난 이유(`final`, `final_timeout`, `too_long`, `idle`, `connect_failed`, `upstream_closed`, `client_closed` 등)만 남깁니다.
 - 앞단 nginx 를 거치면 이 경로도 웹소켓 전환(`Upgrade`)을 열고 읽기 시간 한도를 idle 시간보다 길게 둡니다(운용 가이드).
 
 ### 45-2. 목소리 특징값 만들기 (`POST /api/v1/speech/speaker-embeddings`)
