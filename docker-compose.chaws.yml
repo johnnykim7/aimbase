@@ -58,7 +58,8 @@ services:
       MASTER_DB_URL: jdbc:postgresql://db:5432/aimbase_master
       TENANT_DB_HOST: db
       TENANT_DB_PORT: "5432"
-      SPRING_REDIS_HOST: redis
+      # 망 bp-infra_default 에 운영 3PL 의 redis 가 같은 이름으로 있어 컨테이너 이름으로 부른다(CR-251).
+      SPRING_REDIS_HOST: aimbase-redis-1
       SPRING_REDIS_PORT: "6379"
       # 문서 검색 서버(CR-240). api 는 붙지 못하거나 끊기면 60초마다 다시 붙어 보므로(CR-243) rag-pipeline 을 기다리지 않는다(depends_on 없음).
       RAG_MCP_ENABLED: "true"
@@ -82,10 +83,12 @@ services:
       - ./workspace-wes-assist:/data/workspace-wes-assist
       # CR-231: bp-office 실행기 작업 폴더. 같은 이유로 같은 경로에 붙인다.
       - ./workspace-bp-office:/data/workspace-bp-office
+    # bp-infra: 회사 시스템 조회 도구(CR-215)가 bp-office 읽기 계정으로 bp-postgres 에 접속한다. 그 DB 는 이 망에만 있다(CR-251).
     networks:
       default: {}
       aimbase-apps:
         aliases: [aimbase-api]
+      bp-infra: {}
     depends_on:
       db:
         condition: service_healthy
