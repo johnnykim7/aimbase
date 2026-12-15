@@ -3687,7 +3687,7 @@ CR-074(NAT 우회) 통합 후 위젯에서 채팅 호출 시 헤더 매번 명�
 - **영향 모듈**: platform-core `MCPServerClient`, `MCPRagClient`, `KnowledgeController`, `IngestionPipeline`, tool-sdk-mcp(SDK 판), python-sidecar `rag_pipeline`
 - **영향도**: Medium (글 넣기 창구의 응답 약속이 바뀐다. 새 화면, 테이블 없음)
 - **영향 범위**: 검색 서버를 켠 서버의 api 와 검색 서버. `ingest-text` 를 부르는 소비앱
-- **영향 설계서**: T1-3 v5.54(BIZ-369), T3-2 v7.51, T3-5 v4.59(TC-PY-RAG-017 ~ 022, TC-RAG-ING-001 ~ 006). 운용 가이드와 API 가이드는 구현과 같이 고친다. T1-1(PRD-052 그대로), T1-5, T1-6, T1-10, T3-1, T3-3, T3-4 는 확인 뒤 영향 없음
+- **영향 설계서**: T1-3 v5.54(BIZ-369), T3-2 v7.51, T3-5 v4.59(TC-PY-RAG-017 ~ 022, TC-RAG-ING-001 ~ 007). 운용 가이드와 API 가이드는 구현과 같이 고친다. T1-1(PRD-052 그대로), T1-5, T1-6, T1-10, T3-1, T3-3, T3-4 는 확인 뒤 영향 없음
 - **상태**: 진행중. 2026-12-15 구현과 로컬 확인을 마치고 개발기 59 에 올려 확인함. 운영 chaws 는 사용자 승인 대기
 
 ### CR-247 | bp-office 회의의 실시간 듣기와 말하기(CR-078 요청)
