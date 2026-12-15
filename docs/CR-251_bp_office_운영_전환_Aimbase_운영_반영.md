@@ -220,3 +220,19 @@ api 의 망과 Redis 이름(1절)은 이 가지에도 들어 있다. 먼저 올�
 | 6 | 새 판에서 회의 듣기 | 고치기 전 받아쓰기 서버에 붙어 다섯 번 모두 끊겼다(2절). 고친 서버와 새 판을 함께 놓고는 아직 보지 않았다 |
 
 6번은 운영 반영 전에 본다. 운영 서버에서의 확인은 반영 뒤 3-6 의 4번에서 한다.
+
+### 3-10. bp-office 교체와 같은 때에 하는 것
+
+CR-080(견적 손익)이 함께 들어가기로 정해지면 입찰 검토 작업 정의를 등록한다. 전환계획 4절의 8번이고, 7번(develop 을 main 에 합쳐 교체) 바로 뒤에 한다. 3-6 에서는 하지 않는다.
+
+운영에는 `bp-office-bid-review` 가 없다(2026-12-16 07:57 조회, 작업 정의 23개). 그래서 고치기가 아니라 첫 등록이고, 보관할 앞 정의도 없다. 등록하기 바로 전에 한 번 더 조회하고, 그사이 생겼으면 `deploy-backup/` 에 보관한 뒤 등록한다.
+
+| 순번 | 하는 일 | 방법 |
+|---|---|---|
+| 1 | 있는지 다시 조회 | 운영 `aimbase_bp_office.workflows` 에서 `bp-office-bid-review` |
+| 2 | 등록 | 운영에 올라간 bp-office 커밋의 `backend/src/main/resources/aimbase/workflows/bp-office-bid-review.json` 을 `bash build/chaws-bootstrap.sh workflow bp-office` 의 표준 입력으로 넘긴다 |
+| 3 | 확인 | 결과 칸에 월 물동량과 보관 팔레트 수가 있는지 본다 |
+
+되돌리기: 앞 판 bp-office 는 이 정의를 부르지 않으므로 bp-office 만 되돌려도 된다. 정의는 그대로 둔다.
+
+CR-080 판은 bp-office develop(cd51a341)에 있고 회의 가지의 것과 같다. 맥 연습 환경에서 이 정의와 `bp-office-conference-minutes` 의 첫 등록과 되풀이 등록이 모두 성공했다. 두 정의가 부르는 묶음 `cli-runner-bp-office-rr` 은 운영에 이미 있는 것이다.
