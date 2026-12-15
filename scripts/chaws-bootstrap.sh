@@ -29,6 +29,13 @@
 #                3plgw 는 표준 입력이 없으면 build/poomgo-change-repair.workflow.json 을 쓴다
 #   prompt       연결 묶음(셋째 인자)의 연결마다 연결 안내문을 표준 입력의 글로 바꾼다. 다른 설정은 그대로 둔다.
 #                소비앱이 안내문을 보내지 않고 연결의 안내문을 쓰는 기능용이다(bp-wms 재배치 계획)
+#   conference   (bp-office) AI 역할 회의(CR-247, CR-251). 조회 위임 연결 bp-office-conference-api, 토큰을 넣은 계정마다
+#                bp-office-conference-<계정> 과 묶음 bp-office-conference-rr. 계정을 더하면 다시 돌린다.
+#                bp-office 주소는 연결 bp-office-api 의 것을 쓴다
+#   voice        (bp-office) 맥 받아쓰기와 음성 합성 연결 stt-local-mac-001, tts-local-mac-001(CR-247). 표준 입력으로
+#                {"stt": {"base_url", "api_key", "tls_cert_sha256"}, "tts": {같음}} 을 받는다. 열쇠가 들어 있어 파일로 두지 않는다
+#   prepare      (bp-office) 새 회사 등록 준비(CR-217): 회사 준비 키 secrets/bp-office-prepare-key, 공용 실행기 지정,
+#                CLI 허용 테넌트를 전체(*)로. 회사마다 테넌트가 늘어 하나씩 적지 않는다
 #   smoke       소비앱이 부르는 길로 한 번 불러 본다. work01 토큰을 넣은 뒤에 한다. 3plgw 는 등록 상태와 실행기 도구를 본다
 #   codex-login  (bp-office) Codex 계정 폴더에 ChatGPT 구독 계정으로 로그인한다. 사람이 ssh -t 로 치고 찍힌 주소와 코드를 브라우저에 넣는다
 #   api-key      설치 설정의 Claude API 키(환경변수 CLAUDE_API_KEY)를 계정 폴더 API_KEY_ACCOUNT(기본 api)에 넣는다(CR-237).
@@ -40,7 +47,7 @@
 set -euo pipefail
 umask 077
 
-STEP="${1:?단계를 주세요: admin | tenant | connections | widget | http | workflow | prompt | smoke | codex-login | api-key | token}"
+STEP="${1:?단계를 주세요: admin | tenant | connections | widget | http | workflow | prompt | conference | voice | prepare | smoke | codex-login | api-key | token}"
 TARGET="${2:-wms}"
 ACCOUNT="${3:-}"
 PROMPT_GROUP="${3:-}"
@@ -318,12 +325,45 @@ PY
   echo "[connections] $1 만들기 응답 $code"
 }
 
-step_connections() {
-  if [ -z "$ACCOUNTS" ]; then
-    ACCOUNTS=$(token_accounts)
-    [ -n "${ACCOUNTS// /}" ] || { echo "[connections] 1년 토큰이나 API 키를 넣은 계정이 없음. token 또는 api-key 단계 뒤 다시 돌린다"; exit 1; }
-    echo "[connections] 1년 토큰이나 API 키를 넣은 계정: $ACCOUNTS"
+# 계정마다 있는 연결(<앞부분>-<계정>)을 묶음 하나로 맞춘다. 인자는 묶음 ID, 묶음 이름, 연결 ID 앞부분.
+ensure_group() {
+  local body code
+  body=$(python3 - "$1" "$2" "$3" $ACCOUNTS <<'PY'
+import json, sys
+gid, name, prefix, accts = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]
+print(json.dumps({"id": gid, "name": name, "adapter": "anthropic-cli", "strategy": "ROUND_ROBIN",
+                  "members": [{"connection_id": f"{prefix}-{a}", "priority": i + 1} for i, a in enumerate(accts)],
+                  "isDefault": False}))
+PY
+)
+  if [ "$(status "$API/connection-groups/$1")" = 200 ]; then
+    code=$(printf '%s' "$body" | call -X PUT -d @- "$API/connection-groups/$1")
+    echo "[connections] 묶음 $1 구성원을 $ACCOUNTS 로 맞춤 응답 $code"
+  else
+    code=$(printf '%s' "$body" | call -X POST -d @- "$API/connection-groups")
+    echo "[connections] 묶음 $1 만들기 응답 $code"
   fi
+}
+
+# 연결 하나를 본문대로 만들거나 고친다. 인자는 연결 ID, 본문은 표준 입력.
+upsert_connection() {
+  local code
+  if [ "$(status "$API/connections/$1")" = 200 ]; then
+    code=$(call -X PUT -d @- "$API/connections/$1"); echo "[$STEP] $1 고침 응답 $code"
+  else
+    code=$(call -X POST -d @- "$API/connections"); echo "[$STEP] $1 만들기 응답 $code"
+  fi
+}
+
+find_accounts() {
+  [ -z "$ACCOUNTS" ] || return 0
+  ACCOUNTS=$(token_accounts)
+  [ -n "${ACCOUNTS// /}" ] || { echo "[$STEP] 1년 토큰이나 API 키를 넣은 계정이 없음. token 또는 api-key 단계 뒤 다시 돌린다"; exit 1; }
+  echo "[$STEP] 1년 토큰이나 API 키를 넣은 계정: $ACCOUNTS"
+}
+
+step_connections() {
+  find_accounts
   if [ -z "$WIDGET_ACCOUNT" ]; then
     case " $ACCOUNTS " in
       *" work01 "*) WIDGET_ACCOUNT=work01 ;;
@@ -335,21 +375,7 @@ step_connections() {
     ensure_connection "$RUNNER-$a" "$a" "$LABEL CLI $a"
   done
   [ -z "$WIDGET_CONNECTION" ] || ensure_connection "$WIDGET_CONNECTION" "$WIDGET_ACCOUNT" "$LABEL $WIDGET_NAME $WIDGET_ACCOUNT"
-  body=$(python3 - "$GROUP" "$RUNNER" "$LABEL" $ACCOUNTS <<'PY'
-import json, sys
-gid, runner, label, accts = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]
-print(json.dumps({"id": gid, "name": f"{label} CLI 계정 묶음", "adapter": "anthropic-cli", "strategy": "ROUND_ROBIN",
-                  "members": [{"connection_id": f"{runner}-{a}", "priority": i + 1} for i, a in enumerate(accts)],
-                  "isDefault": False}))
-PY
-)
-  if [ "$(status "$API/connection-groups/$GROUP")" = 200 ]; then
-    code=$(printf '%s' "$body" | call -X PUT -d @- "$API/connection-groups/$GROUP")
-    echo "[connections] 묶음 $GROUP 구성원을 $ACCOUNTS 로 맞춤 응답 $code"
-  else
-    code=$(printf '%s' "$body" | call -X POST -d @- "$API/connection-groups")
-    echo "[connections] 묶음 $GROUP 만들기 응답 $code"
-  fi
+  ensure_group "$GROUP" "$LABEL CLI 계정 묶음" "$RUNNER"
   [ -z "$CODEX_CONNECTION" ] || codex_connections
 }
 
@@ -457,28 +483,87 @@ step_http() {
   [ "$TARGET" = 3plgw ] || { echo "[http] 대상 3plgw 에만 있는 단계"; exit 1; }
   : "${TPLGW_BASE_URL:?3PLGW 주소를 TPLGW_BASE_URL 로 주세요(59 도 운영도 http://bp-3plgw:8187)}"
   login_tenant
-  upsert_connection() {
-    local id=$1 body=$2 code
-    if [ "$(status "$API/connections/$id")" = 200 ]; then
-      code=$(printf '%s' "$body" | call -X PUT -d @- "$API/connections/$id"); echo "[http] $id 고침 응답 $code"
-    else
-      code=$(printf '%s' "$body" | call -X POST -d @- "$API/connections"); echo "[http] $id 만들기 응답 $code"
-    fi
-  }
-  upsert_connection bp-3plgw "$(python3 - "$TPLGW_BASE_URL" <<'PY'
+  python3 - "$TPLGW_BASE_URL" <<'PY' | upsert_connection bp-3plgw
 import json, sys
 print(json.dumps({"id": "bp-3plgw", "name": "bp-3plgw 품고 수리 내부 API", "adapter": "http", "type": "HTTP",
                   "config": {"baseUrl": sys.argv[1],
                              "auth": {"type": "API_KEY", "in": "header", "name": "X-Internal-Service-Key", "value_env": "TPLGW_INTERNAL_KEY"},
                              "readTimeoutMs": 30000}}))
 PY
-)"
-  upsert_connection github-bp-3plgw "$(python3 -c '
+  python3 -c '
 import json
 print(json.dumps({"id": "github-bp-3plgw", "name": "GitHub therecommerce-develop/3plgw", "adapter": "http", "type": "HTTP",
                   "config": {"baseUrl": "https://api.github.com",
                              "auth": {"type": "BEARER", "value_env": "GITHUB_TOKEN_3PLGW"},
-                             "readTimeoutMs": 30000}}))')"
+                             "readTimeoutMs": 30000}}))' | upsert_connection github-bp-3plgw
+}
+
+only_bp_office() { [ "$TARGET" = bp-office ] || { echo "[$STEP] 대상 bp-office 에만 있는 단계"; exit 1; }; }
+
+step_conference() {
+  only_bp_office
+  find_accounts
+  login_tenant
+  curl -fsS -H @"$HDR" -H "X-Tenant-Id: $TENANT" "$API/connections/bp-office-api" | python3 -c '
+import json, sys
+base = json.load(sys.stdin)["data"]["config"]["baseUrl"]
+print(json.dumps({"id": "bp-office-conference-api", "name": "bp-office 회의 조회 위임", "adapter": "http", "type": "HTTP",
+                  "config": {"baseUrl": base, "delegation": {"header": "X-Office-Conference-Delegation", "methods": ["GET"]}}}))' \
+    | upsert_connection bp-office-conference-api
+  # 회의 대화는 Aimbase 도구만 쓰고 조회 위임으로 bp-office 를 읽는다. CLI 가 DB 를 직접 읽지 않는다.
+  TOOL_MODE="AIMBASE"; EXPOSED_TOOLS="http_request"
+  for a in $ACCOUNTS; do
+    ensure_connection "bp-office-conference-$a" "$a" "bp-office 회의 도우미 $a"
+  done
+  ensure_group bp-office-conference-rr "bp-office 회의 도우미 묶음" bp-office-conference
+}
+
+step_voice() {
+  only_bp_office
+  [ ! -t 0 ] || { echo "[voice] 주소, 열쇠, 인증서 지문을 JSON 표준 입력으로 주세요"; exit 1; }
+  local input kind
+  input=$(cat)
+  login_tenant
+  for kind in stt tts; do
+    printf '%s' "$input" | python3 -c '
+import json, sys
+kind = sys.argv[1]
+v = json.load(sys.stdin)[kind]
+missing = [k for k in ("base_url", "api_key", "tls_cert_sha256") if not v.get(k)]
+if missing:
+    sys.exit(f"[voice] {kind} 에 {missing} 가 없음")
+config = {"base_url": v["base_url"], "tls_cert_sha256": v["tls_cert_sha256"]}
+if kind == "stt":
+    body = {"id": "stt-local-mac-001", "name": "Mac Whisper Sidecar (MLX)", "type": "stt_local",
+            "config": {**config, "api_key": v["api_key"], "timeout_seconds": 1800}}
+else:
+    body = {"id": "tts-local-mac-001", "name": "Mac Qwen3 TTS (MLX)", "type": "tts_local", "config": {**config, "apiKey": v["api_key"]}}
+print(json.dumps({**body, "adapter": "http"}))' "$kind" | upsert_connection "$kind-local-mac-001"
+  done
+}
+
+step_prepare() {
+  only_bp_office
+  local f="secrets/$APP-prepare-key" code
+  login
+  if [ -s "$f" ]; then
+    echo "[prepare] 회사 준비 키 있음($f)"
+  else
+    python3 -c 'import json, sys; print(json.dumps({"name": "bp-office 회사 준비 (CR-251)", "domainApp": sys.argv[1], "scope": {"tenant_prepare": True}}))' "$TENANT" \
+      | curl -fsS -H @"$HDR" -H 'Content-Type: application/json' -d @- "$API/platform/api-keys" \
+      | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["apiKey"])' > "$f.new"
+    mv "$f.new" "$f"
+    echo "[prepare] 회사 준비 키를 $f 에 넣음"
+  fi
+  code=$(python3 - "$TENANT" "$RUNNER_KEY_FILE" "$RUNNER_KEY_VAR" <<'PY' | call -X PUT -d @- "$API/platform/app-shared-runners/$TENANT/$RUNNER"
+import json, sys
+tenant, env_file, key_var = sys.argv[1:4]
+key = [l.split("=", 1)[1].strip() for l in open(env_file) if l.startswith(key_var + "=")][0]
+print(json.dumps({"host_tenant_id": tenant, "runner_api_key": key}))
+PY
+)
+  echo "[prepare] 공용 실행기 지정 $TENANT/$RUNNER 응답 $code"
+  echo "[prepare] CLI 허용 테넌트: $(echo "update global_config set config_value = '*', updated_by = 'CR-251', updated_at = now() where config_key = 'llm.anthropic-cli.enabled-tenants' and config_value <> '*'; select config_value from global_config where config_key = 'llm.anthropic-cli.enabled-tenants';" | sql aimbase_master)"
 }
 
 step_workflow() {
@@ -666,9 +751,12 @@ case "$STEP" in
   http) step_http ;;
   workflow) step_workflow ;;
   prompt) step_prompt ;;
+  conference) step_conference ;;
+  voice) step_voice ;;
+  prepare) step_prepare ;;
   smoke) step_smoke ;;
   codex-login) step_codex_login ;;
   api-key) step_api_key ;;
   token) step_token ;;
-  *) echo "단계: admin | tenant | connections | widget | http | workflow | prompt | smoke | codex-login | api-key | token"; exit 1 ;;
+  *) echo "단계: admin | tenant | connections | widget | http | workflow | prompt | conference | voice | prepare | smoke | codex-login | api-key | token"; exit 1 ;;
 esac

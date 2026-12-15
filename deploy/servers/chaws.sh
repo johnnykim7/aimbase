@@ -50,8 +50,8 @@ server_check() {
       ;;
     aimbase-agent-bp-office)
       # CR-231 bp-office 실행기. DB 접속값은 bp-office 가 작업마다 실어 보내므로 DB 비밀값 파일이 없다.
-      srv_require "[ -d claude-accounts-bp-office ] && [ -d codex-accounts-bp-office ] && [ -d workspace-bp-office ]" \
-        "claude-accounts-bp-office, codex-accounts-bp-office, workspace-bp-office 폴더가 없습니다. ./deploy.sh chaws-init 을 먼저 실행하세요."
+      srv_require "[ -d claude-accounts-bp-office ] && [ -d codex-accounts-bp-office ] && [ -d company-accounts-bp-office ] && [ -d workspace-bp-office ]" \
+        "claude-accounts-bp-office, codex-accounts-bp-office, company-accounts-bp-office, workspace-bp-office 폴더가 없습니다. ./deploy.sh chaws-init 을 먼저 실행하세요."
       srv_require "docker network inspect bp-infra_default >/dev/null 2>&1" \
         "운영 3PL 망 bp-infra_default 가 없습니다. 실행기가 bp-office DB 에 닿지 못합니다."
       srv_require "grep -Eq '^AIMBASE_RUNNER_API_KEY=.+' agent-bp-office.env && grep -Eq '^AIMBASE_RUNNER_SERVER_MCP_API_KEY=.+' agent-bp-office.env && grep -Eq '^AGENT_API_KEY=.+' agent-bp-office.env" \
@@ -90,8 +90,8 @@ server_init() {
          claude-accounts-wes-cs/work01 claude-accounts-wes-cs/work02 workspace-wes-cs \
          claude-accounts-wes-assist/work01 claude-accounts-wes-assist/work02 claude-accounts-wes-assist/work03 workspace-wes-assist \
          claude-accounts-bp-office/work01 claude-accounts-bp-office/work02 claude-accounts-bp-office/work03 \
-         codex-accounts-bp-office/bp-office workspace-bp-office \
+         codex-accounts-bp-office/bp-office company-accounts-bp-office/claude company-accounts-bp-office/codex workspace-bp-office \
       && chown -R 999 claude-accounts workspace aimbase-storage claude-accounts-wes-cs workspace-wes-cs claude-accounts-wes-assist workspace-wes-assist \
-         claude-accounts-bp-office codex-accounts-bp-office workspace-bp-office'"
+         claude-accounts-bp-office codex-accounts-bp-office company-accounts-bp-office workspace-bp-office'"
   echo "[chaws-init] 완료"
 }
