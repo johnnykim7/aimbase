@@ -5,12 +5,15 @@ import com.platform.session.ChatRejectedException;
 import com.platform.llm.adapter.CliAccountDisabledException;
 import com.platform.llm.adapter.CliAccountLimitedException;
 import com.platform.llm.adapter.CliAccountTokenException;
+import com.platform.mcp.MCPToolTimeoutException;
+import com.platform.mcp.RetryLaterException;
 import com.platform.session.BlockingLimitException;
 import com.platform.skill.SkillNotFoundException;
 import com.platform.tenant.quota.QuotaExceededException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.retry.NonTransientAiException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -56,6 +59,24 @@ public class GlobalExceptionHandler {
                 ? HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.INTERNAL_SERVER_ERROR;
         log.warn("Document render failed: {}", ex.getCode());
         return ResponseEntity.status(status).body(ApiResponse.error(ex.getCode()));
+    }
+
+    /** CR-248: 처리하지 않았고 잠시 뒤 다시 보내면 되는 거절. */
+    @ExceptionHandler(RetryLaterException.class)
+    public ResponseEntity<ApiResponse<Void>> handleRetryLater(RetryLaterException ex) {
+        log.warn("Rejected for now: {}", ex.getMessage());
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .header(HttpHeaders.RETRY_AFTER, String.valueOf(ex.getRetryAfterSeconds()))
+                .body(ApiResponse.error(ex.getMessage()));
+    }
+
+    /** CR-248: MCP 서버가 제한 시간 안에 답하지 않았다. 서버에서 아직 돌고 있을 수 있다. */
+    @ExceptionHandler(MCPToolTimeoutException.class)
+    public ResponseEntity<ApiResponse<Void>> handleMcpToolTimeout(MCPToolTimeoutException ex) {
+        log.warn("MCP tool timed out: {}", ex.getMessage());
+        return ResponseEntity.status(HttpStatus.GATEWAY_TIMEOUT)
+                .header(HttpHeaders.RETRY_AFTER, String.valueOf(ex.getRetryAfterSeconds()))
+                .body(ApiResponse.error(ex.getMessage()));
     }
 
     @ExceptionHandler(IllegalStateException.class)

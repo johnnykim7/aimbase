@@ -58,6 +58,9 @@ public class MCPToolExecutor implements ToolExecutor {
             // CR-127: 도구 로직 에러(잘못된 인자 등)는 전송 장애가 아니다.
             // 재연결·재시도해도 같은 결과이므로 그대로 올려보내 호출자가 실패로 처리하게 한다.
             throw toolErr;
+        } catch (MCPToolTimeoutException | RetryLaterException notNow) {
+            // CR-248: 서버에서 아직 돌고 있을 수 있거나 이미 다시 연결하는 중이라, 여기서 다시 연결하거나 보내지 않는다.
+            throw notNow;
         } catch (Exception e) {
             if (manager == null || serverId == null) {
                 throw e;

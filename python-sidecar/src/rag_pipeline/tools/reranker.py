@@ -3,19 +3,23 @@
 Re-sorts search results using a cross-encoder model for improved accuracy.
 """
 
+import threading
+
 from sentence_transformers import CrossEncoder
 
 from rag_pipeline.config import settings
 
 _reranker: CrossEncoder | None = None
+_reranker_lock = threading.Lock()
 
 
 def _get_reranker(model_name: str = "") -> CrossEncoder:
     global _reranker
     name = model_name or settings.DEFAULT_RERANK_MODEL
-    if _reranker is None:
-        _reranker = CrossEncoder(name)
-    return _reranker
+    with _reranker_lock:
+        if _reranker is None:
+            _reranker = CrossEncoder(name)
+        return _reranker
 
 
 def rerank_results(

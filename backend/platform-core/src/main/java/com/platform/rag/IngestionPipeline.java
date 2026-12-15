@@ -19,9 +19,11 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Supplier;
 
 /**
  * 지식 소스 수집 파이프라인.
@@ -50,6 +52,10 @@ public class IngestionPipeline {
 
     @org.springframework.beans.factory.annotation.Value("${storage.local.base-path:/data/aimbase}")
     private String storageBasePath;
+
+    /** 동기화 한 건이 검색 서버의 차례를 기다리는 시간의 끝. */
+    @org.springframework.beans.factory.annotation.Value("${rag.ingest.busy-wait-max-seconds:1800}")
+    private long busyWaitMaxSeconds;
 
     public IngestionPipeline(KnowledgeSourceRepository knowledgeSourceRepository,
                               EmbeddingRepository embeddingRepository,
@@ -165,9 +171,9 @@ public class IngestionPipeline {
                 log.info("Delegating file ingestion to MCP sidecar: source='{}', file='{}', basePath='{}', model='{}'",
                         source.getId(), filePath, absBasePath, source.getEmbeddingModel());
 
-                Map<String, Object> result = mcpRagClient.ingestFile(
+                Map<String, Object> result = ingestInTurn(() -> mcpRagClient.ingestFile(
                         source.getId(), filePath, absBasePath, filePath, strategy, chunkingConfig,
-                        source.getEmbeddingModel());
+                        source.getEmbeddingModel()));
 
                 boolean success = Boolean.TRUE.equals(result.get("success"));
                 int chunks = result.get("chunks_created") instanceof Number n ? n.intValue() : 0;
@@ -279,9 +285,9 @@ public class IngestionPipeline {
                     chunks = doParentChildIngestViaMCP(source.getId(), doc, chunkingConfig, errors);
                 } else {
                     // 기존 MCP ingest_document 호출
-                    Map<String, Object> result = mcpRagClient.ingestDocument(
+                    Map<String, Object> result = ingestInTurn(() -> mcpRagClient.ingestDocument(
                             source.getId(), doc.content(), doc.documentId(),
-                            strategy, chunkingConfig, embeddingModel);
+                            strategy, chunkingConfig, embeddingModel));
 
                     boolean success = Boolean.TRUE.equals(result.get("success"));
                     chunks = result.get("chunks_created") instanceof Number n ? n.intValue() : 0;
@@ -312,6 +318,30 @@ public class IngestionPipeline {
         return errors.isEmpty()
                 ? IngestionResult.success(source.getId(), totalDocs, totalChunks)
                 : new IngestionResult(source.getId(), true, totalDocs, totalChunks, errors);
+    }
+
+    /**
+     * 검색 서버가 다른 글을 넣는 중이면 기다렸다가 같은 글을 다시 넣는다(BIZ-369). 동기화는 첫 문서 전에
+     * 지식소스를 비우므로, 바쁨을 실패로 적고 넘어가면 그 문서가 빠진 채로 남는다.
+     */
+    private Map<String, Object> ingestInTurn(Supplier<Map<String, Object>> ingest) {
+        long deadline = System.nanoTime() + Duration.ofSeconds(busyWaitMaxSeconds).toNanos();
+        while (true) {
+            try {
+                return ingest.get();
+            } catch (RagIngestBusyException busy) {
+                Duration pause = Duration.ofSeconds(busy.getRetryAfterSeconds());
+                if (System.nanoTime() + pause.toNanos() > deadline) {
+                    throw busy;
+                }
+                try {
+                    Thread.sleep(pause);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw busy;
+                }
+            }
+        }
     }
 
     /**

@@ -19,6 +19,7 @@ import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Python RAG Pipeline MCP Server 호출 클라이언트.
@@ -53,6 +54,8 @@ public class MCPRagClient {
     private MCPServerClient mcpClient;
     // 사이드카 도구를 ToolRegistry 에 올렸는지. 기동 때 연결에 실패하면 재연결이 성공한 뒤에 올린다.
     private volatile boolean toolsRegistered = false;
+    /** 주기 작업과 거절된 요청이 겹쳐 다시 붙이지 않게 한다. */
+    private final ReentrantLock maintaining = new ReentrantLock();
 
     public MCPRagClient(ObjectMapper objectMapper, @Lazy ToolRegistry toolRegistry,
                         @Lazy com.platform.tenant.TenantDataSourceManager tenantDataSourceManager) {
@@ -119,9 +122,11 @@ public class MCPRagClient {
      * 사이드카를 쓰도록 설정됐는데 아직 붙지 않았으면 거절한다(CR-243). 검색과 글 넣기는 이때 자바 대체
      * 경로로 빠지지 않는다. 대체 경로는 OpenAI 임베딩으로 찾거나 넣어, 사이드카(bge-m3)가 넣은 자료와
      * 맞지 않는 결과를 내거나 다른 모델의 벡터를 섞어 넣는다. 사이드카를 끈 서버는 지금처럼 대체 경로를 쓴다.
+     * 거절하면서 뒤에서 바로 다시 붙여, 부른 쪽이 다음 주기가 아니라 다시 보낼 때부터 쓸 수 있게 한다(CR-248).
      */
     public void failIfConnecting() {
         if (mcpEnabled && !isAvailable()) {
+            Thread.startVirtualThread(this::maintainConnection);
             throw new RagSidecarConnectingException();
         }
     }
@@ -143,7 +148,16 @@ public class MCPRagClient {
         if (tenantDb != null) {
             args.put("tenant_db", tenantDb);
         }
-        return mcpClient.callTool(toolName, args);
+        try {
+            return mcpClient.callTool(toolName, args);
+        } catch (RuntimeException e) {
+            if (!mcpClient.isInitialized()) {
+                // 다시 연결까지 실패해 보내지 못했다. maintainConnection 이 다시 붙일 때까지 연결 중이다
+                log.warn("RAG Pipeline MCP Server is unreachable, '{}' was not processed: {}", toolName, e.getMessage());
+                throw new RagSidecarConnectingException();
+            }
+            throw e;
+        }
     }
 
     /** 현재 요청의 테넌트 DB 이름. 테넌트 컨텍스트가 없으면 null(사이드카 기본 DB 로 폴백). */
@@ -169,43 +183,38 @@ public class MCPRagClient {
      *
      * <p>사이드카는 모델을 다 실은 뒤에 창구를 열어, api 가 먼저 뜨거나 사이드카만 다시 켜지면 그동안의
      * 연결 시도는 실패한다. 예전에는 기동 때 한 번만 붙고 실패하면 이 확인도 건너뛰어 api 를 다시
-     * 켜야만 붙었다. 다시 붙일 때는 클라이언트를 새로 만드는 reconnect 를 쓴다. 초기화에 실패한
+     * 켜야만 붙었다. 다시 붙일 때는 클라이언트를 새로 만든다. 초기화에 실패한
      * 클라이언트에 initialize 만 다시 부르면 SDK 가 새 SSE 연결을 연다는 보장이 없다.</p>
      *
-     * <p>핑(list_document_formats, 인자 없음)은 사이드카 재기동이나 유휴로 무효가 된 SSE 세션을 미리
-     * 찾아 바꾼다. 죽은 세션으로 보낸 첫 호출이 requestTimeout 까지 멈추는 것을 막는다. 핑이 실패하면
-     * callTool 이 한 번 재연결하고, 그것도 실패하면 초기화 표시가 내려가 다음 주기에 여기서 다시 붙인다.</p>
+     * <p>핑은 사이드카 재기동이나 유휴로 무효가 된 SSE 세션을 미리 찾아 바꾼다. 죽은 세션으로 보낸 첫 호출이
+     * requestTimeout 까지 멈추는 것을 막는다. 도구 호출이 아니라 MCP 핑이라 사이드카가 글 넣기로 바빠도 바로
+     * 답한다(CR-248). 다시 붙이지 못하면 초기화 표시가 내려가 다음 주기에 여기서 다시 붙인다.</p>
      */
     @Scheduled(fixedDelayString = "${rag.mcp.healthcheck.interval-ms:60000}",
                initialDelayString = "${rag.mcp.healthcheck.initial-delay-ms:90000}")
     public void maintainConnection() {
-        if (!mcpEnabled || mcpClient == null) {
+        if (!mcpEnabled || mcpClient == null || !maintaining.tryLock()) {
             return;
         }
-        if (!mcpClient.isInitialized()) {
-            try {
-                mcpClient.reconnect();
+        try {
+            if (mcpClient.reconnectIfDead()) {
                 log.info("Reconnected to RAG Pipeline MCP Server at {}", mcpServerUrl);
-            } catch (Exception e) {
-                log.warn("RAG Pipeline MCP Server at {} still unavailable, will retry: {}", mcpServerUrl, e.getMessage());
-                return;
             }
-        } else {
-            try {
-                mcpClient.callTool("list_document_formats", Map.of());
-            } catch (Exception e) {
-                log.warn("RAG sidecar health ping failed: {}", e.getMessage());
+            if (!toolsRegistered) {
+                registerToolsInRegistry();
             }
-        }
-        if (mcpClient.isInitialized() && !toolsRegistered) {
-            registerToolsInRegistry();
+        } catch (Exception e) {
+            log.warn("RAG Pipeline MCP Server at {} still unavailable, will retry: {}", mcpServerUrl, e.getMessage());
+        } finally {
+            maintaining.unlock();
         }
     }
 
     /**
-     * Python MCP Server의 ingest_document 도구 호출.
+     * Python MCP Server의 ingest_document 도구 호출. 그 문서의 조각을 새것으로 바꾸며, 실패하면 앞 조각이 남는다.
      *
      * @return {source_id, document_id, chunks_created, success, errors}
+     * @throws RagIngestBusyException 다른 글이나 같은 문서를 넣는 중이라 받지 않음
      */
     public Map<String, Object> ingestDocument(String sourceId, String content,
                                                 String documentId, String chunkingStrategy,
@@ -222,7 +231,7 @@ public class MCPRagClient {
 
         String result = callTool("ingest_document", input);
         log.info("MCP ingest_document result: {}", result);
-        return parseJson(result);
+        return acceptedIngest(result);
     }
 
     /**
@@ -242,6 +251,7 @@ public class MCPRagClient {
      *
      * @param embeddingModel 임베딩에 사용할 모델 (null이면 사이드카 기본 모델)
      * @return {source_id, document_id, chunks_created, success, errors}
+     * @throws RagIngestBusyException 다른 글을 넣는 중이라 받지 않음
      */
     public Map<String, Object> ingestFile(String sourceId, String filePath,
                                            String storageBasePath, String documentId,
@@ -258,7 +268,16 @@ public class MCPRagClient {
 
         String result = callTool("ingest_file", input);
         log.info("MCP ingest_file result: {}", result);
-        return parseJson(result);
+        return acceptedIngest(result);
+    }
+
+    /** 사이드카는 글 넣기를 한 건씩 돌리고 차례가 오지 않으면 busy 로 답한다(BIZ-369). */
+    private Map<String, Object> acceptedIngest(String json) {
+        Map<String, Object> result = parseJson(json);
+        if (Boolean.TRUE.equals(result.get("busy"))) {
+            throw new RagIngestBusyException(((Number) result.get("retry_after_seconds")).intValue());
+        }
+        return result;
     }
 
     /**
