@@ -27,6 +27,10 @@ if ! cmp -s "$TARGET/requirements.lock.txt" "$TARGET/.venv/installed.lock.txt"; 
   cp "$TARGET/requirements.lock.txt" "$TARGET/.venv/installed.lock.txt"
 fi
 
+# 목소리 모델(CR-247)은 설치 때 받아 둔다. 첫 회의 때 받으면 내려받는 동안 회의 연결 대기 시간을 넘겨 끊긴다.
+# 이미 받았으면 내려받지 않고 실행본 sb_models 에 연결만 만든다(run.sh 의 SPEAKER_MODEL_DIR 와 같은 경로).
+(cd "$TARGET" && .venv/bin/python -c "from speechbrain.inference.speaker import EncoderClassifier as E; E.from_hparams(source='speechbrain/spkrec-ecapa-voxceleb', savedir='./sb_models/spkrec-ecapa-voxceleb', run_opts={'device': 'cpu'})" >/dev/null)
+
 # TLS 인증서(CR-247). 자체 서명이고 Aimbase 연결에 지문을 두어 그 인증서만 믿는다(BIZ-368).
 # 다시 만들면 지문이 바뀌어 Aimbase 연결의 tls_cert_sha256 도 바꿔야 하므로 없을 때만 만든다.
 if [ ! -f "$TARGET/certs/cert.pem" ]; then
