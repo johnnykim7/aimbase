@@ -39,7 +39,7 @@ SEGMENT_MAX_SEC = 20.0
 SPEECH_JOIN_SEC = 0.15
 # 마디 앞뒤로 이만큼 소리를 더 담아 받아쓴다. 검출이 말머리, 말끝을 조금 깎는다.
 SEGMENT_PAD_SEC = 0.15
-# 미확정 글은 열린 덩어리가 이만큼 자랄 때마다 다시 받아쓴다. 추론 줄이 밀려 있으면 건너뛴다.
+# 미확정 글은 열린 덩어리가 이만큼 자랄 때마다 다시 받아쓴다. 추론 줄이나 이 회의의 소리가 밀려 있으면 건너뛴다.
 BUFFER_EVERY_SEC = 2.0
 # 앞 마디 글을 이만큼까지 다음 받아쓰기의 실마리로 준다.
 PROMPT_CHARS = 200
@@ -49,6 +49,8 @@ LOW_LOGPROB = -1.0
 # 마디 소리를 자를 수 있게 최근 소리를 이만큼 둔다.
 RING_SEC = 120
 START_TIMEOUT_SEC = 30
+# 추론 줄을 이만큼 쓰지 않았으면 회의가 연결될 때 모델을 한 번 돌려 둔다.
+WARM_UP_IDLE_SEC = 60
 MAX_VOICES = 100
 
 CLOSE_START_INVALID = 4400
@@ -343,6 +345,8 @@ class _Connection:
         self.asr = None
         self.ffmpeg = None
         self.pcm = bytearray()
+        self.pcm_arrived = asyncio.Event()
+        self.pcm_done = False
         self.last_buffer = ""
         self.buffered_until = 0.0
         self.prompt = ""
@@ -353,6 +357,7 @@ class _Connection:
         """end 를 받아 끝까지 마쳤으면 True, 끊겼으면 False."""
         self.asr = await get_asr()
         self.ffmpeg = await _start_ffmpeg()
+        warm_up = asyncio.create_task(self._warm_up())
         decoder = asyncio.create_task(self._decode_loop())
         ended = False
         try:
@@ -372,6 +377,7 @@ class _Connection:
         except Exception as e:
             log.info("[CR-247] 수신 중단: %s", type(e).__name__)
         finally:
+            warm_up.cancel()
             try:
                 self.ffmpeg.stdin.close()
             except Exception:
@@ -400,20 +406,58 @@ class _Connection:
         except Exception:
             pass
 
+    async def _warm_up(self):
+        """
+        오래 쉰 모델은 메모리에서 밀려나 첫 추론이 십여 초 걸린다(2026-12-15 59 실측, 10시간 쉰 뒤 첫 마디 20초).
+        첫 말이 오기 전에 빈 소리로 한 번 돌린다.
+        """
+        if lane.idle_seconds() < WARM_UP_IDLE_SEC:
+            return
+        asr, silence = self.asr, np.zeros(SAMPLE_RATE, dtype=np.float32)
+
+        def run():
+            asr.transcribe(silence, init_prompt="")
+            speaker.embed(silence)
+
+        try:
+            await lane.run(run)
+        except Exception as e:
+            log.warning("[CR-247] 모델 준비 추론 실패: %s", type(e).__name__)
+
+    async def _read_pcm(self):
+        """추론이 늦어도 소리는 계속 받아 둔다. 쌓인 양으로 이 회의가 밀렸는지 안다."""
+        try:
+            while chunk := await self.ffmpeg.stdout.read(4096):
+                self.pcm.extend(chunk)
+                self.pcm_arrived.set()
+        finally:
+            self.pcm_done = True
+            self.pcm_arrived.set()
+
     async def _decode_loop(self):
-        while True:
-            chunk = await self.ffmpeg.stdout.read(4096)
-            if not chunk:
-                break
-            self.pcm.extend(chunk)
-            if len(self.pcm) < BYTES_PER_CHUNK:
-                continue
-            raw, self.pcm = bytes(self.pcm), bytearray()
-            try:
-                await self._feed(raw)
-            except Exception:
-                # 한 조각을 잃어도 회의는 이어 간다. 소비앱 연결이 끊긴 경우는 다음 읽기에서 끝난다.
-                log.exception("[CR-247] 조각 처리 실패")
+        reader = asyncio.create_task(self._read_pcm())
+        try:
+            while True:
+                while self._behind():
+                    # 조각 길이를 고정한다. 길이가 들쭉날쭉하면 같은 소리도 마디 경계와 말한 사람이 달라진다.
+                    raw = bytes(self.pcm[:BYTES_PER_CHUNK])
+                    del self.pcm[:BYTES_PER_CHUNK]
+                    try:
+                        await self._feed(raw)
+                    except Exception:
+                        # 한 조각을 잃어도 회의는 이어 간다. 소비앱 연결이 끊긴 경우는 수신 쪽에서 끝난다.
+                        log.exception("[CR-247] 조각 처리 실패")
+                if self.pcm_done:
+                    break
+                self.pcm_arrived.clear()
+                await self.pcm_arrived.wait()
+            await reader
+        finally:
+            reader.cancel()
+
+    def _behind(self) -> bool:
+        """처리하지 않은 소리가 한 조각 넘게 쌓였는지."""
+        return len(self.pcm) >= BYTES_PER_CHUNK
 
     async def _feed(self, raw: bytes, final: bool = False):
         pcm16 = np.frombuffer(raw[: len(raw) // 2 * 2], dtype=np.int16)
@@ -460,13 +504,15 @@ class _Connection:
         return "" if _looks_hallucinated(text) else text
 
     async def _update_buffer(self):
-        """열린 덩어리를 받아써 미확정 글로 보낸다. 추론 줄이 밀려 있으면 건너뛴다(마디 받아쓰기가 먼저다)."""
+        """열린 덩어리를 받아써 미확정 글로 보낸다. 추론 줄이나 이 회의의 소리가 밀려 있으면 건너뛴다(마디 받아쓰기가 먼저다)."""
         open_utt = self.timeline.open_utterance()
         if open_utt is None:
             await self._send_buffer("")
             return
         start, end, _ = open_utt
-        if end - start < 1.0 or end - self.buffered_until < BUFFER_EVERY_SEC or lane.waiting() > 0:
+        if end - start < 1.0 or end - self.buffered_until < BUFFER_EVERY_SEC:
+            return
+        if lane.waiting() > 0 or self._behind():
             return
         self.buffered_until = end
         try:
