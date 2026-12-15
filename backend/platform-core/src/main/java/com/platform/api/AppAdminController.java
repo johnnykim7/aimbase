@@ -159,12 +159,7 @@ public class AppAdminController {
 
         validateTenantBelongsToApp(tenant, appId);
 
-        tenant.setStatus("active");
-        tenantRepository.save(tenant);
-        tenantDataSourceManager.addTenantDataSource(
-            tenantId, tenant.getDbHost(), tenant.getDbPort(),
-            tenant.getDbName(), tenant.getDbUsername(), tenant.getDbPasswordEncrypted()
-        );
+        tenantOnboardingService.reactivate(tenant);
 
         return ApiResponse.ok(Map.of("status", "active", "tenantId", tenantId));
     }

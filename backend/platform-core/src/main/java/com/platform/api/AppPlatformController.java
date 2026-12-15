@@ -139,13 +139,7 @@ public class AppPlatformController {
         AppEntity app = appRepository.findById(appId)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "App not found: " + appId));
 
-        app.setStatus("active");
-        appRepository.save(app);
-
-        appDataSourceManager.addAppDataSource(
-            appId, app.getDbHost(), app.getDbPort(), app.getDbName(),
-            app.getDbUsername(), app.getDbPasswordEncrypted()
-        );
+        onboardingService.reactivate(app);
 
         return ApiResponse.ok(Map.of("status", "active", "appId", appId));
     }

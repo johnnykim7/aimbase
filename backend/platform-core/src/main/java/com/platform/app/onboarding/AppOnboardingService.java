@@ -103,6 +103,26 @@ public class AppOnboardingService {
         }
     }
 
+    /**
+     * 정지한 App 을 다시 켠다. 테넌트와 같이 DB 연결을 만든 뒤에 상태를 저장하고, 이미 active 여도 연결이 없으면 다시 만든다.
+     */
+    public void reactivate(AppEntity app) {
+        boolean connected = appDataSourceManager.connectIfAbsent(app.getId(), app.getDbHost(), app.getDbPort(),
+                app.getDbName(), app.getDbUsername());
+        if ("active".equals(app.getStatus())) {
+            return;
+        }
+        try {
+            app.setStatus("active");
+            appRepository.save(app);
+        } catch (RuntimeException e) {
+            if (connected) {
+                appDataSourceManager.removeAppDataSource(app.getId());
+            }
+            throw e;
+        }
+    }
+
     public void deprovision(String appId) {
         log.info("Deprovisioning app: {}", appId);
 

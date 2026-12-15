@@ -152,11 +152,7 @@ public class AppTenantService {
 
     public Map<String, Object> activate(String domainApp, String tenantId, String actor) {
         TenantEntity tenant = owned(domainApp, tenantId);
-        if (!"active".equals(tenant.getStatus())) {
-            tenant.setStatus("active");
-            tenantRepository.save(tenant);
-            dataSourceManager.addTenantDataSource(tenantId, tenant.getDbHost(), tenant.getDbPort(),
-                    tenant.getDbName(), tenant.getDbUsername(), tenant.getDbPasswordEncrypted());
+        if (onboardingService.reactivate(tenant)) {
             audit(actor, domainApp, "ACTIVATE", tenantId);
         }
         return Map.of("tenant_id", tenantId, "status", tenant.getStatus());
