@@ -239,12 +239,12 @@ class VoiceRelayTest {
     }
 
     @Test
-    @DisplayName("TC-CHT-125 받아쓰기 서버 주소는 ws, wss 로 바꾸고 키와 세션을 붙인다")
+    @DisplayName("TC-CHT-125 받아쓰기 서버 주소는 ws, wss 로 바꾸고 세션만 붙인다. 키는 주소에 싣지 않는다")
     void buildsStreamUrl() {
-        assertThat(SttStreamClient.streamUrl("http://10.0.0.5:9100/", "k y", "s1"))
-                .isEqualTo("ws://10.0.0.5:9100/stream?api_key=k+y&session_id=s1");
-        assertThat(SttStreamClient.streamUrl("https://stt.example.com", "k", "s1"))
-                .isEqualTo("wss://stt.example.com/stream?api_key=k&session_id=s1");
+        assertThat(SttStreamClient.streamUrl("http://10.0.0.5:9100/", "s 1"))
+                .isEqualTo("ws://10.0.0.5:9100/stream?session_id=s+1");
+        assertThat(SttStreamClient.streamUrl("https://stt.example.com", "s1"))
+                .isEqualTo("wss://stt.example.com/stream?session_id=s1");
     }
 
     // ---- TC-CHT-126 끊김과 시한 ----

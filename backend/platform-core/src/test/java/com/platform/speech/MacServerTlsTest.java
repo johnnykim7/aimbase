@@ -85,6 +85,20 @@ class MacServerTlsTest {
     }
 
     @Test
+    @DisplayName("TC-CHT-125 실시간 받아쓰기도 /stream 에 머리값 X-Api-Key 로 붙고 주소에 키를 싣지 않는다")
+    void streamUsesHeaderKey() throws Exception {
+        server = new RawWsServer(new ServerSocket(0, 50, InetAddress.getLoopbackAddress()));
+        SttStreamClient.Stream stream = client.open("http://127.0.0.1:" + server.port() + "/", "k-stt", null, "s1",
+                WAIT, new Quiet()).get(10, TimeUnit.SECONDS);
+
+        String head = server.head.get(10, TimeUnit.SECONDS);
+        assertThat(head).startsWith("GET /stream?session_id=s1 HTTP/1.1");
+        assertThat(head.toLowerCase(Locale.ROOT)).contains("x-api-key: k-stt");
+        assertThat(head).doesNotContain("api_key=");
+        stream.close();
+    }
+
+    @Test
     @DisplayName("TC-MTG-008 연결에 맞는 지문이면 https 받아쓰기 서버에 wss 로 붙는다(인증서 이름이 주소와 달라도)")
     void pinnedCertificateConnects() throws Exception {
         server = new RawWsServer(cert.serverContext.getServerSocketFactory()

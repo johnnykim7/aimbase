@@ -31,20 +31,20 @@ public class JdkSttStreamClient implements SttStreamClient {
     @Override
     public CompletableFuture<Stream> open(String baseUrl, String apiKey, String certSha256, String sessionId,
                                           Duration connectTimeout, Listener listener) {
-        URI uri = URI.create(SttStreamClient.streamUrl(baseUrl, apiKey, sessionId));
-        return tls.client(certSha256).newWebSocketBuilder()
-                .connectTimeout(connectTimeout)
-                .buildAsync(uri, new Bridge(listener))
-                .thenApply(JdkStream::new);
+        return connect(SttStreamClient.streamUrl(baseUrl, sessionId), apiKey, certSha256, connectTimeout, listener);
     }
 
     @Override
     public CompletableFuture<Stream> openMeeting(String baseUrl, String apiKey, String certSha256,
                                                  Duration connectTimeout, Listener listener) {
-        URI uri = URI.create(SttStreamClient.wsUrl(baseUrl, "/meeting"));
+        return connect(SttStreamClient.wsUrl(baseUrl, "/meeting"), apiKey, certSha256, connectTimeout, listener);
+    }
+
+    private CompletableFuture<Stream> connect(String url, String apiKey, String certSha256,
+                                              Duration connectTimeout, Listener listener) {
         WebSocket.Builder builder = tls.client(certSha256).newWebSocketBuilder().connectTimeout(connectTimeout);
         if (apiKey != null && !apiKey.isBlank()) builder.header(API_KEY_HEADER, apiKey);
-        return builder.buildAsync(uri, new Bridge(listener)).thenApply(JdkStream::new);
+        return builder.buildAsync(URI.create(url), new Bridge(listener)).thenApply(JdkStream::new);
     }
 
     private static final class JdkStream implements Stream {
