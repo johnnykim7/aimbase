@@ -21,6 +21,9 @@ public interface SttStreamClient {
         /** 소리 조각을 보낸다. 넘긴 배열은 호출 뒤에 바뀌어도 된다. */
         void sendAudio(byte[] chunk);
 
+        /** CR-247: 회의 듣기의 start, end 글. */
+        void sendText(String json);
+
         /** 발화 끝. 받아쓰기 서버는 빈 바이너리 프레임을 끝으로 보고 마지막 글을 보낸다. */
         void sendEnd();
 
@@ -29,16 +32,27 @@ public interface SttStreamClient {
 
     /**
      * @param baseUrl 연결 config 의 {@code base_url}(http 또는 https)
+     * @param certSha256 연결 config 의 인증서 지문({@link com.platform.speech.MacServerTls#fingerprint}). 없으면 null
      * @param connectTimeout 받아쓰기 서버는 모델이 준비된 뒤에야 연결을 받으므로, 막 켜진 서버면 그만큼 기다린다
      */
-    CompletableFuture<Stream> open(String baseUrl, String apiKey, String sessionId, Duration connectTimeout, Listener listener);
+    CompletableFuture<Stream> open(String baseUrl, String apiKey, String certSha256, String sessionId,
+                                   Duration connectTimeout, Listener listener);
 
-    /** {@code http://host:port/} 를 {@code ws://host:port/stream?api_key=..&session_id=..} 로 바꾼다. */
-    static String streamUrl(String baseUrl, String apiKey, String sessionId) {
+    /** CR-247: 회의 듣기 {@code /meeting}. 키는 주소에 싣지 않고 머리값 {@code X-Api-Key} 로 붙인다. */
+    CompletableFuture<Stream> openMeeting(String baseUrl, String apiKey, String certSha256,
+                                          Duration connectTimeout, Listener listener);
+
+    /** {@code http://host:port/} 를 {@code ws://host:port/<path>} 로, https 는 wss 로 바꾼다. */
+    static String wsUrl(String baseUrl, String path) {
         String base = baseUrl.trim().replaceAll("/+$", "");
         if (base.startsWith("https://")) base = "wss://" + base.substring("https://".length());
         else if (base.startsWith("http://")) base = "ws://" + base.substring("http://".length());
-        StringBuilder url = new StringBuilder(base).append("/stream");
+        return base + path;
+    }
+
+    /** {@code http://host:port/} 를 {@code ws://host:port/stream?api_key=..&session_id=..} 로 바꾼다. */
+    static String streamUrl(String baseUrl, String apiKey, String sessionId) {
+        StringBuilder url = new StringBuilder(wsUrl(baseUrl, "/stream"));
         char sep = '?';
         if (apiKey != null && !apiKey.isBlank()) {
             url.append(sep).append("api_key=").append(encode(apiKey));

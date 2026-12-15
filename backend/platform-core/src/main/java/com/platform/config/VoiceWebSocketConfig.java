@@ -1,5 +1,7 @@
 package com.platform.config;
 
+import com.platform.speech.meeting.MeetingHandshakeInterceptor;
+import com.platform.speech.meeting.MeetingRelayHandler;
 import com.platform.speech.voice.VoiceRelayHandler;
 import com.platform.speech.voice.VoiceTicketHandshakeInterceptor;
 import com.platform.speech.voice.VoiceTicketService;
@@ -18,16 +20,25 @@ public class VoiceWebSocketConfig implements WebSocketConfigurer {
 
     private final VoiceRelayHandler relayHandler;
     private final VoiceTicketHandshakeInterceptor ticketInterceptor;
+    private final MeetingRelayHandler meetingHandler;
+    private final MeetingHandshakeInterceptor meetingInterceptor;
 
-    public VoiceWebSocketConfig(VoiceRelayHandler relayHandler, VoiceTicketHandshakeInterceptor ticketInterceptor) {
+    public VoiceWebSocketConfig(VoiceRelayHandler relayHandler, VoiceTicketHandshakeInterceptor ticketInterceptor,
+                                MeetingRelayHandler meetingHandler, MeetingHandshakeInterceptor meetingInterceptor) {
         this.relayHandler = relayHandler;
         this.ticketInterceptor = ticketInterceptor;
+        this.meetingHandler = meetingHandler;
+        this.meetingInterceptor = meetingInterceptor;
     }
 
     @Override
     public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {
         registry.addHandler(relayHandler, VoiceTicketService.STREAM_PATH)
                 .addInterceptors(ticketInterceptor)
+                .setAllowedOriginPatterns("*");
+        // CR-247: 회의 듣기는 소비앱 서버가 API 키로 붙는다. 브라우저가 아니므로 출처로 막지 않고 키 인증으로 가른다.
+        registry.addHandler(meetingHandler, MeetingHandshakeInterceptor.PATH)
+                .addInterceptors(meetingInterceptor)
                 .setAllowedOriginPatterns("*");
     }
 }

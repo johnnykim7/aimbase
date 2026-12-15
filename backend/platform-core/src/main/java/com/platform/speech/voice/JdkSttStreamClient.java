@@ -1,11 +1,11 @@
 package com.platform.speech.voice;
 
+import com.platform.speech.MacServerTls;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.net.http.WebSocket;
 import java.nio.ByteBuffer;
 import java.time.Duration;
@@ -14,22 +14,37 @@ import java.util.concurrent.CompletionStage;
 
 /**
  * CR-186: JDK 웹소켓으로 받아쓰기 서버에 잇는다. JDK 웹소켓은 앞 보내기가 끝나기 전에 다음을 보내면 예외를 던지므로
- * 보내기를 한 줄로 이어 붙인다.
+ * 보내기를 한 줄로 이어 붙인다. CR-247: 회의 듣기도 이 클라이언트로 잇고, 인증서 지문이 있으면 그 인증서만 믿는다.
  */
 @Component
 public class JdkSttStreamClient implements SttStreamClient {
 
     private static final Logger log = LoggerFactory.getLogger(JdkSttStreamClient.class);
-    private final HttpClient http = HttpClient.newHttpClient();
+    static final String API_KEY_HEADER = "X-Api-Key";
+
+    private final MacServerTls tls;
+
+    public JdkSttStreamClient(MacServerTls tls) {
+        this.tls = tls;
+    }
 
     @Override
-    public CompletableFuture<Stream> open(String baseUrl, String apiKey, String sessionId, Duration connectTimeout,
-                                          Listener listener) {
+    public CompletableFuture<Stream> open(String baseUrl, String apiKey, String certSha256, String sessionId,
+                                          Duration connectTimeout, Listener listener) {
         URI uri = URI.create(SttStreamClient.streamUrl(baseUrl, apiKey, sessionId));
-        return http.newWebSocketBuilder()
+        return tls.client(certSha256).newWebSocketBuilder()
                 .connectTimeout(connectTimeout)
                 .buildAsync(uri, new Bridge(listener))
                 .thenApply(JdkStream::new);
+    }
+
+    @Override
+    public CompletableFuture<Stream> openMeeting(String baseUrl, String apiKey, String certSha256,
+                                                 Duration connectTimeout, Listener listener) {
+        URI uri = URI.create(SttStreamClient.wsUrl(baseUrl, "/meeting"));
+        WebSocket.Builder builder = tls.client(certSha256).newWebSocketBuilder().connectTimeout(connectTimeout);
+        if (apiKey != null && !apiKey.isBlank()) builder.header(API_KEY_HEADER, apiKey);
+        return builder.buildAsync(uri, new Bridge(listener)).thenApply(JdkStream::new);
     }
 
     private static final class JdkStream implements Stream {
@@ -45,6 +60,11 @@ public class JdkSttStreamClient implements SttStreamClient {
             if (chunk == null || chunk.length == 0) return;
             ByteBuffer copy = ByteBuffer.wrap(chunk.clone());
             enqueue(() -> ws.sendBinary(copy, true));
+        }
+
+        @Override
+        public void sendText(String json) {
+            enqueue(() -> ws.sendText(json, true));
         }
 
         @Override
