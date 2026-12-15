@@ -1164,7 +1164,12 @@ def main():
         settings.MCP_HOST,
         settings.MCP_PORT,
     )
-    mcp.run(transport="sse", host=settings.MCP_HOST, port=settings.MCP_PORT)
+    mcp.run(
+        transport="sse",
+        host=settings.MCP_HOST,
+        port=settings.MCP_PORT,
+        uvicorn_config={"timeout_keep_alive": settings.MCP_KEEP_ALIVE_SECONDS},
+    )
 
 
 if __name__ == "__main__":
