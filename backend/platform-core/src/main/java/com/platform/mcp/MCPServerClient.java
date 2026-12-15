@@ -83,6 +83,9 @@ public class MCPServerClient implements AutoCloseable {
 
     private static final int RETRY_AFTER_SECONDS = 30;
 
+    /** SDK 2.1.0 의 기본 한도 16MB 는 PDF 여러 쪽을 그림으로 받는 답보다 작아, 넘으면 답이 오지 않는다. 한도를 두지 않는다. */
+    private static final int MAX_RESPONSE_CHARS = Integer.MAX_VALUE;
+
     public MCPServerClient(String serverId, String transport, Map<String, Object> config) {
         this(serverId, transport, config, DEFAULT_REQUEST_TIMEOUT_SECONDS);
     }
@@ -134,14 +137,16 @@ public class MCPServerClient implements AutoCloseable {
             HttpClientStreamableHttpTransport.Builder builder = HttpClientStreamableHttpTransport
                     .builder(urlSplit.baseUri())
                     .endpoint(urlSplit.sseEndpoint())
-                    .customizeClient(b -> b.connectTimeout(Duration.ofSeconds(30)));
+                    .customizeClient(b -> b.connectTimeout(Duration.ofSeconds(30)))
+                    .maxResponseSize(MAX_RESPONSE_CHARS);
             if (!headers.isEmpty()) builder.httpRequestCustomizer(this::applyHeaders);
             httpTransport = builder.build();
         } else {
             HttpClientSseClientTransport.Builder builder = HttpClientSseClientTransport
                     .builder(urlSplit.baseUri())
                     .sseEndpoint(urlSplit.sseEndpoint())
-                    .customizeClient(b -> b.connectTimeout(Duration.ofSeconds(30)));
+                    .customizeClient(b -> b.connectTimeout(Duration.ofSeconds(30)))
+                    .maxResponseSize(MAX_RESPONSE_CHARS);
             if (!headers.isEmpty()) builder.httpRequestCustomizer(this::applyHeaders);
             httpTransport = builder.build();
         }
