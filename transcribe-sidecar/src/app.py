@@ -268,12 +268,12 @@ async def stream(websocket: WebSocket):
     브라우저가 MediaRecorder 청크(WebM)를 바이너리로 계속 보내면
     확정/미확정 텍스트를 JSON 으로 돌려준다.
 
-    인증: WS 는 커스텀 헤더를 못 붙이는 클라이언트가 많아 쿼리 파라미터로 받는다.
-          ws://host:8291/stream?api_key=...
+    인증: 머리값 X-Api-Key. 주소에 실은 키는 접속 기록에 남으므로 Aimbase 서버는 머리값으로 넘긴다(CR-251).
+          웹소켓에 머리값을 붙이지 못하는 브라우저 시험 화면(/stream-test)과 앞 판 Aimbase 만 api_key 로 넘긴다.
     """
     from streaming import get_asr, handle_stream
 
-    provided = websocket.query_params.get("api_key")
+    provided = websocket.headers.get("x-api-key") or websocket.query_params.get("api_key")
     if not provided or not hmac.compare_digest(provided, API_KEY):
         # accept 전에 닫으면 클라이언트가 이유를 모르므로 정책 위반 코드로 명시한다.
         await websocket.close(code=1008, reason="invalid or missing api_key")

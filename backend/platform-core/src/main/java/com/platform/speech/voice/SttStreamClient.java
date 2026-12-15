@@ -50,18 +50,13 @@ public interface SttStreamClient {
         return base + path;
     }
 
-    /** {@code http://host:port/} 를 {@code ws://host:port/stream?api_key=..&session_id=..} 로 바꾼다. */
-    static String streamUrl(String baseUrl, String apiKey, String sessionId) {
-        StringBuilder url = new StringBuilder(wsUrl(baseUrl, "/stream"));
-        char sep = '?';
-        if (apiKey != null && !apiKey.isBlank()) {
-            url.append(sep).append("api_key=").append(encode(apiKey));
-            sep = '&';
-        }
-        if (sessionId != null && !sessionId.isBlank()) {
-            url.append(sep).append("session_id=").append(encode(sessionId));
-        }
-        return url.toString();
+    /**
+     * {@code http://host:port/} 를 {@code ws://host:port/stream?session_id=..} 로 바꾼다.
+     * 키는 주소에 실으면 받아쓰기 서버의 접속 기록에 남으므로 싣지 않는다(CR-251).
+     */
+    static String streamUrl(String baseUrl, String sessionId) {
+        String url = wsUrl(baseUrl, "/stream");
+        return sessionId == null || sessionId.isBlank() ? url : url + "?session_id=" + encode(sessionId);
     }
 
     private static String encode(String s) {
