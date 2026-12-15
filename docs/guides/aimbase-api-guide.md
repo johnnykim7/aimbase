@@ -4062,6 +4062,7 @@ curl -X POST $AIMBASE/api/v1/speech/speaker-embeddings \
 | 413 | `voice_file_too_large:max_mb=25` | `speaker.enroll.max-file-mb` 초과 |
 | 503 | `voice_engine_unavailable` | 사용 중인 `stt_local` 연결이 없거나, 받아쓰기 서버가 꺼졌거나 준비 중이거나, 인증서 지문이 맞지 않음 |
 
+- 파일은 브라우저 녹음(WebM Opus)을 그대로 보냅니다. WAV, MP3 도 받습니다. 머리 정보(moov)가 파일 끝에 있는 m4a 는 저장 없이 흘려 읽을 수 없어 `voice_invalid_audio` 로 거절합니다.
 - 녹음과 특징값은 저장하거나 기록에 남기지 않습니다. 감사 로그 `SPEAKER_EMBEDDING` 에는 파일 크기와 결과 코드만 남깁니다.
 - 앱은 받은 특징값을 자기 쪽에 보관하고 회의 `start` 의 `voices` 로 넘깁니다. 방식 이름이 바뀌면 그 전 특징값은 `ignored_voices` 로 알립니다.
 
