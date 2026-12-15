@@ -388,23 +388,31 @@ class VoiceRelayTest {
         int opens;
         String baseUrl;
         String apiKey;
+        String certSha256;
         String sessionId;
         Duration connectTimeout;
         Listener listener;
         final FakeStream stream = new FakeStream();
 
         @Override
-        public CompletableFuture<Stream> open(String baseUrl, String apiKey, String sessionId, Duration connectTimeout,
-                                              Listener listener) {
+        public CompletableFuture<Stream> open(String baseUrl, String apiKey, String certSha256, String sessionId,
+                                              Duration connectTimeout, Listener listener) {
             opens++;
             this.baseUrl = baseUrl;
             this.apiKey = apiKey;
+            this.certSha256 = certSha256;
             this.sessionId = sessionId;
             this.connectTimeout = connectTimeout;
             this.listener = listener;
             if (pending != null) return pending;
             return fail ? CompletableFuture.failedFuture(new IOException("connection refused"))
                     : CompletableFuture.completedFuture(stream);
+        }
+
+        @Override
+        public CompletableFuture<Stream> openMeeting(String baseUrl, String apiKey, String certSha256,
+                                                     Duration connectTimeout, Listener listener) {
+            throw new UnsupportedOperationException();
         }
     }
 
@@ -416,6 +424,10 @@ class VoiceRelayTest {
         @Override
         public void sendAudio(byte[] chunk) {
             audio.add(chunk.clone());
+        }
+
+        @Override
+        public void sendText(String json) {
         }
 
         @Override
