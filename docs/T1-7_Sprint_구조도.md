@@ -1222,7 +1222,7 @@ flowchart LR
 | PRD-702, PRD-703 | ECAPA 특징값, 말한 사람 묶기, 등록 목소리 대조, 특징값 만들기 창구 | 위 | 단위시험 TC-MTG-011, 012, 015 | 받아쓰기 서버 | 완료 |
 | PRD-701 | 마스터 V102 설정, 회의 웹소켓 핸드셰이크(키, 회사, 회의 번호), 중계, 상한, 감사 기록 | 위, CR-186 중계 | 단위시험 TC-MTG-001 ~ 006 | BE | 완료 |
 | PRD-703 | `POST /speech/speaker-embeddings` 중계 | 위 | 단위시험 TC-MTG-007 | BE | 완료 |
-| (59) | bp_office 연결 등록: `bp-office-conference-api`, `bp-office-conference-rr`, 맥 음성 엔진. 맥 받아쓰기 서버 재설치, 59 api 반영, 부하 측정 | 위 | bp-office 회의 전체 흐름, 동시 회의 수 확정 | 인프라 | 진행중 |
+| (59) | bp_office 연결 등록: `bp-office-conference-api`, `bp-office-conference-rr`, 맥 음성 엔진. 맥 받아쓰기 서버 재설치, 59 api 반영, 부하 측정 | 위 | bp-office 회의 전체 흐름, 동시 회의 수 확정 | 인프라 | 완료 |
 
 ## Sprint 분리 원칙
 

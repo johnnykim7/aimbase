@@ -203,3 +203,84 @@ def test_lane_runs_one_at_a_time():
     assert len(spans) == 5
     assert all(spans[i][1] <= spans[i + 1][0] for i in range(4))
     assert lane.LANE._max_workers == 1 and lane.BATCH is not lane.LANE
+
+
+# TC-MTG-016
+class _Stdout:
+    """FFmpeg 출력 흉내. 조각 크기가 들쭉날쭉하다."""
+
+    def __init__(self, sizes):
+        self.sizes = list(sizes)
+
+    async def read(self, _):
+        await asyncio.sleep(0)
+        return b"\x01\x00" * (self.sizes.pop(0) // 2) if self.sizes else b""
+
+
+def _connection_with(sizes):
+    conn = meeting._Connection(None, MeetingState(key="t:m1"), 0, P)
+    conn.ffmpeg = type("F", (), {"stdout": _Stdout(sizes)})()
+    return conn
+
+
+def test_audio_is_cut_into_fixed_chunks_and_rest_is_left_for_finish():
+    n = meeting.BYTES_PER_CHUNK
+    conn = _connection_with([n - 100, 4096, n, 300])
+    fed = []
+
+    async def feed(raw, final=False):
+        fed.append(len(raw))
+
+    conn._feed = feed
+    asyncio.run(conn._decode_loop())
+    assert fed == [n, n]
+    assert len(conn.pcm) == 4096 - 100 + 300
+
+
+def test_interim_text_is_skipped_while_audio_is_behind():
+    n = meeting.BYTES_PER_CHUNK
+    conn = _connection_with([])
+    calls = []
+
+    async def transcribe(start, end):
+        calls.append((start, end))
+        return ""
+
+    async def send(text):
+        pass
+
+    conn._transcribe = transcribe
+    conn._send_buffer = send
+    conn.timeline.add_speech([(0.0, 3.0)])
+    conn.pcm = bytearray(n)
+    asyncio.run(conn._update_buffer())
+    assert calls == []
+    conn.pcm = bytearray(n - 2)
+    asyncio.run(conn._update_buffer())
+    assert calls == [(0.0, 3.0)]
+
+
+def test_audio_keeps_arriving_while_inference_is_slow():
+    n = meeting.BYTES_PER_CHUNK
+    conn = _connection_with([n, n, n, n])
+    behind = []
+
+    async def feed(raw, final=False):
+        await asyncio.sleep(0.02)
+        behind.append(conn._behind())
+
+    conn._feed = feed
+    asyncio.run(conn._decode_loop())
+    assert behind == [True, True, True, False]
+
+
+def test_model_is_warmed_up_only_after_idle(monkeypatch):
+    ran = []
+    conn = _connection_with([])
+    conn.asr = type("A", (), {"transcribe": lambda self, pcm, init_prompt: ran.append("asr")})()
+    monkeypatch.setattr(speaker, "embed", lambda pcm: ran.append("embed"))
+    monkeypatch.setattr(lane, "_last_used", time.monotonic() - meeting.WARM_UP_IDLE_SEC - 1)
+    asyncio.run(conn._warm_up())
+    assert ran == ["asr", "embed"]
+    asyncio.run(conn._warm_up())
+    assert ran == ["asr", "embed"]
