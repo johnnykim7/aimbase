@@ -467,7 +467,7 @@ Aimbase 서버와 받아쓰기 서버 메모리에만 있다. 회사와 회의 �
 
 ```mermaid
 stateDiagram-v2
-    [*] --> CONNECTING : 손잡기와 start
+    [*] --> CONNECTING : 핸드셰이크와 start
     CONNECTING --> LISTENING : 받아쓰기 서버 ready
     CONNECTING --> [*] : 받아쓰기 서버에 잇지 못함(1011)
     LISTENING --> DETACHED : 소비앱 연결이 끊김

@@ -4619,10 +4619,10 @@ api(ADMIN, SUPER_ADMIN, 테넌트 키):
 
 | 때 | 상태, 번호 | 오류 | 경우 |
 |------|------|------|------|
-| 손잡기 | 401 | `unauthorized` | 키가 없거나 틀림 |
-| 손잡기 | 400 | `meeting_invalid:meeting_id` | 회의 번호 모양이 틀림 |
-| 손잡기 | 409 | `meeting_disabled` | `meeting.stream.enabled` false |
-| 손잡기 | 503 | `meeting_stt_unavailable` | 그 회사에 활성 `stt_local` 연결이 없음 |
+| 핸드셰이크 | 401 | `unauthorized` | 키가 없거나 틀림 |
+| 핸드셰이크 | 400 | `meeting_invalid:meeting_id` | 회의 번호 모양이 틀림 |
+| 핸드셰이크 | 409 | `meeting_disabled` | `meeting.stream.enabled` false |
+| 핸드셰이크 | 503 | `meeting_stt_unavailable` | 그 회사에 활성 `stt_local` 연결이 없음 |
 | 연결 중 | 4400 | `start_invalid` | 첫 글이 start 가 아니거나 모양이 틀림 |
 | 연결 중 | 4409 | `meeting_busy` | 같은 회의가 다른 연결로 열려 있음 |
 | 연결 중 | 4429 | `meeting_limit` | 동시 회의 수가 `meeting.stream.max-concurrent` |

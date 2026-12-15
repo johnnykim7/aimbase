@@ -1,6 +1,6 @@
 # Aimbase REST API 통합 가이드
 
-> **v3.56.0** | 2026-12-13 | Aimbase v8.18.0 기준
+> **v3.57.0** | 2026-12-15 | Aimbase v8.18.0 기준
 
 Swagger만으로는 알 수 없는 시나리오별 흐름, 파라미터 조합, 주의사항을 다룹니다.
 
@@ -4002,10 +4002,74 @@ curl -X POST $AIMBASE/api/v1/sessions/issue-widget-token \
 
 AI 도우미가 http_request 로 위임 대상 연결을 부르면 서버가 AI 가 쓴 같은 이름의 머리글과 Authorization, Proxy-Authorization, Cookie 를 빼고 위임 값을 `delegation.header` 에 붙입니다. 위임이 없거나 `methods` 밖 방법이거나 다른 HTTP 연결을 부르면 호출하지 않고 AI 에게 도구 오류를 돌려줍니다. 위임 값은 지시문, 도구 결과, 대화 기록, 실행기 환경, 기록 파일 어디에도 남지 않습니다.
 
+## 45. 회의 듣기와 목소리 특징값 [CR-247]
+
+붙이는 앱의 서버가 회의실 소리를 실시간으로 넘겨 말한 사람별 확정 글을 받습니다. 받아쓰기, 말한 사람 나누기, 목소리 대조는 맥 받아쓰기 서버가 하고 Aimbase 서버는 중계, 상한, 감사 기록을 맡습니다. 소리, 받아쓴 글, 목소리 특징값은 저장하지 않습니다.
+
+### 45-1. 회의 듣기 (웹소켓 `GET /api/v1/speech/meetings/{meeting_id}/stream`)
+
+- 핸드셰이크 머리글 `X-API-Key`, `X-Tenant-Id`. 앱 서버만 붙고 위젯 토큰, 입장권, 출처 검사는 쓰지 않습니다. 주소에 키를 싣지 않습니다.
+- `meeting_id` 는 영문, 숫자, `-`, `_` 로 64자까지. 회사와 회의 번호로 회의를 가릅니다.
+
+| 방향 | 프레임 | 뜻 |
+|---|---|---|
+| 앱에서 서버 | 글 `{"type":"start","language":"ko","offset_ms":0,"voices":[{"person_id":"emp-102","method":"ecapa-voxceleb-192-v1","embedding":"<base64>"}]}` | 연결마다 처음 한 번. `offset_ms` 는 이 연결의 첫 소리가 앱 녹음에서 놓이는 자리이고 시각에 더합니다. `voices` 는 등록 목소리(45-2) |
+| 앱에서 서버 | 바이너리 | WebM(Opus) 조각. 연결의 첫 조각은 WebM 머리여야 합니다 |
+| 앱에서 서버 | 글 `{"type":"end"}` | 회의 끝. 남은 소리까지 받아쓰고 `final` 을 보낸 뒤 그 회의의 말한 사람 정보를 지웁니다 |
+| 서버에서 앱 | 글 `{"type":"ready","resumed":false,"ignored_voices":[]}` | 받아쓰기 준비. `ignored_voices` 는 방식 이름이 달라 쓰지 않은 담당자 번호 |
+| 서버에서 앱 | 글 `{"type":"segment","seq":1,"start_ms":60002,"end_ms":65474,"text":"...","speaker":"S1","person_id":"emp-102"}` | 확정 글 한 마디. 말소리 덩어리(쉼 0.5초로 나누고 최대 20초)마다 하나. `person_id` 는 등록 목소리와 맞을 때만, 아니면 null |
+| 서버에서 앱 | 글 `{"type":"buffer","text":"..."}` | 말하는 중인 덩어리를 2초마다 다시 받아쓴 미확정 글. 다음 것이 앞 것을 갈아 끼웁니다 |
+| 서버에서 앱 | 글 `{"type":"final"}` | `end` 뒤 마지막. 보낸 뒤 1000 으로 닫습니다 |
+
+| 때 | 상태, 번호 | 까닭 | 경우 |
+|---|---|---|---|
+| 핸드셰이크 | 401 | `unauthorized` | 키가 없거나 틀림 |
+| 핸드셰이크 | 400 | `meeting_invalid:meeting_id` | 회의 번호 모양이 틀림 |
+| 핸드셰이크 | 409 | `meeting_disabled` | `meeting.stream.enabled` false |
+| 핸드셰이크 | 503 | `meeting_stt_unavailable` | 사용 중인 `stt_local` 연결이 없거나 인증서 지문 설정이 맞지 않음 |
+| 연결 중 | 4400 | `start_invalid` | 첫 글이 start 가 아니거나 모양이 틀림 |
+| 연결 중 | 4409 | `meeting_busy` | 같은 회의가 다른 연결로 열려 있음 |
+| 연결 중 | 4429 | `meeting_limit` | 서버 전체 동시 회의 수가 `meeting.stream.max-concurrent` |
+| 연결 중 | 4408 | `meeting_too_long` | `meeting.stream.max-seconds` 넘음 |
+| 연결 중 | 1011 | `upstream` | 받아쓰기 서버에 잇지 못했거나 끊김, 준비나 마지막 글 시간 초과 |
+| 연결 중 | 1001 | `idle` | 서버가 `meeting.stream.ping-seconds` 마다 ping 을 보내고 `meeting.stream.idle-timeout-seconds` 동안 pong, 글, 소리가 하나도 오지 않음. 소리가 없다는 까닭으로는 닫지 않습니다 |
+
+- 다시 잇기: `end` 없이 끊긴 뒤 `meeting.stream.resume-seconds` 안에 같은 `meeting_id` 로 다시 열면 `ready.resumed` 가 true 이고 말한 사람 키와 목소리 대조가 이어집니다.
+- 기준값(`meeting.speaker.*`)과 다시 잇기 시간은 앱이 아니라 런타임 설정이 정합니다. `start` 에 실어 보내도 서버 값으로 덮습니다.
+- 감사 로그 `MEETING_STREAM` 에 회의 번호, 이은 시간, 받은 소리 바이트, 넘긴 목소리 수, 끝난 까닭(`final`, `final_timeout`, `too_long`, `idle`, `connect_failed`, `upstream_closed`, `client_closed` 등)만 남깁니다.
+- 앞단 nginx 를 거치면 이 경로도 웹소켓 전환(`Upgrade`)을 열고 읽기 시간 한도를 idle 시간보다 길게 둡니다(운용 가이드).
+
+### 45-2. 목소리 특징값 만들기 (`POST /api/v1/speech/speaker-embeddings`)
+
+```bash
+curl -X POST $AIMBASE/api/v1/speech/speaker-embeddings \
+  -H "X-API-Key: $MY_TENANT_API_KEY" \
+  -H "X-Tenant-Id: $MY_TENANT_ID" \
+  -F "file=@voice.webm"
+```
+
+```json
+{ "success": true,
+  "data": { "method": "ecapa-voxceleb-192-v1", "dimensions": 192,
+            "embedding": "<base64. float32 리틀 엔디언 192개>", "speech_seconds": 11.8 } }
+```
+
+| 상태 | 오류 | 경우 |
+|---|---|---|
+| 400 | `voice_too_short:min_seconds=8` | 말소리가 `speaker.enroll.min-speech-seconds` 미만 |
+| 400 | `voice_multiple_speakers` | 목소리가 둘 이상 |
+| 400 | `voice_invalid_audio` | 빈 파일이거나 읽을 수 없는 소리 |
+| 413 | `voice_file_too_large:max_mb=25` | `speaker.enroll.max-file-mb` 초과 |
+| 503 | `voice_engine_unavailable` | 사용 중인 `stt_local` 연결이 없거나, 받아쓰기 서버가 꺼졌거나 준비 중이거나, 인증서 지문이 맞지 않음 |
+
+- 녹음과 특징값은 저장하거나 기록에 남기지 않습니다. 감사 로그 `SPEAKER_EMBEDDING` 에는 파일 크기와 결과 코드만 남깁니다.
+- 앱은 받은 특징값을 자기 쪽에 보관하고 회의 `start` 의 `voices` 로 넘깁니다. 방식 이름이 바뀌면 그 전 특징값은 `ignored_voices` 로 알립니다.
+
 ## 변경 이력
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.57.0 | 2026-12-15 | **CR-247 회의 듣기와 목소리 특징값** (§ 45). 웹소켓 `GET /api/v1/speech/meetings/{meeting_id}/stream`(말한 사람 키와 등록 목소리 대조, ping 과 무응답 닫기, 다시 잇기), `POST /api/v1/speech/speaker-embeddings` 추가. 맥 받아쓰기 서버, 음성 엔진 연결에 인증서 지문(`tls_cert_sha256`) |
 | v3.56.0 | 2026-12-13 | **CR-245 회사 시스템 연결 끄기와 다시 켜기** (§ 42-3, § 42-4). `POST /api/v1/connections/{id}/disable`, `/enable` 추가. 끈 연결은 `company_db_query` 가 `CONNECTION_DISABLED` 오류, 연결 시험이 409 `connection_disabled`. 연결 응답에 `enabled`. bp-office 계약 v1.2 |
 | v3.55.0 | 2026-12-13 | **CR-241 회사 시스템 연결 시험 실패 구분값** (§ 42-2). DATABASE 연결 시험 응답에 `reason_code`(CONFIG_INVALID, UNREACHABLE, AUTH_FAILED, DB_NOT_FOUND, NO_CONNECT_PRIVILEGE, PRIVILEGE_CHECK_FAILED, WRITABLE, UNKNOWN). bp-office 계약 v1.1. 기존 칸은 그대로 |
 | v3.54.0 | 2026-12-13 | **CR-244 프롬프트 템플릿 조건 구간** (§ 16-6). 렌더 창구 `POST /api/v1/prompt-templates/{key}/{version}/render` 와 서버 안 렌더가 `{{#이름}} ... {{/이름}}` 을 처리한다. 값이 있으면 안의 글만 남기고 없으면 구간째 지운다 |

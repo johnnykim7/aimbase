@@ -1,6 +1,6 @@
 # Aimbase 운용 가이드
 
-> **v3.61.1** | 2026-12-14 | Aimbase v8.18.0 기준
+> **v3.62.0** | 2026-12-15 | Aimbase v8.18.0 기준
 
 Aimbase 플랫폼을 운영하기 위한 관리자 가이드입니다.
 소비앱 연동은 [aimbase-api-guide.md](aimbase-api-guide.md)를 참조하세요.
@@ -1294,6 +1294,63 @@ AXOPM 상용 서버(13.125.153.225, `/opt/axopm/aimbase`)의 Aimbase 입니다. 
 - 2번 연결의 `exposed_tools` 를 늘리면 위임 대화가 쓰는 도구도 늘어난다. 늘리기 전에 그 도구가 위임 대상 밖 자료를 읽지 않는지 본다
 
 ---
+
+### 2-27. 회의 듣기와 맥 구간 암호화 [CR-247]
+
+붙이는 앱의 서버가 회의 소리를 웹소켓으로 넘기면 맥 받아쓰기 서버가 말한 사람별 확정 글을 돌려줍니다. 앱은 담당자 목소리 특징값을 미리 만들어 둡니다. API 는 API 가이드 § 45.
+
+**필요한 것.** 테넌트에 사용 중인 `stt_local` 연결이 있고, 그 받아쓰기 서버가 `/meeting`, `/speaker-embedding` 이 있는 판(목소리 모델 `speechbrain`, `GET /health` 의 `speaker_loaded` true)이어야 합니다. 마스터 V102 가 아래 설정 키를 넣습니다.
+
+**맥 구간 암호화.** 받아쓰기 서버와 음성 엔진은 평문 포트 옆에 TLS 포트를 엽니다(받아쓰기 8292, 음성 엔진 8392).
+
+1. 각 서버의 `deploy/install-mac.sh` 를 돌리면 인증서가 없을 때만 자체 서명 인증서를 `certs/` 에 만들고 `tls_cert_sha256: <64자>` 를 찍습니다. 이미 있으면 그대로 둡니다.
+2. 공유기 포트 전달 8292, 8392 를 맥으로 둡니다.
+3. 연결 config 의 `base_url` 을 `https://<공유기 주소>:8292`(음성 엔진은 8392)로 바꾸고 `tls_cert_sha256` 에 1번 값을 넣습니다. Aimbase 는 그 인증서만 믿고 이름 검사는 하지 않습니다. 지문이 있는데 `base_url` 이 http 면 연결 설정 오류로 붙지 않습니다.
+4. 그 맥 서버를 쓰는 연결을 모두 옮긴 뒤 평문 포트 전달(8291, 8391)을 닫습니다.
+
+인증서를 다시 만들면 지문이 바뀌므로 그 맥 서버를 쓰는 모든 연결의 `tls_cert_sha256` 을 같이 바꿉니다.
+
+**앞단 nginx.** 앱 서버가 앞단 nginx 를 거쳐 붙으면 회의 경로도 웹소켓 전환을 엽니다. 같은 도커 망 안에서 api 로 바로 붙으면 필요 없습니다.
+
+```nginx
+location ~ ^/api/v1/speech/meetings/[A-Za-z0-9_-]+/stream$ {
+    proxy_pass http://api:8080;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header Host $host;
+    proxy_read_timeout 120s;
+}
+```
+
+`proxy_read_timeout` 은 `meeting.stream.idle-timeout-seconds` 보다 길게 둡니다. 서버가 `meeting.stream.ping-seconds` 마다 ping 을 보내므로 조용한 회의도 끊기지 않습니다.
+
+**런타임 설정.** 사이드바 Super Admin 묶음 「런타임 설정」의 「회의 듣기」, 「목소리 특징값」 묶음에서 재기동 없이 바꿉니다.
+
+| 키 | 처음 값 | 뜻 |
+|---|---|---|
+| `meeting.stream.enabled` | true | 회의 듣기 사용 |
+| `meeting.stream.max-concurrent` | 2 | 서버 전체 동시 회의 수. 위젯 음성 대화 상한과 따로 센다 |
+| `meeting.stream.max-seconds` | 10800 | 회의 연결 하나의 최대 길이 |
+| `meeting.stream.resume-seconds` | 300 | 끊긴 회의의 말한 사람 정보를 두는 시간 |
+| `meeting.stream.connect-timeout-seconds` | 30 | 받아쓰기 서버가 준비될 때까지 기다리는 시간 |
+| `meeting.stream.final-timeout-seconds` | 30 | `end` 뒤 마지막 글을 기다리는 시간 |
+| `meeting.stream.ping-seconds` | 15 | 앱 쪽에 ping 을 보내는 간격 |
+| `meeting.stream.idle-timeout-seconds` | 30 | 이 동안 pong, 글, 소리가 하나도 없으면 끊긴 것으로 보고 닫음 |
+| `meeting.speaker.same-threshold` | 0.60 | 같은 말한 사람으로 보는 가까움 하한. 낮추면 한 사람으로 묶이고 높이면 새 키가 는다 |
+| `meeting.speaker.person-threshold` | 0.50 | 등록 목소리로 보는 가까움 하한 |
+| `meeting.speaker.min-segment-ms` | 1000 | 이보다 짧은 마디는 앞 마디의 말한 사람을 잇는다 |
+| `speaker.enroll.min-speech-seconds` | 8 | 목소리 특징값 만들기의 최소 말소리 |
+| `speaker.enroll.max-file-mb` | 25 | 목소리 특징값 만들기 파일 상한 |
+| `speaker.enroll.timeout-seconds` | 120 | 목소리 특징값 만들기에서 받아쓰기 서버 답을 기다리는 시간 |
+
+| 증상 | 원인 | 조치 |
+|---|---|---|
+| 핸드셰이크 503 `meeting_stt_unavailable` | 테넌트에 사용 중인 `stt_local` 이 없거나, 지문이 있는데 `base_url` 이 http, 지문 모양이 틀림 | 연결 config 를 본다 |
+| 연결 뒤 1011 `upstream`, 특징값 503 | 받아쓰기 서버가 꺼졌거나 준비 중, 공유기 포트 전달 없음, 인증서 지문이 다름 | `GET /health` 와 지문을 본다. 감사 로그 `MEETING_STREAM` 의 `end_reason`(`connect_failed`, `upstream_closed`) |
+| 4429 `meeting_limit` | 동시 회의 수 상한 | 맥 부하를 보고 `meeting.stream.max-concurrent` 를 정한다 |
+| 확정 글이 늦다 | 회의, 위젯 음성, 특징값, 긴 녹음이 맥 하나에서 차례로 돈다 | 동시 회의 수를 줄이거나 긴 녹음을 회의 없는 때로 미룬다 |
+| 한 사람이 여러 키로 갈린다 | 짧은 마디의 특징값이 흔들림 | `meeting.speaker.same-threshold` 를 조금 낮춘다 |
 
 ## 3. 테넌트 관리 (ADMIN)
 
@@ -2617,6 +2674,7 @@ psql -U platform -h localhost -p 5432 aimbase_master \
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.62.0 | 2026-12-15 | **CR-247 회의 듣기와 맥 구간 암호화** (§ 2-27). 회의 듣기 런타임 설정 14개(마스터 V102), 맥 받아쓰기 서버와 음성 엔진의 TLS 포트(8292, 8392)와 연결 config `tls_cert_sha256`, 회의 경로 nginx 설정 |
 | v3.61.1 | 2026-12-14 | **CR-240 문서 검색 서버 올리기 안내 보정** (§ 2-10). 이미지를 다시 만들 때 손으로 하던 도커 디스크 확인과 빌드 캐시 삭제 안내를 배포 스크립트의 자동 확인(CR-242)으로 바꿨습니다 |
 | v3.61.0 | 2026-12-13 | **CR-245 회사 시스템 연결 끄기와 다시 켜기** (§ 3-1). 연결 작업 표에 끄기, 다시 켜기. 회사 시스템 DB 연결의 꺼짐 동작과 감사 기록 |
 | v3.60.2 | 2026-12-13 | **CR-241 연결 시험 실패 구분** (§ 3-1). 회사 시스템 DB 연결 시험의 `reason_code` 별로 볼 곳 |
