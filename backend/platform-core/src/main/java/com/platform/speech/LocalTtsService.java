@@ -38,16 +38,12 @@ public class LocalTtsService {
     private static final long DEFAULT_TIMEOUT_SECONDS = 600L;
 
     private final ConnectionRepository connectionRepository;
-    private final HttpClient httpClient;
+    private final MacServerTls tls;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
-    public LocalTtsService(ConnectionRepository connectionRepository) {
+    public LocalTtsService(ConnectionRepository connectionRepository, MacServerTls tls) {
         this.connectionRepository = connectionRepository;
-        this.httpClient = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofSeconds(15))
-                // 엔진 uvicorn(h11)은 HTTP/1.1 전용이다. h2c 업그레이드를 시도하면 본문이 유실된다(CR-133).
-                .version(HttpClient.Version.HTTP_1_1)
-                .build();
+        this.tls = tls;
     }
 
     /**
@@ -75,6 +71,13 @@ public class LocalTtsService {
         if (baseUrl == null) {
             throw new SpeechException(SpeechException.ErrorCode.PROVIDER_UNAVAILABLE,
                     "음성 합성 연결에 base_url 이 없다: " + conn.getId());
+        }
+        HttpClient httpClient;
+        try {
+            httpClient = tls.client(cfg, baseUrl);
+        } catch (MacServerTls.ConfigException e) {
+            throw new SpeechException(SpeechException.ErrorCode.PROVIDER_UNAVAILABLE,
+                    "음성 합성 연결 설정이 맞지 않습니다(" + conn.getId() + "): " + e.getMessage());
         }
         String apiKey = ConnectionApiKeys.resolve(cfg);
         // 엔진은 키가 없으면 401 이므로 부르기 전에 막는다.

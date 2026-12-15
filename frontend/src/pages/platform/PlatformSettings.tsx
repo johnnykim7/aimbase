@@ -68,6 +68,11 @@ const CATEGORY_LABELS: Record<string, { label: string; description: string }> = 
     description: "플랜 목록, 처음 플랜, 플랜별 분당 요청 한도와 채팅 분당 요청 한도. 바꾼 한도는 신규 테넌트와 플랜을 바꾼 테넌트부터 적용됩니다.",
   },
   chat: { label: "Chat", description: "위젯 파일 만들기, 저장과 내보내기, 공유 링크, 응답 캐시" },
+  meeting: {
+    label: "회의 듣기",
+    description: "동시 회의 수, 회의 길이, 다시 잇기 시간, 연결 확인 간격, 말한 사람 판정 기준값",
+  },
+  speaker: { label: "목소리 특징값", description: "목소리 등록 녹음의 최소 말소리 길이, 파일 상한, 대기 시간" },
 };
 
 export default function PlatformSettings() {
