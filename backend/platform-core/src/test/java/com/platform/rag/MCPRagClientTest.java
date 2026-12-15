@@ -104,6 +104,15 @@ class MCPRagClientTest {
     }
 
     @Test
+    void call_whenReconnectFailed_tellsCallerItIsConnecting() {
+        when(mcpServerClient.callTool(any(), any())).thenThrow(new RuntimeException("Client failed to initialize"));
+        when(mcpServerClient.isInitialized()).thenReturn(false);
+
+        assertThatThrownBy(() -> client.ingestDocument("src-1", "본문", "doc-1", "fixed", null, null))
+                .isInstanceOf(RagSidecarConnectingException.class);
+    }
+
+    @Test
     void failIfConnecting_whenEnabledButNotConnected_throws() {
         when(mcpServerClient.isInitialized()).thenReturn(false);
 

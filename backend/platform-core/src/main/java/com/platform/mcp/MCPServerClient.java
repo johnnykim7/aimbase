@@ -75,7 +75,10 @@ public class MCPServerClient implements AutoCloseable {
     /** 핑에 이 시간 안에 답이 없으면 끊긴 연결로 본다. 서버가 바빠 늦게 답하는 때를 끊김으로 보지 않을 만큼 둔다. */
     private static final int PING_TIMEOUT_SECONDS = 30;
 
-    /** 다시 연결하는 동안 새 호출이 기다리는 시간. 넘으면 쌓아 두지 않고 나중에 다시 보내라고 답한다. */
+    /**
+     * 호출 하나가 쓸 연결을 기다리는 시간의 끝. 다시 연결하는 시간도 들어간다. 넘으면 쌓아 두지 않고 나중에 다시
+     * 보내라고 답해, 부른 쪽이 기다리는 시간이 이 시간과 요청 제한 시간을 더한 것을 넘지 않게 한다.
+     */
     private static final int SESSION_WAIT_SECONDS = 15;
 
     private static final int RETRY_AFTER_SECONDS = 30;
@@ -191,16 +194,17 @@ public class MCPServerClient implements AutoCloseable {
     }
 
     /**
-     * failed 를 닫고 새 client 로 다시 초기화한다. 다른 호출이 이미 새로 연결했으면 그 연결을 쓴다.
+     * failed 를 닫고 새 client 로 다시 초기화한다. 다른 호출이 이미 새로 연결했으면 그 연결을 쓰고, 그 연결이 초기화에
+     * 실패해 있으면 다시 만든다.
      * 세션 교체는 write 락(배타)이라 진행 중인 read 호출이 다 빠진 뒤에 일어난다.
      */
     private void reconnectUnlessReplaced(McpSyncClient failed) {
         sessionLock.writeLock().lock();
         try {
-            if (client != failed) {
+            if (client != failed && initialized) {
                 return;
             }
-            closeQuietly(failed);
+            closeQuietly(client);
             this.client = buildClient();
             this.initialized = false;
             connectLocked();
@@ -365,7 +369,8 @@ public class MCPServerClient implements AutoCloseable {
      */
     public String callTool(String toolName, Map<String, Object> input) {
         ensureConnected();
-        McpSyncClient used = acquireSession();
+        long sessionDeadline = System.nanoTime() + Duration.ofSeconds(SESSION_WAIT_SECONDS).toNanos();
+        McpSyncClient used = acquireSession(sessionDeadline);
         McpSchema.CallToolResult result;
         try {
             // 정상 경로 = read 락(동시 호출 허용, 서로 안 막음 — 렌더 N개 병렬 유지).
@@ -385,7 +390,7 @@ public class MCPServerClient implements AutoCloseable {
             }
             log.warn("MCP tool '{}' call failed ({}), reconnecting and retrying once", toolName, e.getMessage());
             reconnectUnlessReplaced(used);
-            result = callAndRelease(acquireSession(), toolName, input);
+            result = callAndRelease(acquireSession(sessionDeadline), toolName, input);
         }
 
         String text = extractText(result);
@@ -414,10 +419,11 @@ public class MCPServerClient implements AutoCloseable {
      * read 락을 잡고 지금 연결을 돌려준다. 다시 연결하는 동안 호출이 쌓였다가 한꺼번에 나가지 않게 기다리는 시간에
      * 끝을 둔다.
      */
-    private McpSyncClient acquireSession() {
+    private McpSyncClient acquireSession(long deadlineNanos) {
+        long left = deadlineNanos - System.nanoTime();
         boolean locked = false;
         try {
-            locked = sessionLock.readLock().tryLock(SESSION_WAIT_SECONDS, TimeUnit.SECONDS);
+            locked = left > 0 && sessionLock.readLock().tryLock(left, TimeUnit.NANOSECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
@@ -428,7 +434,7 @@ public class MCPServerClient implements AutoCloseable {
         return client;
     }
 
-    /** {@link #acquireSession()} 으로 잡은 연결에서 도구를 한 번 부르고 read 락을 푼다(reconnect 업그레이드 회피). */
+    /** {@link #acquireSession} 으로 잡은 연결에서 도구를 한 번 부르고 read 락을 푼다(reconnect 업그레이드 회피). */
     private McpSchema.CallToolResult callAndRelease(McpSyncClient session, String toolName, Map<String, Object> input) {
         try {
             if (session == closedAsLost) {

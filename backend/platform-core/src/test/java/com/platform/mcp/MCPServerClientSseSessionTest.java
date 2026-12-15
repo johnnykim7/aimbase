@@ -38,11 +38,7 @@ class MCPServerClientSseSessionTest {
 
     @BeforeEach
     void connect() throws IOException {
-        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
-        server.createContext("/sse", this::openSse);
-        server.createContext("/messages", this::receiveMessage);
-        server.start();
+        startServer(0);
         client = new MCPServerClient("fake", "sse",
                 Map.of("url", "http://127.0.0.1:" + server.getAddress().getPort()), REQUEST_TIMEOUT_SECONDS);
         client.connect();
@@ -101,6 +97,28 @@ class MCPServerClientSseSessionTest {
         assertThat(client.callTool("echo", Map.of())).isEqualTo("ok");
         assertThatThrownBy(running::join).hasCauseInstanceOf(RetryLaterException.class);
         assertThat(toolCalls).containsExactly("silent", "echo");
+    }
+
+    /** 다시 연결하지 못한 뒤에도 서버가 돌아오면 다음 확인에서 붙는다. */
+    @Test
+    void reconnectsOnceTheServerIsBack() throws Exception {
+        int port = server.getAddress().getPort();
+        server.stop(0);
+        assertThatThrownBy(() -> client.callTool("echo", Map.of())).isNotInstanceOf(MCPToolTimeoutException.class);
+        assertThat(client.isInitialized()).isFalse();
+
+        startServer(port);
+
+        assertThat(client.reconnectIfDead()).isTrue();
+        assertThat(client.callTool("echo", Map.of())).isEqualTo("ok");
+    }
+
+    private void startServer(int port) throws IOException {
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
+        server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
+        server.createContext("/sse", this::openSse);
+        server.createContext("/messages", this::receiveMessage);
+        server.start();
     }
 
     private void openSse(HttpExchange exchange) throws IOException {

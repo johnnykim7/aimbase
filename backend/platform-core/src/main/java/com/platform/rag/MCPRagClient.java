@@ -143,7 +143,16 @@ public class MCPRagClient {
         if (tenantDb != null) {
             args.put("tenant_db", tenantDb);
         }
-        return mcpClient.callTool(toolName, args);
+        try {
+            return mcpClient.callTool(toolName, args);
+        } catch (RuntimeException e) {
+            if (!mcpClient.isInitialized()) {
+                // 다시 연결까지 실패해 보내지 못했다. maintainConnection 이 다시 붙일 때까지 연결 중이다
+                log.warn("RAG Pipeline MCP Server is unreachable, '{}' was not processed: {}", toolName, e.getMessage());
+                throw new RagSidecarConnectingException();
+            }
+            throw e;
+        }
     }
 
     /** 현재 요청의 테넌트 DB 이름. 테넌트 컨텍스트가 없으면 null(사이드카 기본 DB 로 폴백). */
