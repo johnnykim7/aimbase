@@ -9,6 +9,7 @@
 
 import logging
 import os
+import threading
 from typing import Any
 
 from sentence_transformers import SentenceTransformer
@@ -19,6 +20,7 @@ logger = logging.getLogger(__name__)
 
 # Cache loaded local models
 _models: dict[str, SentenceTransformer] = {}
+_models_lock = threading.Lock()
 
 # ── 프로바이더별 모델 판별 ──────────────────────────────────────
 
@@ -58,12 +60,18 @@ def _is_voyage_model(model_name: str) -> bool:
     return model_name in VOYAGE_EMBED_MODELS or model_name.startswith("voyage-")
 
 
-def _get_local_model(model_name: str = "") -> SentenceTransformer:
+def get_local_model(model_name: str = "") -> SentenceTransformer:
+    """Return the one shared instance of a local model.
+
+    Loading happens under a lock. Without it every call that arrived before the
+    first load finished read its own copy of a 2 GB model (CR-248).
+    """
     name = model_name or settings.DEFAULT_EMBED_MODEL
-    if name not in _models:
-        logger.info("Loading local embedding model: %s", name)
-        _models[name] = SentenceTransformer(name)
-    return _models[name]
+    with _models_lock:
+        if name not in _models:
+            logger.info("Loading local embedding model: %s", name)
+            _models[name] = SentenceTransformer(name)
+        return _models[name]
 
 
 def _embed_openai(texts: list[str], model_name: str) -> dict[str, Any]:
@@ -225,7 +233,7 @@ def embed_texts(
         return _embed_voyage(texts, model_name)
 
     # 로컬 모델 (sentence-transformers)
-    st_model = _get_local_model(model_name)
+    st_model = get_local_model(model_name)
     vectors = st_model.encode(texts, normalize_embeddings=True)
 
     return {

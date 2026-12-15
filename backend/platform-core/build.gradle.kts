@@ -29,7 +29,7 @@ dependencies {
     implementation("org.springframework.ai:spring-ai-starter-vector-store-pgvector")
 
     // ── MCP Java SDK ──
-    implementation(platform("io.modelcontextprotocol.sdk:mcp-bom:2.0.0"))
+    implementation(platform("io.modelcontextprotocol.sdk:mcp-bom:2.1.0"))
     implementation("io.modelcontextprotocol.sdk:mcp")
     // 0.17.0: JSON 매퍼가 별도 모듈로 분리됨 (Jackson2 구현)
     implementation("io.modelcontextprotocol.sdk:mcp-json-jackson2")

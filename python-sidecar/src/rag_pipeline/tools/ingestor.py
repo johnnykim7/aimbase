@@ -6,11 +6,9 @@ Orchestrates the full pipeline: parse → chunk → embed → store in pgvector.
 import logging
 import os
 
-from rag_pipeline.db import (
-    delete_embeddings_by_document,
-    delete_embeddings_by_source,
-    store_embeddings,
-)
+import numpy as np
+
+from rag_pipeline.db import replace_embeddings
 from rag_pipeline.tools.chunker import chunk_document
 from rag_pipeline.tools.embedder import embed_texts
 
@@ -83,60 +81,38 @@ def _ingest(
     chunking_config: dict | None,
     embedding_model: str,
 ) -> dict:
-    errors: list[dict] = []
     # Strip NUL bytes — PostgreSQL text columns reject \x00
     content = content.replace("\x00", "")
 
     try:
-        # 1) Delete what this call replaces
-        if replace_source:
-            deleted = delete_embeddings_by_source(source_id)
-            if deleted > 0:
-                logger.info("Deleted %d existing embeddings for source '%s'", deleted, source_id)
-        else:
-            deleted = delete_embeddings_by_document(source_id, doc_id)
-            if deleted > 0:
-                logger.info("Deleted %d existing embeddings for document '%s' in source '%s'",
-                            deleted, doc_id, source_id)
-
-        # 2) Chunk
+        # 1) Chunk
         chunks = chunk_document(content, chunking_strategy, chunking_config)
-        if not chunks:
-            return {
-                "source_id": source_id,
-                "document_id": doc_id,
-                "chunks_created": 0,
-                "success": True,
-                "errors": [],
-            }
-
         logger.info("Created %d chunks for source '%s'", len(chunks), source_id)
 
-        # 3) Embed + Store in batches
-        total_stored = 0
+        # 2) Embed everything before touching the stored chunks, so a failure keeps them.
+        #    float32 arrays take an eighth of the memory of Python float lists.
+        vectors: list[np.ndarray] = []
         for i in range(0, len(chunks), BATCH_SIZE):
-            batch = chunks[i : i + BATCH_SIZE]
-            texts = [c["content"] for c in batch]
+            texts = [c["content"] for c in chunks[i : i + BATCH_SIZE]]
+            result = embed_texts(texts, embedding_model)
+            vectors.extend(np.asarray(result["embeddings"], dtype=np.float32))
 
-            try:
-                result = embed_texts(texts, embedding_model)
-                vectors = result["embeddings"]
-                stored = store_embeddings(source_id, batch, vectors, doc_id)
-                total_stored += stored
-            except Exception as e:
-                logger.warning("Batch %d failed: %s", i // BATCH_SIZE, str(e))
-                errors.append({"batch": i // BATCH_SIZE, "error": str(e)})
+        # 3) Replace
+        deleted = replace_embeddings(source_id, doc_id, chunks, vectors, replace_source)
+        if deleted > 0:
+            logger.info("Replaced %d existing embeddings for document '%s' in source '%s'",
+                        deleted, doc_id, source_id)
 
         return {
             "source_id": source_id,
             "document_id": doc_id,
-            "chunks_created": total_stored,
-            "success": len(errors) == 0,
-            "errors": errors,
+            "chunks_created": len(chunks),
+            "success": True,
+            "errors": [],
         }
 
     except Exception as e:
-        logger.error("Ingestion failed for source '%s': %s", source_id, str(e))
+        logger.error("Ingestion failed for document '%s' in source '%s': %s", doc_id, source_id, str(e))
         return {
             "source_id": source_id,
             "document_id": doc_id,

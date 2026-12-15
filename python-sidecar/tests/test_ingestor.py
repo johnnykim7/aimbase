@@ -49,20 +49,15 @@ class _FakeEmbeddings:
     def __init__(self):
         self.rows: list[tuple[str, str, str]] = []
 
-    def store(self, source_id, chunks, vectors, document_id=""):
-        for chunk in chunks:
-            self.rows.append((source_id, document_id or source_id, chunk["content"]))
-        return len(chunks)
-
-    def delete_source(self, source_id):
+    def replace(self, source_id, document_id, chunks, vectors, replace_source=False):
         before = len(self.rows)
-        self.rows = [r for r in self.rows if r[0] != source_id]
-        return before - len(self.rows)
-
-    def delete_document(self, source_id, document_id):
-        before = len(self.rows)
-        self.rows = [r for r in self.rows if not (r[0] == source_id and r[1] == document_id)]
-        return before - len(self.rows)
+        self.rows = [
+            r for r in self.rows
+            if r[0] != source_id or (not replace_source and r[1] != document_id)
+        ]
+        deleted = before - len(self.rows)
+        self.rows += [(source_id, document_id, chunk["content"]) for chunk in chunks]
+        return deleted
 
     def contents(self, source_id):
         return sorted((r[1], r[2]) for r in self.rows if r[0] == source_id)
@@ -73,9 +68,7 @@ def fake_embeddings(monkeypatch):
     from rag_pipeline.tools import ingestor
 
     fake = _FakeEmbeddings()
-    monkeypatch.setattr(ingestor, "store_embeddings", fake.store)
-    monkeypatch.setattr(ingestor, "delete_embeddings_by_source", fake.delete_source)
-    monkeypatch.setattr(ingestor, "delete_embeddings_by_document", fake.delete_document)
+    monkeypatch.setattr(ingestor, "replace_embeddings", fake.replace)
     monkeypatch.setattr(ingestor, "chunk_document",
                         lambda content, strategy, config: [{"content": content, "metadata": {}}])
     monkeypatch.setattr(ingestor, "embed_texts",
@@ -147,3 +140,71 @@ class TestIngestReplaceScope:
 
         assert result["success"] is False
         assert fake_embeddings.contents("src-f") == [("old/report.txt", "old file")]
+
+    def test_failed_embedding_keeps_existing(self, fake_embeddings, monkeypatch):
+        """TC-PY-RAG-021"""
+        from rag_pipeline.tools import ingestor
+
+        ingestor.ingest_document("src-a", "old text", document_id="Issue_1")
+        monkeypatch.setattr(ingestor, "chunk_document",
+                            lambda content, strategy, config: [{"content": str(i)} for i in range(45)])
+        calls = []
+
+        def fail_on_second_batch(texts, model=""):
+            calls.append(len(texts))
+            if len(calls) == 2:
+                raise RuntimeError("model failed")
+            return {"embeddings": [[0.0] for _ in texts]}
+
+        monkeypatch.setattr(ingestor, "embed_texts", fail_on_second_batch)
+
+        result = ingestor.ingest_document("src-a", "new text", document_id="Issue_1")
+
+        assert result["success"] is False
+        assert result["chunks_created"] == 0
+        assert fake_embeddings.contents("src-a") == [("Issue_1", "old text")]
+
+
+class _RecordingConnection:
+    """Just enough of a psycopg connection to record what one replace sends."""
+
+    def __init__(self):
+        self.rows = []
+        self.events = []
+        self.rowcount = 0
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def transaction(self):
+        self.events.append("transaction")
+        return self
+
+    def cursor(self):
+        return self
+
+    def execute(self, sql, params):
+        self.events.append("delete")
+
+    def executemany(self, sql, rows):
+        self.events.append("insert")
+        self.rows = rows
+
+    def close(self):
+        self.events.append("close")
+
+
+def test_chunk_index_runs_through_the_document(monkeypatch):
+    """TC-PY-RAG-022"""
+    from rag_pipeline import db
+
+    connection = _RecordingConnection()
+    monkeypatch.setattr(db, "get_connection", lambda: connection)
+
+    db.replace_embeddings("src", "doc", [{"content": str(i)} for i in range(45)], [[0.0]] * 45)
+
+    assert [row[3] for row in connection.rows] == list(range(45))
+    assert connection.events == ["transaction", "delete", "insert", "close"]

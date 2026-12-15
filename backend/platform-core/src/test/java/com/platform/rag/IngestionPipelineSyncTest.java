@@ -14,6 +14,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.io.InputStream;
 import java.util.HashMap;
@@ -90,6 +91,23 @@ class IngestionPipelineSyncTest {
         assertThat(result.success()).isTrue();
         assertThat(result.documentsProcessed()).isEqualTo(2);
         assertThat(result.chunksCreated()).isEqualTo(4);
+    }
+
+    @Test
+    void syncWaitsForItsTurnInsteadOfLosingTheDocument() throws Exception {
+        // TC-RAG-ING-005
+        ReflectionTestUtils.setField(pipeline, "busyWaitMaxSeconds", 60L);
+        twoUrlSource("fixed");
+        when(mcpRagClient.ingestDocument(eq("src-1"), anyString(), anyString(), eq("fixed"), any(), any()))
+                .thenThrow(new RagIngestBusyException(0))
+                .thenReturn(Map.of("success", true, "chunks_created", 2));
+
+        IngestionResult result = pipeline.ingest("src-1").join();
+
+        verify(mcpRagClient, times(3)).ingestDocument(any(), any(), any(), any(), any(), any());
+        assertThat(result.success()).isTrue();
+        assertThat(result.documentsProcessed()).isEqualTo(2);
+        assertThat(result.errors()).isEmpty();
     }
 
     @Test

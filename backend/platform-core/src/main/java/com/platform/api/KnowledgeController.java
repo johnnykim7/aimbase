@@ -239,16 +239,11 @@ public class KnowledgeController {
                     "RAG sidecar is not available");
         }
 
-        // upsert: 동일 documentId의 기존 임베딩 삭제 후 재생성
-        int deleted = embeddingRepository.deleteBySourceIdAndDocumentId(id, request.documentId());
-        if (deleted > 0) {
-            log.info("Upsert: deleted {} existing embeddings for document '{}'", deleted, request.documentId());
-        }
-
         String strategy = source.getChunkingConfig() != null
                 ? (String) source.getChunkingConfig().getOrDefault("strategy", "semantic")
                 : "semantic";
 
+        // 같은 문서의 앞 조각은 사이드카가 새 조각과 한 번에 바꾼다. 여기서 먼저 지우면 거절되거나 실패했을 때 없어진다
         Map<String, Object> result = mcpRagClient.ingestDocument(
                 id, request.content(), request.documentId(),
                 strategy, source.getChunkingConfig(), source.getEmbeddingModel());

@@ -18,7 +18,9 @@ import logging
 from fastmcp import FastMCP
 
 from rag_pipeline.config import settings
+from rag_pipeline.db import current_db_name
 from rag_pipeline.db import tenant_db as _tenant_db
+from rag_pipeline.ingest_gate import ingest_gate
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -154,7 +156,7 @@ def rerank_results(
 
 
 @tenant_tool
-def ingest_document(
+async def ingest_document(
     source_id: str,
     content: str,
     document_id: str = "",
@@ -171,6 +173,10 @@ def ingest_document(
     With a document_id only that document's embeddings are replaced, so one
     source can hold many documents. Without one the whole source is replaced.
 
+    One ingest runs at a time. When the turn does not come soon, or the same
+    document is already being ingested, the result has success false, busy true
+    and retry_after_seconds, and nothing was changed.
+
     Args:
         source_id: Knowledge source ID
         content: Raw document text to ingest
@@ -179,18 +185,24 @@ def ingest_document(
         chunking_config: JSON string with chunking parameters
         embedding_model: Embedding model name (default: KoSimCSE)
     """
-    with _tenant_db(tenant_db):
+    cfg = json.loads(chunking_config) if isinstance(chunking_config, str) else chunking_config
+
+    def ingest() -> dict:
+        # The first import loads torch and takes seconds. Here it blocks only this ingest,
+        # not the event loop that answers pings for every client.
         from rag_pipeline.tools.ingestor import ingest_document as do_ingest
 
-        cfg = json.loads(chunking_config) if isinstance(chunking_config, str) else chunking_config
-        result = do_ingest(
-            source_id, content, document_id, chunking_strategy, cfg, embedding_model
+        return do_ingest(source_id, content, document_id, chunking_strategy, cfg, embedding_model)
+
+    with _tenant_db(tenant_db):
+        result = await ingest_gate.run(
+            (current_db_name(), source_id, document_id or source_id), ingest
         )
         return json.dumps(result, ensure_ascii=False)
 
 
 @tenant_tool
-def ingest_file(
+async def ingest_file(
     source_id: str,
     file_path: str,
     storage_base_path: str,
@@ -205,6 +217,7 @@ def ingest_file(
     Sidecar handles the entire pipeline including file parsing.
     Supports: txt, md, csv, html, pdf (PyMuPDF), docx (python-docx), pptx (python-pptx).
     A file source holds one file, so once the file is parsed the whole source is replaced.
+    Takes turns with ingest_document and returns the same busy result.
 
     Args:
         source_id: Knowledge source ID
@@ -215,13 +228,19 @@ def ingest_file(
         chunking_config: JSON string with chunking parameters
         embedding_model: Embedding model name (default: KoSimCSE)
     """
-    with _tenant_db(tenant_db):
+    cfg = json.loads(chunking_config) if isinstance(chunking_config, str) else chunking_config
+
+    def ingest() -> dict:
         from rag_pipeline.tools.ingestor import ingest_file as do_ingest_file
 
-        cfg = json.loads(chunking_config) if isinstance(chunking_config, str) else chunking_config
-        result = do_ingest_file(
+        return do_ingest_file(
             source_id, file_path, storage_base_path,
             document_id, chunking_strategy, cfg, embedding_model,
+        )
+
+    with _tenant_db(tenant_db):
+        result = await ingest_gate.run(
+            (current_db_name(), source_id, document_id or file_path), ingest
         )
         return json.dumps(result, ensure_ascii=False)
 
