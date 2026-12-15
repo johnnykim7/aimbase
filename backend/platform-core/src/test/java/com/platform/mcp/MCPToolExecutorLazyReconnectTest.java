@@ -90,6 +90,19 @@ class MCPToolExecutorLazyReconnectTest {
     }
 
     @Test
+    void cr248_시간_초과는_다시_보내지_않는다() {
+        MCPServerClient client = mock(MCPServerClient.class);
+        MCPServerManager manager = mock(MCPServerManager.class);
+        when(client.callTool(any(), any())).thenThrow(new MCPToolTimeoutException("get_opportunity", 30, null));
+
+        MCPToolExecutor exec = new MCPToolExecutor(client, def, manager, "srv-1");
+
+        assertThatThrownBy(() -> exec.execute(Map.of())).isInstanceOf(MCPToolTimeoutException.class);
+        verify(manager, never()).reconnect(any());
+        verify(client, times(1)).callTool(any(), any());
+    }
+
+    @Test
     void cr127_도구_isError_는_재연결_재시도_대상이_아니다() {
         // 도구 로직 에러(잘못된 인자 등)는 전송 장애가 아니므로 재연결해도 같은 결과다.
         // 무의미한 재시도 없이 그대로 전파되어야 호출자가 실패로 처리할 수 있다.

@@ -1,6 +1,6 @@
 # Aimbase REST API 통합 가이드
 
-> **v3.57.0** | 2026-12-15 | Aimbase v8.18.0 기준
+> **v3.57.1** | 2026-12-15 | Aimbase v8.18.0 기준
 
 Swagger만으로는 알 수 없는 시나리오별 흐름, 파라미터 조합, 주의사항을 다룹니다.
 
@@ -166,7 +166,7 @@ curl -X POST /api/v1/knowledge-sources/{id}/ingest-text \
 
 **동작 방식**:
 - `documentId` 기준으로 청킹 → 임베딩 → 저장
-- 같은 `documentId`로 재호출하면 기존 임베딩을 삭제 후 재생성 (upsert)
+- 같은 `documentId`로 재호출하면 새 조각을 다 만든 뒤 기존 조각과 한 번에 바꿉니다. 앞 조각은 남지 않고, 실패하면 앞 조각이 그대로 있습니다. 다시 보낼 문서를 먼저 삭제하지 마세요(CR-248)
 - 다른 `documentId` 의 문서는 남습니다. 문서마다 호출해 한 소스에 쌓을 수 있습니다
 - 소스의 `chunkingConfig`와 `embeddingModel` 설정을 자동 적용
 - 이렇게 채우는 소스는 `type: "api"` 로 만드세요. `text`, `url`, `file` 은 sync 하면 소스 전체를 다시 만들어 넣은 문서가 지워집니다. `api` 소스는 sync 해도 그대로입니다
@@ -178,7 +178,19 @@ DELETE /api/v1/knowledge-sources/{id}/documents/{documentId}
 # → { "data": { "sourceId": "...", "documentId": "...", "deletedChunks": 3 } }
 ```
 
-엔티티 삭제 시 해당 문서의 임베딩만 제거합니다.
+엔티티 삭제 시 해당 문서의 임베딩만 제거합니다. 없는 `documentId` 면 200 과 `deletedChunks` 0, 없는 지식소스면 404 입니다.
+
+**응답과 다시 보내기** (CR-248): 문서 검색 서버는 글을 한 번에 한 건씩 넣습니다.
+
+| 응답 | 뜻 | 소비앱이 할 것 |
+|------|------|------|
+| 202, `data.success` true | 그 문서의 조각이 새것으로 바뀜 | 다음 문서 |
+| 503 + `Retry-After` | 다른 글이나 같은 문서를 넣는 중, 또는 검색 서버에 다시 연결하는 중. 이 요청은 처리되지 않았고 앞 조각은 그대로 | 그 시간(초)만큼 쉬고 같은 문서를 다시 보냄 |
+| 504 + `Retry-After` | 180초 안에 끝나지 않음. 검색 서버에서는 계속 돌고 있을 수 있음 | 그 시간(초)만큼 쉬고 같은 문서를 다시 보냄. 아직 돌고 있으면 503 |
+| 202, `data.success` false | 글을 넣지 못함. 앞 조각은 그대로 | 실패로 기록 |
+
+- 소비앱의 대기 시간은 200초 이상으로 둡니다. 서버는 늦어도 195초 안에 답합니다
+- 한 번에 한 건씩 보내고, 글 하나는 2만 자 안팎으로 나눕니다
 
 **요구사항**: Python RAG 사이드카(port 8002)가 기동 중이어야 합니다. 미기동 시 503 반환.
 
@@ -762,6 +774,8 @@ DELETE /api/v1/workflows/{id}
 | 404 | 리소스 없음 | ID 확인 |
 | 429 | 분당 요청 한도 초과. `X-RateLimit-Scope` 가 `tenant` 면 테넌트 한도, `chat` 이면 채팅(위젯 토큰 요청) 한도 (CR-013, CR-205) | `Retry-After` 초 뒤 재시도. 채팅 칸 본문 `error` 는 `chat_rate_limited`, 테넌트 칸은 `Rate limit exceeded. Max N requests per minute.` 문장. 두 칸은 서로 세지 않는다 (§ 17-3) |
 | 503 | RAG 사이드카 미기동 | 사이드카 상태 확인 (port 8002) |
+| 503 | `Retry-After` 가 있는 글 넣기, 검색 응답. 문서 검색 서버가 다른 글을 넣는 중이거나 다시 연결하는 중 (CR-248) | `Retry-After` 초 뒤 같은 요청을 다시 보냄 (§ 2-2) |
+| 504 | 문서 검색 서버나 외부 MCP 도구가 정한 시간 안에 답하지 않음 (CR-248) | `Retry-After` 초 뒤 다시 보냄. 앞 요청이 서버에서 이어서 돌고 있을 수 있음 (§ 2-2) |
 | 503 | `connection_group_unavailable:retry_after=<시각>` 연결 묶음에 고를 커넥션이 없음 (CR-161) | `retry_after` 뒤에 다시 요청 (§ 25-3) |
 | 503 | `cli_account_token_missing:`, `cli_account_token_expired:` 단일 CLI 커넥션의 계정에 1년 토큰이 없거나 기한이 지남 (CR-196) | 다시 보내도 같다. Aimbase 담당에게 알린다. 연결 묶음을 쓰면 다른 계정으로 넘어간다 (§ 25-3) |
 | 503 | `cli_account_auth_conflict:` 단일 CLI 커넥션의 계정 폴더에 1년 토큰과 API 키가 함께 있음 (CR-237) | 다시 보내도 같다. Aimbase 담당에게 알린다. 연결 묶음이면 그 커넥션을 빼고 다음으로 넘긴다 |
@@ -4070,6 +4084,7 @@ curl -X POST $AIMBASE/api/v1/speech/speaker-embeddings \
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.57.1 | 2026-12-15 | **CR-248 글 넣기 응답 약속** (§ 2-2, § 5). `ingest-text` 가 바쁨과 다시 연결 중은 503, 시간 초과는 504 로 답하고 `Retry-After` 를 실음. 같은 문서 번호는 새 조각을 다 만든 뒤 한 번에 바꿈. 없는 문서 삭제는 200 과 0 |
 | v3.57.0 | 2026-12-15 | **CR-247 회의 듣기와 목소리 특징값** (§ 45). 웹소켓 `GET /api/v1/speech/meetings/{meeting_id}/stream`(말한 사람 키와 등록 목소리 대조, ping 과 무응답 닫기, 다시 잇기), `POST /api/v1/speech/speaker-embeddings` 추가. 맥 받아쓰기 서버, 음성 엔진 연결에 인증서 지문(`tls_cert_sha256`) |
 | v3.56.0 | 2026-12-13 | **CR-245 회사 시스템 연결 끄기와 다시 켜기** (§ 42-3, § 42-4). `POST /api/v1/connections/{id}/disable`, `/enable` 추가. 끈 연결은 `company_db_query` 가 `CONNECTION_DISABLED` 오류, 연결 시험이 409 `connection_disabled`. 연결 응답에 `enabled`. bp-office 계약 v1.2 |
 | v3.55.0 | 2026-12-13 | **CR-241 회사 시스템 연결 시험 실패 구분값** (§ 42-2). DATABASE 연결 시험 응답에 `reason_code`(CONFIG_INVALID, UNREACHABLE, AUTH_FAILED, DB_NOT_FOUND, NO_CONNECT_PRIVILEGE, PRIVILEGE_CHECK_FAILED, WRITABLE, UNKNOWN). bp-office 계약 v1.1. 기존 칸은 그대로 |

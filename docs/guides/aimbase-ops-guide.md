@@ -1,6 +1,6 @@
 # Aimbase 운용 가이드
 
-> **v3.62.0** | 2026-12-15 | Aimbase v8.18.0 기준
+> **v3.62.1** | 2026-12-15 | Aimbase v8.18.0 기준
 
 Aimbase 플랫폼을 운영하기 위한 관리자 가이드입니다.
 소비앱 연동은 [aimbase-api-guide.md](aimbase-api-guide.md)를 참조하세요.
@@ -665,8 +665,9 @@ bp-office 가 법무 지식 자료를 넣고 찾을 수 있게 운영 chaws 에 
 - **자원**: 코어 4개(`cpus`), 운영 3PL 보다 낮은 CPU 우선순위(`cpu_shares 256`), 메모리 6GB(운영 실측 최대 3.2GB, 글 넣기와 찾기의 재순위 모델 포함), torch 스레드 4. 글을 넣는 동안 4코어가 꽉 돕니다.
 - **비밀값**: `rag.env`(DB_USER, DB_PASSWORD). 배포가 db.env 에서 처음 한 번 만들고 있으면 그대로 둡니다.
 - **AI 실행에 붙지 않음**: 사이드카 도구 40여 개는 내장 도구와 같은 허용 목록 `mcp.cli-exposed-tools` 를 따릅니다. 목록에 없는 검색·적재 도구는 CLI·API 경로의 AI 실행에 실리지 않고 워크플로우 TOOL_CALL 에서만 쓸 수 있습니다. 쓰려면 플랫폼 설정의 그 목록에 이름을 더합니다.
-- **글 하나의 크기**: 운영(코어 4개)에서 3천 자(6조각)가 기동 뒤 첫 호출 25초(모델 올리기 포함), 3만 자(60조각)가 39~48초입니다. 조각(512자) 하나에 0.65초쯤이라 30만 자는 api 의 사이드카 대기 180초(`RAG_MCP_REQUEST_TIMEOUT_SECONDS`)를 넘겨 실패합니다. 소비앱은 자기 대기 시간 안에 끝나는 크기로 글을 나누고(60초 대기면 2만 자 안) 한 번에 하나씩 보냅니다. 사이드카는 한 호출에 4코어를 다 쓰므로 여러 건을 동시에 보내면 서로 기다립니다. 실측 상세는 CR-240 문서 5절에 있습니다.
-- **점검**: `docker compose logs rag-pipeline`, api 기록의 `Connected to RAG Pipeline MCP Server`(기동 때) 또는 `Reconnected to RAG Pipeline MCP Server`(다시 붙음)와 `Registered N MCP tool(s)`. 찾기나 글 넣기가 503 「RAG sidecar is connecting. Retry shortly.」 이면 api 가 아직 사이드카에 붙지 못한 것입니다. 이때 api 는 다른 임베딩(OpenAI)으로 대신 찾거나 넣지 않으므로 잠시 뒤 다시 시도하면 됩니다. rag-pipeline 이 healthy 인지 보고, healthy 뒤 60초가 지나도 api 기록에 `still unavailable` 이 이어지면 주소(`RAG_MCP_URL`)와 망을 봅니다. api 를 다시 만들 필요는 없습니다(CR-243).
+- **글 하나의 크기**: 운영(코어 4개)에서 3천 자(6조각)가 기동 뒤 첫 호출 25초(모델 올리기 포함), 3만 자(60조각)가 39~48초입니다. 조각(512자) 하나에 0.65초쯤이라 30만 자는 api 의 사이드카 대기 180초(`RAG_MCP_REQUEST_TIMEOUT_SECONDS`)를 넘겨 실패합니다. 소비앱은 글을 2만 자 안팎으로 나눠 한 번에 하나씩 보내고 대기 시간을 200초 이상으로 둡니다. 실측 상세는 CR-240 문서 5절에 있습니다.
+- **글 넣기 차례** [CR-248]: 사이드카는 글을 한 번에 한 건만 넣습니다(`INGEST_MAX_CONCURRENCY` 1). 앞 건을 20초(`INGEST_WAIT_SECONDS`)까지 기다리고 차례가 오지 않으면 바쁨으로 답하며, api 는 이를 503 과 `Retry-After` 15초(`INGEST_RETRY_AFTER_SECONDS`)로 소비앱에 돌려보냅니다. 같은 문서가 돌고 있으면 기다리지 않고 바쁨입니다. 503 이 이어지는 것은 글이 많이 들어온다는 뜻이고 장애가 아닙니다. 검색은 차례와 상관없이 돕니다. 동시 수를 올리면 메모리가 함께 늘어 6GB 를 넘길 수 있습니다. 지식소스 동기화는 바쁨이면 한 건에 30분(`RAG_INGEST_BUSY_WAIT_MAX_SECONDS`)까지 기다렸다 다시 넣습니다
+- **점검**: `docker compose logs rag-pipeline`, api 기록의 `Connected to RAG Pipeline MCP Server`(기동 때) 또는 `Reconnected to RAG Pipeline MCP Server`(다시 붙음)와 `Registered N MCP tool(s)`. 찾기나 글 넣기가 503 「RAG sidecar is connecting. Retry shortly.」 이면 api 가 아직 사이드카에 붙지 못한 것입니다. 이때 api 는 다른 임베딩(OpenAI)으로 대신 찾거나 넣지 않으므로 잠시 뒤 다시 시도하면 됩니다. rag-pipeline 이 healthy 인지 보고, api 는 60초마다 핑을 보내 30초 안에 답이 없을 때만 다시 연결합니다(CR-248). healthy 뒤 60초가 지나도 api 기록에 `still unavailable` 이 이어지면 주소(`RAG_MCP_URL`)와 망을 봅니다. api 를 다시 만들 필요는 없습니다(CR-243).
 
 ### 2-11. 음성 합성 맥 엔진 운영 [CR-165]
 
@@ -2674,6 +2675,7 @@ psql -U platform -h localhost -p 5432 aimbase_master \
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.62.1 | 2026-12-15 | **CR-248 문서 검색 서버 글 넣기 차례** (§ 문서 검색 서버). 글을 한 번에 한 건만 넣고 바쁨은 503 과 `Retry-After`, 환경변수 `INGEST_MAX_CONCURRENCY`, `INGEST_WAIT_SECONDS`, `INGEST_RETRY_AFTER_SECONDS`. 연결 확인을 핑으로 바꿈 |
 | v3.62.0 | 2026-12-15 | **CR-247 회의 듣기와 맥 구간 암호화** (§ 2-27). 회의 듣기 런타임 설정 14개(마스터 V102), 맥 받아쓰기 서버와 음성 엔진의 TLS 포트(8292, 8392)와 연결 config `tls_cert_sha256`, 회의 경로 nginx 설정 |
 | v3.61.1 | 2026-12-14 | **CR-240 문서 검색 서버 올리기 안내 보정** (§ 2-10). 이미지를 다시 만들 때 손으로 하던 도커 디스크 확인과 빌드 캐시 삭제 안내를 배포 스크립트의 자동 확인(CR-242)으로 바꿨습니다 |
 | v3.61.0 | 2026-12-13 | **CR-245 회사 시스템 연결 끄기와 다시 켜기** (§ 3-1). 연결 작업 표에 끄기, 다시 켜기. 회사 시스템 DB 연결의 꺼짐 동작과 감사 기록 |

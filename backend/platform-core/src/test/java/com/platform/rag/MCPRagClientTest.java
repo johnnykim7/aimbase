@@ -72,62 +72,35 @@ class MCPRagClientTest {
     }
 
     @Test
-    void maintainConnection_whenNotConnected_reconnectsAndRegistersTools() {
-        when(mcpServerClient.isInitialized()).thenReturn(false, true);
+    void maintainConnection_whenNotConnected_reconnectsAndRegistersToolsOnce() {
+        when(mcpServerClient.reconnectIfDead()).thenReturn(true, false);
         when(mcpServerClient.discoverTools()).thenReturn(List.of());
 
         client.maintainConnection();
+        client.maintainConnection();
 
-        verify(mcpServerClient).reconnect();
-        verify(mcpServerClient).discoverTools();
+        verify(mcpServerClient, times(2)).reconnectIfDead();
+        verify(mcpServerClient, times(1)).discoverTools();
         verify(mcpServerClient, never()).callTool(any(), any());
     }
 
     @Test
     void maintainConnection_whenSidecarStillDown_retriesLaterWithoutRegistering() {
-        when(mcpServerClient.isInitialized()).thenReturn(false);
-        doThrow(new RuntimeException("Connection refused")).when(mcpServerClient).reconnect();
+        when(mcpServerClient.reconnectIfDead()).thenThrow(new RuntimeException("Connection refused"));
 
         client.maintainConnection();
 
-        verify(mcpServerClient).reconnect();
         verify(mcpServerClient, never()).discoverTools();
     }
 
     @Test
-    void maintainConnection_whenConnectedAndRegistered_onlyPings() throws Exception {
-        markToolsRegistered();
-        when(mcpServerClient.callTool(eq("list_document_formats"), any())).thenReturn("{}");
+    void ingestDocument_whenSidecarIsBusy_tellsWhenToRetry() {
+        when(mcpServerClient.callTool(eq("ingest_document"), any())).thenReturn(
+                "{\"success\": false, \"busy\": true, \"retry_after_seconds\": 15, \"chunks_created\": 0}");
 
-        client.maintainConnection();
-
-        verify(mcpServerClient).callTool(eq("list_document_formats"), any());
-        verify(mcpServerClient, never()).reconnect();
-        verify(mcpServerClient, never()).discoverTools();
-    }
-
-    @Test
-    void maintainConnection_registersToolsOnceAfterReconnect() {
-        when(mcpServerClient.isInitialized()).thenReturn(false, true, true);
-        when(mcpServerClient.discoverTools()).thenReturn(List.of());
-        when(mcpServerClient.callTool(eq("list_document_formats"), any())).thenReturn("{}");
-
-        client.maintainConnection();
-        client.maintainConnection();
-
-        verify(mcpServerClient, times(1)).reconnect();
-        verify(mcpServerClient, times(1)).discoverTools();
-    }
-
-    @Test
-    void maintainConnection_whenPingFails_doesNotThrow() throws Exception {
-        markToolsRegistered();
-        when(mcpServerClient.callTool(eq("list_document_formats"), any()))
-                .thenThrow(new RuntimeException("session terminated"));
-
-        client.maintainConnection();
-
-        verify(mcpServerClient, never()).reconnect();
+        assertThatThrownBy(() -> client.ingestDocument("src-1", "본문", "doc-1", "fixed", null, null))
+                .isInstanceOfSatisfying(RagIngestBusyException.class,
+                        e -> assertThat(e.getRetryAfterSeconds()).isEqualTo(15));
     }
 
     @Test

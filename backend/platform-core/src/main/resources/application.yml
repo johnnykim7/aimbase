@@ -87,6 +87,9 @@ rag:
     healthcheck:
       interval-ms: ${RAG_MCP_HEALTHCHECK_INTERVAL_MS:60000}
       initial-delay-ms: ${RAG_MCP_HEALTHCHECK_INITIAL_DELAY_MS:90000}
+  ingest:
+    # 동기화 한 건이 검색 서버의 차례를 기다리는 시간의 끝(초)
+    busy-wait-max-seconds: ${RAG_INGEST_BUSY_WAIT_MAX_SECONDS:1800}
 
 # ─── Safety MCP 설정 (PII Detection, Sprint 16) ──────────────────────
 safety:

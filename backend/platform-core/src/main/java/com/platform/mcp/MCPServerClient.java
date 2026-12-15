@@ -7,22 +7,29 @@ import io.modelcontextprotocol.client.transport.HttpClientSseClientTransport;
 import io.modelcontextprotocol.client.transport.HttpClientStreamableHttpTransport;
 import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.spec.McpClientTransport;
+import io.modelcontextprotocol.spec.McpError;
 import io.modelcontextprotocol.spec.McpSchema;
+import io.modelcontextprotocol.spec.McpTransportException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.http.HttpRequest;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.stream.Collectors;
 
 /**
  * 단일 MCP 서버와의 연결을 관리하는 클라이언트.
  *
- * MCP Java SDK 0.10.0 사용.
+ * MCP Java SDK 2.1.0 사용. 2.0.x 는 SSE 유지 신호가 쌓이면 응답을 더 읽지 않아 쓸 수 없다(CR-248).
  * 현재 지원 transport: http/sse
  * - "http", "sse" → HttpClientSseClientTransport
  */
@@ -34,7 +41,9 @@ public class MCPServerClient implements AutoCloseable {
     /** CR-124: true 면 Streamable HTTP, false 면 기존 SSE. */
     private final boolean streamable;
     // SSE 세션 무효화(사이드카 재기동 등) 시 reconnect 로 교체하므로 final 아님.
-    private McpSyncClient client;
+    private volatile McpSyncClient client;
+    /** 끊긴 것을 확인하고 닫은 연결. 새 연결로 바뀌기 전에 온 호출이 이 연결을 쓰지 않게 한다. */
+    private volatile McpSyncClient closedAsLost;
     // 호출자가 락 없이 읽어 연결 여부를 판단한다(MCPRagClient.isAvailable, 재연결 주기 작업).
     private volatile boolean initialized = false;
 
@@ -62,6 +71,14 @@ public class MCPServerClient implements AutoCloseable {
 
     /** 기본 requestTimeout 30초. 문서 파싱처럼 오래 걸리는 호출은 아래 오버로드로 상향한다. */
     private static final int DEFAULT_REQUEST_TIMEOUT_SECONDS = 30;
+
+    /** 핑에 이 시간 안에 답이 없으면 끊긴 연결로 본다. 서버가 바빠 늦게 답하는 때를 끊김으로 보지 않을 만큼 둔다. */
+    private static final int PING_TIMEOUT_SECONDS = 30;
+
+    /** 다시 연결하는 동안 새 호출이 기다리는 시간. 넘으면 쌓아 두지 않고 나중에 다시 보내라고 답한다. */
+    private static final int SESSION_WAIT_SECONDS = 15;
+
+    private static final int RETRY_AFTER_SECONDS = 30;
 
     public MCPServerClient(String serverId, String transport, Map<String, Object> config) {
         this(serverId, transport, config, DEFAULT_REQUEST_TIMEOUT_SECONDS);
@@ -139,25 +156,73 @@ public class MCPServerClient implements AutoCloseable {
     }
 
     /**
-     * SSE 세션 무효화(사이드카 재기동 등) 시 client 를 닫고 새로 만들어 재초기화.
-     * 죽은 session_id 로 보낸 POST 가 404("Could not find session") 를 받아도 SDK 가 이를
-     * 응답으로 전파하지 못해 requestTimeout 풀타임아웃이 나는 문제를 해소한다.
+     * 연결이 없거나 핑에 답하지 않으면 새로 연결한다. 핑은 도구 호출과 달리 서버가 바빠도 바로 답하므로, 답이 없으면
+     * 연결이 끊긴 것이다.
+     *
+     * @return 새로 연결했으면 true
      */
-    public void reconnect() {
-        // 세션 교체 = write 락(배타). 진행 중인 read 호출이 다 빠질 때까지 대기 후 교체.
+    public boolean reconnectIfDead() {
+        McpSyncClient checked = client;
+        if (initialized && isAlive(checked)) {
+            return false;
+        }
+        closeLost(checked);
+        reconnectUnlessReplaced(checked);
+        return true;
+    }
+
+    /**
+     * 끊긴 연결을 바로 닫는다. 그 연결로 답을 기다리던 호출이 제한 시간까지 붙잡고 있으면 새 연결도 그만큼 늦어진다.
+     */
+    private void closeLost(McpSyncClient lost) {
+        if (client != lost || closedAsLost == lost) {
+            return;
+        }
+        closedAsLost = lost;
+        closeQuietly(lost);
+    }
+
+    private void closeQuietly(McpSyncClient target) {
+        try {
+            target.close();
+        } catch (Exception e) {
+            log.warn("MCP server '{}' error closing stale client: {}", serverId, e.getMessage());
+        }
+    }
+
+    /**
+     * failed 를 닫고 새 client 로 다시 초기화한다. 다른 호출이 이미 새로 연결했으면 그 연결을 쓴다.
+     * 세션 교체는 write 락(배타)이라 진행 중인 read 호출이 다 빠진 뒤에 일어난다.
+     */
+    private void reconnectUnlessReplaced(McpSyncClient failed) {
         sessionLock.writeLock().lock();
         try {
-            try {
-                if (client != null) client.close();
-            } catch (Exception e) {
-                log.warn("MCP server '{}' reconnect: error closing stale client: {}", serverId, e.getMessage());
+            if (client != failed) {
+                return;
             }
+            closeQuietly(failed);
             this.client = buildClient();
             this.initialized = false;
             connectLocked();
-            log.info("MCP server '{}' reconnected (new SSE session)", serverId);
+            log.info("MCP server '{}' reconnected (new session)", serverId);
         } finally {
             sessionLock.writeLock().unlock();
+        }
+    }
+
+    private boolean isAlive(McpSyncClient target) {
+        try {
+            CompletableFuture.runAsync(target::ping, Thread::startVirtualThread)
+                    .get(PING_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            return true;
+        } catch (ExecutionException e) {
+            // 핑을 모르는 서버도 오류로 답했으면 연결은 살아 있다
+            return e.getCause() instanceof McpError;
+        } catch (TimeoutException e) {
+            return false;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
         }
     }
 
@@ -288,24 +353,39 @@ public class MCPServerClient implements AutoCloseable {
 
     /**
      * MCP 서버에서 특정 도구 실행.
+     *
+     * <p>보내지 못한 요청(서버 재기동으로 없어진 세션, 연결 거부)은 다시 연결해 한 번 더 보낸다. 제한 시간 안에 답이
+     * 없는 요청은 다시 보내지 않는다(CR-248). 서버에서 돌고 있을 수 있어 다시 보내면 같은 일이 겹쳐 쌓인다.</p>
+     *
      * @param toolName 도구 이름
      * @param input    도구 입력 파라미터
      * @return 실행 결과 문자열
+     * @throws MCPToolTimeoutException 제한 시간 안에 답이 없음
+     * @throws RetryLaterException     다시 연결하는 중이라 보내지 않았거나, 도는 중에 연결이 끊김
      */
     public String callTool(String toolName, Map<String, Object> input) {
         ensureConnected();
+        McpSyncClient used = acquireSession();
         McpSchema.CallToolResult result;
         try {
             // 정상 경로 = read 락(동시 호출 허용, 서로 안 막음 — 렌더 N개 병렬 유지).
-            result = callToolRead(toolName, input);
+            result = callAndRelease(used, toolName, input);
+        } catch (MCPToolTimeoutException e) {
+            // 부른 쪽은 이미 제한 시간을 다 기다렸으므로 연결 확인은 뒤에서 한다
+            Thread.startVirtualThread(this::reconnectQuietlyIfDead);
+            throw e;
         } catch (Exception e) {
-            // 죽은 SSE 세션(사이드카 재기동 등)에 걸리면 requestTimeout 풀타임아웃/IO 예외가 난다.
             // ★read 락을 잡은 채 reconnect(write 락)를 호출하면 업그레이드 deadlock → 반드시 read 락이
-            //   풀린 상태에서 reconnect 한다(callToolRead 의 finally 가 read 락 해제 후 여기 도달).
-            //   reconnect 는 write 락이라, 진행 중인 다른 read 호출이 다 빠질 때까지 기다려 race 없이 교체.
+            //   풀린 상태에서 reconnect 한다(callAndRelease 의 finally 가 read 락 해제 후 여기 도달).
+            if (isSendFailure(e)) {
+                closeLost(used);
+            } else if (client != used || closedAsLost == used) {
+                throw new RetryLaterException("Connection to MCP server '" + serverId + "' was lost while '"
+                        + toolName + "' was running. Retry shortly.", RETRY_AFTER_SECONDS);
+            }
             log.warn("MCP tool '{}' call failed ({}), reconnecting and retrying once", toolName, e.getMessage());
-            reconnect();
-            result = callToolRead(toolName, input);
+            reconnectUnlessReplaced(used);
+            result = callAndRelease(acquireSession(), toolName, input);
         }
 
         String text = extractText(result);
@@ -330,13 +410,68 @@ public class MCPServerClient implements AutoCloseable {
                 .collect(Collectors.joining("\n"));
     }
 
-    /** read 락 하에 단일 callTool 실행. 락은 호출 동안만 잡고 finally 에서 해제(reconnect 업그레이드 회피). */
-    private McpSchema.CallToolResult callToolRead(String toolName, Map<String, Object> input) {
-        sessionLock.readLock().lock();
+    /**
+     * read 락을 잡고 지금 연결을 돌려준다. 다시 연결하는 동안 호출이 쌓였다가 한꺼번에 나가지 않게 기다리는 시간에
+     * 끝을 둔다.
+     */
+    private McpSyncClient acquireSession() {
+        boolean locked = false;
         try {
-            return client.callTool(new McpSchema.CallToolRequest(toolName, input));
+            locked = sessionLock.readLock().tryLock(SESSION_WAIT_SECONDS, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        if (!locked) {
+            throw new RetryLaterException("MCP server '" + serverId + "' is reconnecting. Retry shortly.",
+                    RETRY_AFTER_SECONDS);
+        }
+        return client;
+    }
+
+    /** {@link #acquireSession()} 으로 잡은 연결에서 도구를 한 번 부르고 read 락을 푼다(reconnect 업그레이드 회피). */
+    private McpSchema.CallToolResult callAndRelease(McpSyncClient session, String toolName, Map<String, Object> input) {
+        try {
+            if (session == closedAsLost) {
+                throw new McpTransportException("connection is closed");
+            }
+            return session.callTool(new McpSchema.CallToolRequest(toolName, input));
+        } catch (RuntimeException e) {
+            if (isRequestTimeout(e)) {
+                throw new MCPToolTimeoutException(toolName, requestTimeoutSeconds, e);
+            }
+            throw e;
         } finally {
             sessionLock.readLock().unlock();
+        }
+    }
+
+    /** 요청이 서버에 닿지 못한 실패(없어진 세션의 404, 연결 거부). */
+    private static boolean isSendFailure(Throwable e) {
+        for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+            if (cause instanceof McpTransportException || cause instanceof IOException) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** SDK 는 requestTimeout 을 넘기면 TimeoutException 을 감싸 던진다. 연결 실패(ConnectException 등)와 구분한다. */
+    private static boolean isRequestTimeout(Throwable e) {
+        for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+            if (cause instanceof TimeoutException) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void reconnectQuietlyIfDead() {
+        try {
+            if (reconnectIfDead()) {
+                log.warn("MCP server '{}' did not answer a ping after a timed out call, reconnected", serverId);
+            }
+        } catch (Exception e) {
+            log.warn("MCP server '{}' reconnect failed: {}", serverId, e.getMessage());
         }
     }
 
