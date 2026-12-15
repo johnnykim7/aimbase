@@ -62,68 +62,53 @@ def get_connection() -> psycopg.Connection:
     return conn
 
 
-def store_embeddings(
+def replace_embeddings(
     source_id: str,
+    document_id: str,
     chunks: list[dict],
-    vectors: list[list[float]],
-    document_id: str = "",
+    vectors: list,
+    replace_source: bool = False,
 ) -> int:
-    """Store chunk embeddings into the embeddings table.
+    """Swap a document's chunks for new ones in one transaction. Returns deleted count.
 
-    Returns the number of rows inserted.
+    Readers see either the old chunks or the new ones, and a failure leaves the
+    old ones in place. With replace_source every document of the source is removed.
     """
+    now = datetime.now(timezone.utc)
+    rows = [
+        (
+            str(uuid.uuid4()),
+            source_id,
+            document_id,
+            index,
+            chunk["content"],
+            vector,
+            json.dumps(chunk.get("metadata", {})),
+            now,
+        )
+        for index, (chunk, vector) in enumerate(zip(chunks, vectors, strict=True))
+    ]
     conn = get_connection()
     try:
-        with conn.cursor() as cur:
-            rows = []
-            for i, (chunk, vector) in enumerate(zip(chunks, vectors)):
-                rows.append((
-                    str(uuid.uuid4()),
-                    source_id,
-                    document_id or source_id,
-                    i,
-                    chunk["content"],
-                    vector,
-                    json.dumps(chunk.get("metadata", {})),
-                    datetime.now(timezone.utc),
-                ))
-
-            cur.executemany(
-                """
-                INSERT INTO embeddings (id, source_id, document_id, chunk_index,
-                                        content, embedding, metadata, created_at)
-                VALUES (%s, %s, %s, %s, %s, %s::vector, %s::jsonb, %s)
-                """,
-                rows,
-            )
-        return len(rows)
-    finally:
-        conn.close()
-
-
-def delete_embeddings_by_source(source_id: str) -> int:
-    """Delete existing embeddings for a source. Returns deleted count."""
-    conn = get_connection()
-    try:
-        with conn.cursor() as cur:
-            cur.execute(
-                "DELETE FROM embeddings WHERE source_id = %s", (source_id,)
-            )
-            return cur.rowcount
-    finally:
-        conn.close()
-
-
-def delete_embeddings_by_document(source_id: str, document_id: str) -> int:
-    """Delete existing embeddings of one document within a source. Returns deleted count."""
-    conn = get_connection()
-    try:
-        with conn.cursor() as cur:
-            cur.execute(
-                "DELETE FROM embeddings WHERE source_id = %s AND document_id = %s",
-                (source_id, document_id),
-            )
-            return cur.rowcount
+        with conn.transaction(), conn.cursor() as cur:
+            if replace_source:
+                cur.execute("DELETE FROM embeddings WHERE source_id = %s", (source_id,))
+            else:
+                cur.execute(
+                    "DELETE FROM embeddings WHERE source_id = %s AND document_id = %s",
+                    (source_id, document_id),
+                )
+            deleted = cur.rowcount
+            if rows:
+                cur.executemany(
+                    """
+                    INSERT INTO embeddings (id, source_id, document_id, chunk_index,
+                                            content, embedding, metadata, created_at)
+                    VALUES (%s, %s, %s, %s, %s, %s::vector, %s::jsonb, %s)
+                    """,
+                    rows,
+                )
+        return deleted
     finally:
         conn.close()
 

@@ -24,6 +24,11 @@ class Settings:
     # Reranking
     DEFAULT_RERANK_MODEL: str = os.getenv("DEFAULT_RERANK_MODEL", "cross-encoder/ms-marco-MiniLM-L-6-v2")
 
+    # Ingest turn-taking (BIZ-369)
+    INGEST_MAX_CONCURRENCY: int = int(os.getenv("INGEST_MAX_CONCURRENCY", "1"))
+    INGEST_WAIT_SECONDS: float = float(os.getenv("INGEST_WAIT_SECONDS", "20"))
+    INGEST_RETRY_AFTER_SECONDS: int = int(os.getenv("INGEST_RETRY_AFTER_SECONDS", "15"))
+
     # Server
     MCP_HOST: str = os.getenv("MCP_HOST", "0.0.0.0")
     MCP_PORT: int = int(os.getenv("MCP_PORT", "8002"))
