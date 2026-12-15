@@ -154,7 +154,7 @@ public class MeetingRelayHandler extends AbstractWebSocketHandler {
         return (Relay) session.getAttributes().get(ATTR_RELAY);
     }
 
-    /** 닫을 때 함께 보내는 까닭. 소비앱과 맞춘 오류 이름이다(T3-2). */
+    /** 닫을 때 함께 보내는 이유. 소비앱과 맞춘 오류 이름이다(T3-2). */
     static String closeText(int code) {
         return switch (code) {
             case CLOSE_START_INVALID -> "start_invalid";
@@ -211,7 +211,7 @@ public class MeetingRelayHandler extends AbstractWebSocketHandler {
             this.key = key;
         }
 
-        /** 소리가 없다는 까닭으로는 닫지 않는다. ping 에 답도 없고 글과 소리도 없을 때만 끊긴 것으로 본다. */
+        /** 소리가 없다는 이유로는 닫지 않는다. ping 에 답도 없고 글과 소리도 없을 때만 끊긴 것으로 본다. */
         void begin() {
             long every = settings.pingInterval().toMillis();
             pingTask = timers.scheduleAtFixedRate(this::heartbeat, every, every, TimeUnit.MILLISECONDS);

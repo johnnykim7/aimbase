@@ -38,7 +38,7 @@ _speech_timestamps = None
 
 
 class EnrollError(Exception):
-    """특징값 만들기를 거절하는 까닭. code 는 그대로 소비앱에 간다."""
+    """특징값 만들기를 거절하는 이유. code 는 그대로 소비앱에 간다."""
 
     def __init__(self, code: str):
         super().__init__(code)

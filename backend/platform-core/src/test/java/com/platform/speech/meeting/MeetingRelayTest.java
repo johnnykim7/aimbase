@@ -385,7 +385,7 @@ class MeetingRelayTest {
     // ---- TC-MTG-006 감사 기록 ----
 
     @Test
-    @DisplayName("TC-MTG-006 MEETING_STREAM 에 회의 번호, 이은 시간, 소리 바이트, 목소리 수, 끝난 까닭만 남긴다")
+    @DisplayName("TC-MTG-006 MEETING_STREAM 에 회의 번호, 이은 시간, 소리 바이트, 목소리 수, 끝난 이유만 남긴다")
     @SuppressWarnings("unchecked")
     void audits() throws Exception {
         Ws ws = connect("t1", "m1");
