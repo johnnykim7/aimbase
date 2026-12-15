@@ -205,7 +205,7 @@ def test_lane_runs_one_at_a_time():
     assert lane.LANE._max_workers == 1 and lane.BATCH is not lane.LANE
 
 
-# TC-MTG-015
+# TC-MTG-016
 class _Stdout:
     """FFmpeg 출력 흉내. 조각 크기가 들쭉날쭉하다."""
 
