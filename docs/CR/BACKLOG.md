@@ -233,7 +233,7 @@ LexFlow 화면이 실행 상태를 보고 진행 표시를 하면 끝나지 않�
 
 **처리**
 
-2026-12-15 20:05 개발기 FlowGuard(59.8.160.12:8180) AIMBASE 영역 45 에 IT-45-001 ~ 010 으로 저장했다. 거부됐던 주소는 맥 FlowGuard(localhost:8180)였다. 서버 주소는 `tools/testbook/testbook.flowguard.json` 에 있다.
+2026-12-15 19:57 개발기 FlowGuard(59.8.160.12:8180) AIMBASE 영역 45 에 IT-45-001 ~ 010 으로 저장했다. 거부됐던 주소는 맥 FlowGuard(localhost:8180)였다. 서버 주소는 `tools/testbook/testbook.flowguard.json` 에 있다.
 
 ## BL-014 · 맥 받아쓰기 서버와 음성 엔진의 평문 포트가 열려 있다
 
