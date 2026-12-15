@@ -1,7 +1,7 @@
 # lightning-whisper-mlx 0.0.10 의 lightning_whisper_mlx/transcribe.py 사본(MIT).
 # 라이브러리는 30초 창마다 소리 없음 확률, 평균 로그확률, 압축비를 계산하고도 결과 구간에
 # 시작, 끝, 글만 담아 밖에서 꺼낼 길이 없다. 지어낸 글을 거르려면 그 값이 필요해(CR-160)
-# 구간에 값을 넷째 칸으로 붙이는 줄만 바꿨다. 나머지는 원본과 같다.
+# 구간에 값을 넷째 칸으로 붙이는 줄과 log_mel_spectrogram 을 가져오는 자리만 바꿨다. 나머지는 원본과 같다.
 # Copyright © 2023 Apple Inc.
 
 import sys
@@ -19,13 +19,15 @@ from lightning_whisper_mlx.audio import (
     N_FRAMES,
     N_SAMPLES,
     SAMPLE_RATE,
-    log_mel_spectrogram,
     pad_or_trim,
 )
 from lightning_whisper_mlx.decoding import DecodingOptions, DecodingResult
 from lightning_whisper_mlx.load_models import load_model
 from lightning_whisper_mlx.timing import add_word_timestamps
 from lightning_whisper_mlx.tokenizer import LANGUAGES, get_tokenizer
+# lightning 쪽 함수는 프로세스 전체의 기본 장치를 CPU 로 바꿨다가 되돌린다. 읽지 못하는 파일이 오면
+# 되돌리지 못해 그 뒤의 모든 추론이 다시 띄울 때까지 CPU 로 돈다(CR-251). 계산이 같고 장치를 건드리지 않는 쪽을 쓴다.
+from mlx_whisper.audio import log_mel_spectrogram
 
 
 def _format_timestamp(seconds: float):
