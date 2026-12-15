@@ -10,14 +10,21 @@
 """
 
 import asyncio
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 LANE = ThreadPoolExecutor(max_workers=1, thread_name_prefix="infer")
 BATCH = ThreadPoolExecutor(max_workers=1, thread_name_prefix="batch")
 
+_last_used = float("-inf")
+
 
 async def run(fn, *args):
-    return await asyncio.get_running_loop().run_in_executor(LANE, fn, *args)
+    global _last_used
+    try:
+        return await asyncio.get_running_loop().run_in_executor(LANE, fn, *args)
+    finally:
+        _last_used = time.monotonic()
 
 
 async def run_batch(fn, *args):
@@ -27,3 +34,8 @@ async def run_batch(fn, *args):
 def waiting() -> int:
     """추론 줄에서 차례를 기다리는 일 수."""
     return LANE._work_queue.qsize()
+
+
+def idle_seconds() -> float:
+    """추론 줄을 마지막으로 쓴 뒤 지난 시간."""
+    return time.monotonic() - _last_used
