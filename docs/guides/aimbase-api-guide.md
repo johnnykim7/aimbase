@@ -1,6 +1,6 @@
 # Aimbase REST API 통합 가이드
 
-> **v3.57.1** | 2026-12-15 | Aimbase v8.18.0 기준
+> **v3.57.2** | 2026-12-16 | Aimbase v8.18.0 기준
 
 Swagger만으로는 알 수 없는 시나리오별 흐름, 파라미터 조합, 주의사항을 다룹니다.
 
@@ -3906,7 +3906,7 @@ curl -X POST /api/v1/connections/{id}/enable  -H "X-API-Key: $KEY" -H "X-Tenant-
 | 2 | `GET /api/v1/app-tenants` | 200 목록 | - |
 | 3 | `GET /api/v1/app-tenants/{id}` | 200 한 줄 | 404 |
 | 4 | `POST /api/v1/app-tenants/{id}/suspend` | 200 `status: "suspended"` | 404 |
-| 5 | `POST /api/v1/app-tenants/{id}/activate` | 200 `status: "active"` | 404 |
+| 5 | `POST /api/v1/app-tenants/{id}/activate` | 200 `status: "active"`. 정지한 동안 나온 DB 판을 올린 뒤 켭니다 | 404, 500(회사 DB 에 연결하지 못함. 회사는 정지 그대로이고 같은 요청을 다시 보냅니다) |
 | 6 | `DELETE /api/v1/app-tenants/{id}` | 204. 테넌트 DB, 구독, 키, 공용 실행기의 회사 계정 폴더를 지웁니다 | 404 |
 | 7 | `POST /api/v1/app-tenants/{id}/api-keys` `{name, expires_at}` | 201 `{id, name, key, key_prefix, tenant_id, expires_at, created_at}`. `key` 는 이 응답에서 한 번만 | 400, 404 |
 | 8 | `GET /api/v1/app-tenants/{id}/api-keys` | 200 원문 없는 목록 | 404 |
@@ -4084,6 +4084,7 @@ curl -X POST $AIMBASE/api/v1/speech/speaker-embeddings \
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.57.2 | 2026-12-16 | **CR-250 회사 다시 켜기** (§ 43-2). 켜지 못하면 500 이고 회사는 정지 그대로임. 이미 켜진 회사도 DB 연결이 없으면 같은 요청으로 다시 연결함 |
 | v3.57.1 | 2026-12-15 | **CR-248 글 넣기 응답 약속** (§ 2-2, § 5). `ingest-text` 가 바쁨과 다시 연결 중은 503, 시간 초과는 504 로 답하고 `Retry-After` 를 실음. 같은 문서 번호는 새 조각을 다 만든 뒤 한 번에 바꿈. 없는 문서 삭제는 200 과 0 |
 | v3.57.0 | 2026-12-15 | **CR-247 회의 듣기와 목소리 특징값** (§ 45). 웹소켓 `GET /api/v1/speech/meetings/{meeting_id}/stream`(말한 사람 키와 등록 목소리 대조, ping 과 무응답 닫기, 다시 잇기), `POST /api/v1/speech/speaker-embeddings` 추가. 맥 받아쓰기 서버, 음성 엔진 연결에 인증서 지문(`tls_cert_sha256`) |
 | v3.56.0 | 2026-12-13 | **CR-245 회사 시스템 연결 끄기와 다시 켜기** (§ 42-3, § 42-4). `POST /api/v1/connections/{id}/disable`, `/enable` 추가. 끈 연결은 `company_db_query` 가 `CONNECTION_DISABLED` 오류, 연결 시험이 409 `connection_disabled`. 연결 응답에 `enabled`. bp-office 계약 v1.2 |

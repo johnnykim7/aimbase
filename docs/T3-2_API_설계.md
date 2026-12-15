@@ -1,6 +1,6 @@
 # T3-2. API 설계서
 
-> 설계 버전: 7.51 | 최종 수정: 2026-12-15 | 관련 CR: CR-009, CR-010, CR-011, CR-012, CR-014, CR-015, CR-016, CR-017, CR-018, CR-019, CR-021, CR-025, CR-029, CR-031, CR-032, CR-033, CR-035, CR-036, CR-038, CR-147, CR-149, CR-150, CR-154, CR-156, CR-161, CR-164, CR-165, CR-166, CR-167, CR-168, CR-169, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-194, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192, CR-210, CR-212, CR-213, CR-215, CR-217, CR-218, CR-220, CR-219, CR-199, CR-230, CR-233, CR-237, CR-241, CR-245, CR-247, CR-248
+> 설계 버전: 7.52 | 최종 수정: 2026-12-16 | 관련 CR: CR-009, CR-010, CR-011, CR-012, CR-014, CR-015, CR-016, CR-017, CR-018, CR-019, CR-021, CR-025, CR-029, CR-031, CR-032, CR-033, CR-035, CR-036, CR-038, CR-147, CR-149, CR-150, CR-154, CR-156, CR-161, CR-164, CR-165, CR-166, CR-167, CR-168, CR-169, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-194, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192, CR-210, CR-212, CR-213, CR-215, CR-217, CR-218, CR-220, CR-219, CR-199, CR-230, CR-233, CR-237, CR-241, CR-245, CR-247, CR-248, CR-250
 > DEF-001 반영: 모든 POST/PUT 엔드포인트에 요청 스키마(필수/선택 필드, 타입, 예시) 명시
 
 > **프로젝트**: Aimbase
@@ -1441,7 +1441,7 @@ file: (binary) — PDF, DOCX, XLSX, PPTX, CSV, TXT, MD, HTML (최대 50MB)
 | GET | `/platform/tenants/{id}` | 테넌트 상세 조회 (구독+사용량 포함) | 🔒 Super Admin |
 | PUT | `/platform/tenants/{id}` | 테넌트 수정 | 🔒 Super Admin |
 | POST | `/platform/tenants/{id}/suspend` | 테넌트 일시정지 | 🔒 Super Admin |
-| POST | `/platform/tenants/{id}/activate` | 테넌트 재활성화 | 🔒 Super Admin |
+| POST | `/platform/tenants/{id}/activate` | 테넌트 재활성화. 순서와 실패 처리는 `/app-tenants/{id}/activate` 와 같다(BIZ-323, CR-250) | 🔒 Super Admin |
 | DELETE | `/platform/tenants/{id}` | 테넌트 삭제 (디프로비저닝) | 🔒 Super Admin |
 | GET | `/platform/subscriptions` | 구독 목록 조회 | 🔒 Super Admin |
 | PUT | `/platform/subscriptions/{tenantId}` | 구독 수정 (쿼터 변경) | 🔒 Super Admin |
@@ -1526,7 +1526,7 @@ file: (binary) — PDF, DOCX, XLSX, PPTX, CSV, TXT, MD, HTML (최대 50MB)
 | GET | `/platform/apps/{appId}` | App 상세 조회 | 🔒 Super Admin |
 | PUT | `/platform/apps/{appId}` | App 수정 | 🔒 Super Admin |
 | POST | `/platform/apps/{appId}/suspend` | App 일시정지 (하위 테넌트 전체) | 🔒 Super Admin |
-| POST | `/platform/apps/{appId}/activate` | App 활성화 | 🔒 Super Admin |
+| POST | `/platform/apps/{appId}/activate` | App 활성화. App DB 에 연결한 뒤 `active` 로 저장하고, 연결하지 못하면 500 이고 상태는 그대로다(CR-250) | 🔒 Super Admin |
 | DELETE | `/platform/apps/{appId}` | App 삭제 (DB 포함) | 🔒 Super Admin |
 | GET | `/platform/apps/{appId}/tenants` | App 하위 테넌트 목록 | 🔒 Super Admin |
 
@@ -1555,7 +1555,7 @@ file: (binary) — PDF, DOCX, XLSX, PPTX, CSV, TXT, MD, HTML (최대 50MB)
 | GET | `/apps/{appId}/tenants/{tenantId}` | 테넌트 상세 | 🔒 Super Admin |
 | PUT | `/apps/{appId}/tenants/{tenantId}` | 테넌트 수정 | 🔒 Super Admin |
 | POST | `/apps/{appId}/tenants/{tenantId}/suspend` | 테넌트 정지 | 🔒 Super Admin |
-| POST | `/apps/{appId}/tenants/{tenantId}/activate` | 테넌트 활성화 | 🔒 Super Admin |
+| POST | `/apps/{appId}/tenants/{tenantId}/activate` | 테넌트 활성화. 순서와 실패 처리는 `/app-tenants/{id}/activate` 와 같다(BIZ-323, CR-250) | 🔒 Super Admin |
 | DELETE | `/apps/{appId}/tenants/{tenantId}` | 테넌트 삭제 | 🔒 Super Admin |
 
 ### 에이전트 계정 풀 [v3.0, CR-015]
@@ -4492,7 +4492,7 @@ data: {"action_id": "9b1f3c4e-...", "action": "click", "args": {"ref": "e17"}, "
 | 2 | GET | `/api/v1/app-tenants` | - | 200 목록(1 의 칸, `created` 없음) | - |
 | 3 | GET | `/api/v1/app-tenants/{id}` | - | 200 한 줄 | 404 `tenant_not_found` |
 | 4 | POST | `/api/v1/app-tenants/{id}/suspend` | - | 200 `{tenant_id, status: "suspended"}` | 404 |
-| 5 | POST | `/api/v1/app-tenants/{id}/activate` | - | 200 `{tenant_id, status: "active"}` | 404 |
+| 5 | POST | `/api/v1/app-tenants/{id}/activate` | - | 200 `{tenant_id, status: "active"}`. 정지한 동안 나온 테넌트 DB 판을 올린 뒤 켠다. 이미 `active` 인데 DB 연결이 없으면 다시 만든다 | 404, 500(DB 에 연결하지 못하거나 판을 올리지 못함. 상태는 `suspended` 그대로이고 다시 부르면 된다) [CR-250] |
 | 6 | DELETE | `/api/v1/app-tenants/{id}` | - | 204. 먼저 그 소비앱 공용 실행기의 회사 계정 폴더 지우기를 부르고(실패해도 이어 감, 기록) 테넌트 DB, 구독, 테넌트 키(꺼진 키 포함), 사용량 요약, 테넌트 줄을 지운다. 중간에 멈춰 남은 테넌트도 다시 부르면 지운다 | 404 |
 | 7 | POST | `/api/v1/app-tenants/{id}/api-keys` | `{name, expires_at}` | 201 `{id, name, key, key_prefix, tenant_id, expires_at, created_at}`. `key` 는 이때 한 번만 | 400 `name` 없음, 404 |
 | 8 | GET | `/api/v1/app-tenants/{id}/api-keys` | - | 200 `[{id, name, key_prefix, expires_at, last_used_at, created_at}]` | 404 |

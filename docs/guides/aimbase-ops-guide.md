@@ -1,6 +1,6 @@
 # Aimbase 운용 가이드
 
-> **v3.62.4** | 2026-12-16 | Aimbase v8.18.0 기준
+> **v3.62.5** | 2026-12-16 | Aimbase v8.18.0 기준
 
 Aimbase 플랫폼을 운영하기 위한 관리자 가이드입니다.
 소비앱 연동은 [aimbase-api-guide.md](aimbase-api-guide.md)를 참조하세요.
@@ -62,7 +62,7 @@ Aimbase 플랫폼을 운영하기 위한 관리자 가이드입니다.
 | 상세 조회 | `GET /platform/tenants/{id}` | 구독, 사용량 이력 포함 |
 | 수정 | `PUT /platform/tenants/{id}` | 테넌트 정보 변경 |
 | 일시 정지 | `POST /platform/tenants/{id}/suspend` | 접근 차단 (데이터 보존) |
-| 재활성화 | `POST /platform/tenants/{id}/activate` | 정지 해제 |
+| 재활성화 | `POST /platform/tenants/{id}/activate` | 정지 해제. 테넌트 DB 연결과 DB 판 올리기가 끝난 뒤 `active` 가 되고, 실패하면 500 이며 `suspended` 그대로입니다. 원인을 없앤 뒤 같은 요청을 다시 보냅니다 |
 | 삭제 | `DELETE /platform/tenants/{id}` | DB 포함 완전 삭제 (비가역) |
 
 **생성 시 필수 필드**:
@@ -2200,7 +2200,8 @@ CLI(`/mcp/sse`) 경로와 API 어댑터가 모델에 싣는 도구 화이트리�
 
 2. [플랫폼 관리자] 재활성화
    POST /platform/tenants/{id}/activate
-   → 즉시 서비스 재개
+   → 즉시 서비스 재개. 정지한 동안 배포된 DB 판도 이때 올라갑니다
+   → `active` 인데 요청이 503 `Unknown tenant` 이면 같은 요청을 보내 DB 연결을 다시 만듭니다
 ```
 
 ### 시나리오 F: 멀티에이전트 워크플로우 구성 [CR-030]
@@ -2676,6 +2677,7 @@ psql -U platform -h localhost -p 5432 aimbase_master \
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.62.5 | 2026-12-16 | **CR-250 테넌트 재활성화** (§ 테넌트 관리, 시나리오 E). 실패하면 정지 그대로이고, 연결이 없는 `active` 테넌트는 같은 요청으로 다시 연결 |
 | v3.62.4 | 2026-12-16 | **CR-248 운영 실측** (§ 문서 검색 서버). 글 넣기 1,542건을 이어 돌린 최대 사용량 4.0GB |
 | v3.62.3 | 2026-12-15 | **CR-248 쉬는 연결** (§ 문서 검색 서버). 환경변수 `MCP_KEEP_ALIVE_SECONDS`(75) |
 | v3.62.2 | 2026-12-15 | **CR-248 올리는 순서** (§ 문서 검색 서버 「올리기」). CR-248 을 처음 올릴 때는 api 를 먼저 올린다 |
