@@ -1,6 +1,6 @@
 # Aimbase 운용 가이드
 
-> **v3.62.5** | 2026-12-16 | Aimbase v8.18.0 기준
+> **v3.63.0** | 2026-12-16 | Aimbase v8.18.0 기준
 
 Aimbase 플랫폼을 운영하기 위한 관리자 가이드입니다.
 소비앱 연동은 [aimbase-api-guide.md](aimbase-api-guide.md)를 참조하세요.
@@ -618,7 +618,12 @@ ssh -t therecommerce@59.8.160.12 'cd /home/therecommerce/aimbase && bash build/c
 4. `CHAWS_COMMIT=<커밋> ./deploy.sh chaws-agent-bp-office`: 실행기 기록에 `Agent registered successfully: name=cli-runner-bp-office` 가 나오면 된 것
 5. 사람: Claude 계정 1년 토큰 `bootstrap token bp-office <계정>`, Codex 로그인 `bootstrap codex-login bp-office`(둘 다 `ssh -t`. Codex 는 찍힌 주소와 코드를 브라우저에 넣고 ChatGPT 구독 계정으로 로그인한다)
 6. `bootstrap connections bp-office`: 1 의 표. Codex 로그인 파일이 없으면 Codex 연결은 건너뛰고 안내를 찍는다. 로그인 뒤 다시 돌린다
-7. `bootstrap smoke bp-office`: 실행기에서 `postgres:5432` 가 닿는지(비밀번호 없이 포트만), 소비앱 키로 워크플로우와 지식 소스 목록이 200 인지, 두 묶음이 대화에 답하는지
+7. AI 역할 회의와 새 회사 등록 준비 [CR-251]. 모두 다시 불러도 된다
+   - `bootstrap conference bp-office`: 조회 위임 연결 `bp-office-conference-api`, 토큰이 있는 계정마다 `bp-office-conference-<계정>`, 묶음 `bp-office-conference-rr`. 계정에 토큰을 더한 뒤에는 `connections` 와 이 단계를 다시 돌린다
+   - `bootstrap voice bp-office < <JSON 파일>`: 맥 받아쓰기와 음성 합성 연결 `stt-local-mac-001`, `tts-local-mac-001`. 표준 입력은 `{"stt": {"base_url", "api_key", "tls_cert_sha256"}, "tts": {같은 항목}}` 이고, 주소는 TLS 포트(받아쓰기 8292, 음성 합성 8392)다. 키를 명령 인자나 화면에 남기지 않는다
+   - `bootstrap prepare bp-office`: 새 회사 등록에 쓰는 준비 키를 `secrets/bp-office-prepare-key` 에 만들고(bp-office 환경 파일의 `OFFICE_AIMBASE_PREPARE_KEY` 로 옮긴다), `cli-runner-bp-office` 를 공용 실행기로 지정하고, CLI 를 쓸 수 있는 회사를 `*` 로 바꾼다
+   - `bootstrap workflow bp-office < <정의 JSON>`: 작업 정의 하나를 넣거나 고친다
+8. `bootstrap smoke bp-office`: 실행기에서 `postgres:5432` 가 닿는지(비밀번호 없이 포트만), 소비앱 키로 워크플로우와 지식 소스 목록이 200 인지, 두 묶음이 대화에 답하는지
 
 **API 키만 있는 설치 [CR-237]**: Claude 구독 계정 로그인 없이 Claude API 키만 있는 설치(bp-office 설치 묶음 등)는 5 의 1년 토큰 대신 API 키를 실행기 계정 폴더에 넣는다. 실행기는 계정 폴더의 `api-key.json` 을 읽어 CLI 를 그 키로 띄우므로 연결, 묶음, 도구 방식, 서버 도구 통로, 회사 시스템 읽기가 1년 토큰 계정과 같다. 한 계정 폴더에 `oauth-token.json` 과 `api-key.json` 을 함께 두면 실행기가 `cli_account_auth_conflict` 로 거절한다.
 
@@ -630,7 +635,7 @@ GPT 작업(묶음 `-codex`)은 Codex 로그인이 있어야 돈다. Claude API �
 
 빈 Aimbase 에서 처음 세우는 순서: api 기동, `admin`, `tenant`, 실행기 기동, `api-key`, (있으면 `token`, `codex-login`), `connections`, `smoke`. 다시 불러도 이미 된 일은 건너뛴다.
 
-**프로세스 상한**: Claude 프로세스 3(`AIMBASE_RUNNER_MAX_PROCESSES`), Codex 프로세스 2(`AIMBASE_RUNNER_CODEX_MAX_PROCESSES`), 메모리 한도 3GB. 이 실행기만 다시 올릴 때는 `CHAWS_COMMIT=<커밋> ./deploy.sh chaws-agent-bp-office` 를 씁니다.
+**프로세스 상한**: Claude 프로세스 6(`AIMBASE_RUNNER_MAX_PROCESSES`. AI 역할 회의 하나가 최대 4개를 쓰고 2개를 AI 작업과 대화에 남긴다), Codex 프로세스 2(`AIMBASE_RUNNER_CODEX_MAX_PROCESSES`), 메모리 한도 3GB. 이 실행기만 다시 올릴 때는 `CHAWS_COMMIT=<커밋> ./deploy.sh chaws-agent-bp-office` 를 씁니다.
 
 **위젯 공개 주소**: 운영 BO2 CS 상세의 AI 대화는 브라우저가 `https://ai.banpoom.co.kr` 로 직접 붙습니다(`aimbase.banpoom.co.kr` 은 개발기 관리 화면 주소). 서버 nginx 사이트 설정은 `/etc/nginx/sites-available/ai.banpoom.co.kr.conf`, 인증서는 Let's Encrypt(webroot) 이고 기존 certbot 타이머가 갱신합니다. 위젯이 쓰는 두 경로만 통과시키고 나머지는 모두 막습니다.
 
@@ -2677,6 +2682,7 @@ psql -U platform -h localhost -p 5432 aimbase_master \
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.63.0 | 2026-12-16 | **CR-251 bp-office 회의, 음성, 새 회사 준비 설치 단계** (§ 2-10). `chaws-bootstrap.sh` 단계 `conference`, `voice`, `prepare`. bp-office 실행기의 Claude 프로세스 상한 3 을 6 으로 |
 | v3.62.5 | 2026-12-16 | **CR-250 테넌트 재활성화** (§ 테넌트 관리, 시나리오 E). 실패하면 정지 그대로이고, 연결이 없는 `active` 테넌트는 같은 요청으로 다시 연결 |
 | v3.62.4 | 2026-12-16 | **CR-248 운영 실측** (§ 문서 검색 서버). 글 넣기 1,542건을 이어 돌린 최대 사용량 4.0GB |
 | v3.62.3 | 2026-12-15 | **CR-248 쉬는 연결** (§ 문서 검색 서버). 환경변수 `MCP_KEEP_ALIVE_SECONDS`(75) |

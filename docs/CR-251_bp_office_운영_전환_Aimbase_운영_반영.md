@@ -5,7 +5,7 @@
 - 요청: bp-office CR-078(컨타 bp-office-69316)
 - 요청서: bp-office-spr25 `docs/협업/aimbase_요청_CR-078_회의_운영_반영.md`
 - 원본: docs/origins/원본_요구사항_CR251_bp_office_운영_전환_Aimbase_운영_반영_20261216.md
-- 상태: 가 반영함(2026-12-16 16:07), 나 반영함(08:44), 다 승인받음(오늘 21 ~ 22시 반영)
+- 상태: 가 반영함(2026-12-16 16:07), 나 반영함(08:44), 다 반영함(21:00 ~ 21:11)
 
 승인은 세 번에 나눠 받는다. 가, 나는 전환과 상관없이 먼저 할 수 있다.
 
@@ -259,7 +259,7 @@ api 의 망과 Redis 이름(1절)은 이 가지에도 들어 있다. 먼저 올�
 | 6 | 새 판(커밋 4f4308ea)과 고친 맥 받아쓰기 서버를 함께 놓은 회의 듣기. 깨진 녹음을 먼저 넣음 | 하나와 동시에 둘, 세 회의 모두 5마디를 받고 마지막 글까지 옴. 하나일 때 말한 사람 두 명이 갈림. 33초 소리를 34.7초에 마침. 받아쓰기 평균 0.6 ~ 0.8초(2026-12-16 08:52) |
 | 7 | 새 판의 AI 대화 음성 | 받아쓴 글이 맞음. 맥 서버 기록에 키가 남지 않음 |
 
-운영 서버에서의 확인은 반영 뒤 3-6 의 4번에서 한다.
+운영 서버에서 확인한 것은 3-11 에 있다.
 
 ### 3-10. bp-office 교체와 같은 때에 하는 것
 
@@ -276,3 +276,45 @@ CR-080(견적 손익)이 함께 들어가기로 정해지면 입찰 검토 작�
 되돌리기: 앞 판 bp-office 는 이 정의를 부르지 않으므로 bp-office 만 되돌려도 된다. 정의는 그대로 둔다.
 
 CR-080 판은 bp-office develop(cd51a341)에 있고 회의 가지의 것과 같다. 맥 연습 환경에서 이 정의와 `bp-office-conference-minutes` 의 첫 등록과 되풀이 등록이 모두 성공했다. 두 정의가 부르는 묶음 `cli-runner-bp-office-rr` 은 운영에 이미 있는 것이다.
+
+### 3-11. 반영 결과(2026-12-16 21:00 ~ 21:11, 사용자 승인 16:04)
+
+배포한 커밋은 1a683125(PR 35 병합)다. 병합한 파일이 맥에서 시험한 4f4308ea 와 같은 것을 확인하고 올렸다.
+
+| 순번 | 한 일 | 결과 |
+|---|---|---|
+| 1 | 반영 전 조회(21:00) | 서버의 bp-infra 사본에 커밋 안 된 수정 0건(깃에 넣지 않는 환경 파일 백업 20개). 실행 중 작업 0건. 도커 디스크 여유 52GB |
+| 2 | `chaws-init`, `chaws-be` | 21:01:53 에 멈추고 21:02:20 에 떴다. 최대 27초 끊김. V102 적용, 오류 기록 0건 |
+| 3 | `chaws-agent-bp-office` | 21:09:18 에 멈추고 21:09:29 에 다시 등록됐다. 11초 끊김. 동시 실행 상한 6, 회사 계정 폴더 붙음, CLI 버전은 앞 판과 같음 |
+| 4 | `conference` | 연결 `bp-office-conference-api`, `bp-office-conference-work01`, 묶음 `bp-office-conference-rr`. 응답 201 |
+| 5 | `voice` | 연결 `stt-local-mac-001`, `tts-local-mac-001`. 응답 201 |
+| 6 | `prepare` | 준비 키 `secrets/bp-office-prepare-key`, 공용 실행기 지정 응답 200, CLI 를 쓸 수 있는 회사 `*` |
+| 7 | `workflow` | `bp-office-conference-minutes` 첫 등록 응답 201. 정의는 bp-office 회의 가지 54680803 의 것 |
+
+운영에서 자리마다 한 번씩 부른 결과(21:10 ~ 21:11):
+
+| 순번 | 자리 | 결과 |
+|---|---|---|
+| 1 | AI 대화(`cli-runner-bp-office-rr`) | 2.9초에 답함 |
+| 2 | 회의 대화(`bp-office-conference-rr`) | 2.5초에 답함 |
+| 3 | 지식 검색 | 3건, 8.2초 |
+| 4 | AI 작업(`bp-office-conference-minutes`) | 4.1초에 마침. 합의 한 건을 발언 번호와 함께 적음. 실행 번호 352ecc82 |
+| 5 | 녹음 받아쓰기 | 15초 소리를 3.3초에 받아씀 |
+| 6 | 회의 듣기 | 5마디를 받고 마지막 글까지 옴. 말한 사람 두 명이 갈림. 33초 소리를 34.8초에 마침 |
+| 7 | 목소리 특징값 | 0.5초 |
+| 8 | 음성 합성 | 3.8초, 맥 음성 엔진 |
+
+아직 보지 못한 것:
+
+- 회의 대화가 bp-office 자료를 조회하는 것(`bp-office-conference-api`). 운영 bp-office 가 앞 판이라 교체한 뒤에 본다.
+- 새 회사 준비. 준비 키로 회사를 만드는 것은 운영에 회사가 생기므로 부르지 않았다.
+
+되돌리기는 서버 `/home/ubuntu/aimbase` 에서 한다. 앞 compose 는 `deploy-backup/docker-compose.yml.20261216-210059`(본체 앞), `deploy-backup/docker-compose.yml.20261216-210244`(실행기 앞)에 있다.
+
+- 본체: `docker tag aimbase-api:pre-api-20261216-210059 aimbase-api:latest && docker compose up -d --no-deps --force-recreate api`
+- 실행기: `docker tag aimbase-aimbase-agent-bp-office:pre-aimbase-agent-bp-office-20261216-210244 aimbase-aimbase-agent-bp-office:latest && docker compose up -d --no-deps --force-recreate aimbase-agent-bp-office`
+
+남는 것:
+
+- `work02`, `work03` 로그인(3-4). 그때까지 회의와 보고가 `work01` 하나를 같이 쓴다.
+- `bp-office-bid-review` 첫 등록(3-10).
