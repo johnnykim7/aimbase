@@ -235,9 +235,9 @@ api 의 망과 Redis 이름(1절)은 이 가지에도 들어 있다. 먼저 올�
 
 되돌리기: 서버에서 `ACCOUNTS=work01 bash build/chaws-bootstrap.sh connections bp-office`, `ACCOUNTS=work01 bash build/chaws-bootstrap.sh conference bp-office`. 묶음 구성원이 `work01` 하나로 돌아간다.
 
-남는 것: 작업 정의 3개(`bp-office-lead-report`, `bp-office-calendar-conflict`, `bp-office-debate-fact-check`)는 묶음이 아니라 `work01` 연결 `cli-runner-bp-office-001` 을 직접 쓴다. 계정을 더해도 이 셋은 `work01` 한도에 걸리면 멈춘다. 최근 7일에 실패한 Lead 보고 28건이 이 경우다. 회사 자료를 같은 방식으로 조회하는 `bp-office-intake-investigation` 은 이미 묶음을 쓰므로 셋도 묶음으로 바꿀 수 있다. 정의 원본은 bp-office 저장소에 있어 컨타에 올렸다.
+22:47 까지 남아 있던 것(아래에서 고침): 작업 정의 3개(`bp-office-lead-report`, `bp-office-calendar-conflict`, `bp-office-debate-fact-check`)는 묶음이 아니라 `work01` 연결 `cli-runner-bp-office-001` 을 직접 쓴다. 계정을 더해도 이 셋은 `work01` 한도에 걸리면 멈춘다. 최근 7일에 실패한 Lead 보고 28건이 이 경우다. 회사 자료를 같은 방식으로 조회하는 `bp-office-intake-investigation` 은 이미 묶음을 쓰므로 셋도 묶음으로 바꿀 수 있다. 정의 원본은 bp-office 저장소에 있어 컨타에 올렸다.
 
-#### 작업 정의 3개를 묶음으로 바꾸기(사용자 결정 대기)
+#### 작업 정의 3개를 묶음으로 바꾸기(사용자 승인 2026-12-16 22:47, 운영 22:51 반영)
 
 원본 폴더는 bp-office `origin/develop` 과 회의 가지(`origin/feat/SPR-25-conference`)에서 `backend/src/main/resources/aimbase/workflows/`, 지금 운영에 올라간 `origin/main` 에서 `docs/자산/AI_워크플로우/` 다. 세 파일은 세 가지에서 내용이 같고, 운영 Aimbase 에 등록된 단계와도 같다.
 
@@ -252,6 +252,20 @@ api 의 망과 Redis 이름(1절)은 이 가지에도 들어 있다. 먼저 올�
 - 셋 다 `LLM_CALL` 단계라 묶음을 받는다. 한 계정이 한도에 걸리면 다음 계정으로 그 단계를 처음부터 다시 실행한다(`ConnectionGroupSelector`, `LlmCallStepExecutor`).
 - 새 회사도 bp-office 가 같은 이름의 묶음을 만든다(`AimbaseModelConnections.CLAUDE_GROUP`).
 - 개발기 Aimbase 에도 같은 이름의 묶음이 있다. 구성원은 `work01`, `work02`, `work03` 이다(2026-12-16 07:56 조회. 22:37 부터 개발기가 응답하지 않아 다시 보지 못했다).
+
+반영 결과: bp-office develop `b670df2e` 의 세 파일을 앞 정의와 견줘 연결 칸만 달라진 것을 본 뒤 22:51 에 등록했다(세 번 모두 200). 재기동은 없다.
+
+| 순번 | 작업 | 실행 번호 | 결과 | 쓴 계정 |
+|---|---|---|---|---|
+| 1 | `bp-office-lead-report` | acfe2ba2 | 완료, 40.1초, bp-office 표 10개 읽음 | `work01` |
+| 2 | `bp-office-calendar-conflict` | f5702bfd | 완료, 4.0초 | `work02` |
+| 3 | `bp-office-debate-fact-check` | f5906657 | 완료, 8.0초, `staff_directory` 읽음 | `work03` |
+
+한 계정이 한도에 걸렸을 때 다음 계정으로 넘어가는 것은 운영에서 일부러 만들지 않았고 소스로만 보았다.
+
+되돌리기: 서버 `/home/ubuntu/aimbase` 에서 `for w in lead-report calendar-conflict debate-fact-check; do bash build/chaws-bootstrap.sh workflow bp-office < deploy-backup/workflows-cr251-20261216-225123/$w.json; done`
+
+개발기는 22:37 부터 응답하지 않아 등록하지 않았다. 다시 접속되면 같은 파일로 등록한다.
 
 ### 3-5. 동시 실행 상한 6 의 근거
 
@@ -340,7 +354,7 @@ CR-080 판은 bp-office develop(cd51a341)에 있고 회의 가지의 것과 같�
 | 8 | 음성 합성 | 3.8초, 맥 음성 엔진 |
 
 아직 보지 못한 것:
-- `work02`, `work03` 로그인은 22:41 에 묶음까지 반영했다(3-4). 정기 보고 등 작업 정의 3개는 아직 `work01` 만 쓴다(3-4 남는 것).
+- `work02`, `work03` 로그인은 22:41 에 묶음까지 반영했다(3-4). 정기 보고 등 작업 정의 3개도 22:51 에 묶음으로 바꿨다.
 - 회의 대화가 bp-office 자료를 조회하는 것(`bp-office-conference-api`). 운영 bp-office 가 앞 판이라 교체한 뒤에 본다.
 - 새 회사 준비. 준비 키로 회사를 만드는 것은 운영에 회사가 생기므로 부르지 않았다.
 
