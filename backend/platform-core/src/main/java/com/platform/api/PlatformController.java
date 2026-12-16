@@ -237,15 +237,7 @@ public class PlatformController {
         TenantEntity tenant = tenantRepository.findById(id)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Tenant not found: " + id));
 
-        tenant.setStatus("active");
-        tenantRepository.save(tenant);
-
-        // DataSource 다시 등록
-        dataSourceManager.addTenantDataSource(
-            id,
-            tenant.getDbHost(), tenant.getDbPort(), tenant.getDbName(),
-            tenant.getDbUsername(), tenant.getDbPasswordEncrypted()
-        );
+        onboardingService.reactivate(tenant);
 
         return ApiResponse.ok(Map.of("status", "active", "tenantId", id));
     }

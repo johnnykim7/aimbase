@@ -301,7 +301,8 @@ services:
       AIMBASE_RUNNER_DEFAULT_MODEL: "claude-opus-5-5"
       AIMBASE_RUNNER_MAX_WORKERS: "3"
       # 실행기 전체 프로세스 상한(CR-173 14절, CR-210). Claude 하나에 170MB 부터 300MB 라 java 와 합쳐 메모리 한도 안에 둔다.
-      AIMBASE_RUNNER_MAX_PROCESSES: "3"
+      # AI 역할 회의 하나가 최대 4개를 한꺼번에 쓰고, 그동안 AI 작업과 AI 대화가 쓸 2개를 남긴다(CR-251).
+      AIMBASE_RUNNER_MAX_PROCESSES: "6"
       AIMBASE_RUNNER_CODEX_MAX_PROCESSES: "2"
       AIMBASE_RUNNER_TURN_TIMEOUT_SECONDS: "600"
       AIMBASE_RUNNER_SERVER_MCP_BASE_URL: "http://api:8080"
@@ -321,6 +322,8 @@ services:
     volumes:
       - ./claude-accounts-bp-office:/home/appuser/.claude-accounts
       - ./codex-accounts-bp-office:/home/appuser/.codex-accounts
+      # CR-217: 회사마다 따로 두는 계정 폴더. 붙이지 않으면 실행기를 다시 만들 때 회사가 넣은 토큰이 사라진다(CR-251).
+      - ./company-accounts-bp-office:/home/appuser/.company-accounts
       # api 가 같은 폴더를 같은 경로로 붙인다(CR-187).
       - ./workspace-bp-office:/data/workspace-bp-office
     depends_on:

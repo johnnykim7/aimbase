@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.platform.config.PlatformSettingsService;
 import com.platform.domain.ConnectionEntity;
 import com.platform.policy.AuditLogger;
+import com.platform.speech.MacServerTls;
 import com.platform.speech.SttLocalConnections;
 import com.platform.tenant.TenantContext;
 import jakarta.annotation.PreDestroy;
@@ -194,8 +195,16 @@ public class VoiceRelayHandler extends AbstractWebSocketHandler {
                 finish(CLOSE_UPSTREAM, "unavailable");
                 return;
             }
+            String certSha256;
+            try {
+                certSha256 = MacServerTls.fingerprint(cfg, String.valueOf(baseUrl));
+            } catch (MacServerTls.ConfigException e) {
+                log.warn("[CR-247] 받아쓰기 연결의 인증서 지문 설정이 맞지 않습니다: {}, {}", ticket.connectionId(), e.getMessage());
+                finish(CLOSE_UPSTREAM, "unavailable");
+                return;
+            }
             Duration connectTimeout = Duration.ofSeconds(Math.max(1L, settings.getLong(KEY_CONNECT_TIMEOUT, 30L)));
-            streamClient.open(String.valueOf(baseUrl), SttLocalConnections.apiKey(cfg), ticket.sessionId(),
+            streamClient.open(String.valueOf(baseUrl), SttLocalConnections.apiKey(cfg), certSha256, ticket.sessionId(),
                             connectTimeout, this)
                     .whenComplete((stream, error) -> {
                         if (error != null) {

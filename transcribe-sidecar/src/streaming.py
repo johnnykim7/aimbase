@@ -32,6 +32,8 @@ from pathlib import Path
 import numpy as np
 from fastapi import WebSocket, WebSocketDisconnect
 
+import lane
+
 sys.path.insert(0, str(Path(__file__).parent / "vendor"))
 
 log = logging.getLogger("transcribe.stream")
@@ -71,7 +73,8 @@ async def get_asr():
     async with _asr_lock:
         if _asr is None:
             # 올리는 동안 이벤트 루프를 막으면 배치 전사와 /health 까지 멈춘다.
-            _asr = await asyncio.get_running_loop().run_in_executor(None, _load_asr)
+            # 올리며 한 번 추론하므로 추론 줄에 세운다(BIZ-367).
+            _asr = await lane.run(_load_asr)
     return _asr
 
 
@@ -172,8 +175,6 @@ async def handle_stream(websocket: WebSocket, session_id: str):
 
     pcm_buffer = bytearray()
     confirmed = ""
-    loop = asyncio.get_running_loop()
-
     async def decode_loop():
         """
         FFmpeg stdout 에서 PCM 을 읽어 청크 단위로 추론하고 결과를 밀어낸다.
@@ -202,12 +203,12 @@ async def handle_stream(websocket: WebSocket, session_id: str):
                 continue
 
             try:
-                # 추론은 CPU/GPU 를 오래 잡으므로 이벤트 루프를 막지 않게 스레드로 뺀다.
+                # 추론은 이벤트 루프를 막지 않게 추론 줄에서 돈다(BIZ-367).
                 def infer():
                     online.insert_audio_chunk(pcm)
                     return online.process_iter()
 
-                result = await loop.run_in_executor(None, infer)
+                result = await lane.run(infer)
                 text = (result[2] or "").strip()
             except Exception as e:
                 log.warning("[%s] 추론 실패: %s", session_id, e)
@@ -270,7 +271,7 @@ async def handle_stream(websocket: WebSocket, session_id: str):
             return online.finish()
 
         try:
-            tail = ((await loop.run_in_executor(None, finish))[2] or "").strip()
+            tail = ((await lane.run(finish))[2] or "").strip()
             if tail and not _looks_hallucinated(tail):
                 confirmed += (" " if confirmed else "") + tail
             await websocket.send_json({"type": "final", "text": confirmed})

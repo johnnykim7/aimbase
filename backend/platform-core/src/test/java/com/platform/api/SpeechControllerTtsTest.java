@@ -66,7 +66,7 @@ class SpeechControllerTtsTest {
         fakeOpenAi.start();
         String url = "http://127.0.0.1:" + fakeOpenAi.getAddress().getPort() + "/v1/audio/speech";
         TtsVoiceCatalog catalog = new TtsVoiceCatalog(settings);
-        TtsServiceRouter router = new TtsServiceRouter(new LocalTtsService(connectionRepository),
+        TtsServiceRouter router = new TtsServiceRouter(new LocalTtsService(connectionRepository, new com.platform.speech.MacServerTls()),
                 new OpenAiTtsService(connectionRepository, objectMapper, url), catalog, settings);
         controller = new SpeechController(speechService, router, catalog);
     }

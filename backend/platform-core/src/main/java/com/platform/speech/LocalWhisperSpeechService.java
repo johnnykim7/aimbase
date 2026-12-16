@@ -42,18 +42,12 @@ public class LocalWhisperSpeechService implements SpeechService {
     public static final String CONNECTION_TYPE = "stt_local";
 
     private final ConnectionRepository connectionRepository;
-    private final HttpClient httpClient;
+    private final MacServerTls tls;
     private final ObjectMapper objectMapper;
 
-    public LocalWhisperSpeechService(ConnectionRepository connectionRepository) {
+    public LocalWhisperSpeechService(ConnectionRepository connectionRepository, MacServerTls tls) {
         this.connectionRepository = connectionRepository;
-        this.httpClient = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofSeconds(15))
-                // HTTP/1.1 고정 필수. 기본값(HTTP_2)이면 Java 가 h2c 업그레이드를 시도하고,
-                // 사이드카 uvicorn(h11)은 HTTP/1.1 전용이라 업그레이드를 거부하면서
-                // Content-Length 헤더만 남고 본문이 0바이트로 유실된다 → FastAPI 가 422(file 누락).
-                .version(HttpClient.Version.HTTP_1_1)
-                .build();
+        this.tls = tls;
         this.objectMapper = new ObjectMapper();
     }
 
@@ -94,6 +88,13 @@ public class LocalWhisperSpeechService implements SpeechService {
         if (baseUrl == null) {
             throw new SpeechException(SpeechException.ErrorCode.PROVIDER_UNAVAILABLE,
                     "STT 커넥션에 base_url 이 없다: " + conn.getId(), null);
+        }
+        HttpClient httpClient;
+        try {
+            httpClient = tls.client(cfg, baseUrl);
+        } catch (MacServerTls.ConfigException e) {
+            throw new SpeechException(SpeechException.ErrorCode.PROVIDER_UNAVAILABLE,
+                    "STT 커넥션 설정이 맞지 않습니다(" + conn.getId() + "): " + e.getMessage(), null);
         }
         String apiKey = str(cfg.get("api_key"));
         // 사이드카는 fail-closed 로 키를 요구한다. 없으면 호출해봐야 401 이므로 미리 막는다.

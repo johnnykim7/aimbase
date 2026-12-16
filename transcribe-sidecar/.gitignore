@@ -1,4 +1,6 @@
 .env
 .venv/
 mlx_models/
+sb_models/
+certs/
 *.log

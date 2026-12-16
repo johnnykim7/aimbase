@@ -54,7 +54,7 @@ class LocalWhisperSpeechServiceTest {
         server.start();
 
         connectionRepository = mock(ConnectionRepository.class);
-        service = new LocalWhisperSpeechService(connectionRepository);
+        service = new LocalWhisperSpeechService(connectionRepository, new com.platform.speech.MacServerTls());
     }
 
     @AfterEach

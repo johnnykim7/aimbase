@@ -85,6 +85,32 @@ public class AppDataSourceManager {
         return ds;
     }
 
+    /**
+     * 정지했던 App 의 연결을 다시 만든다. 이미 있으면 그대로 둔다.
+     *
+     * <p>비밀번호를 받지 않는다. {@code apps.db_password_encrypted} 는 되돌릴 수 없는 해시라 설정값으로 접속한다.</p>
+     *
+     * @return 이번에 새로 만들었으면 true
+     */
+    public boolean connectIfAbsent(String appId, String host, int port, String dbName, String username) {
+        if (appDataSources.containsKey(appId)) {
+            return false;
+        }
+        Map<String, Object> config = new HashMap<>();
+        config.put("db_host", host);
+        config.put("db_port", port);
+        config.put("db_name", dbName);
+        config.put("db_username", username);
+
+        HikariDataSource ds = createDataSource(config);
+        if (appDataSources.putIfAbsent(appId, ds) != null) {
+            ds.close();
+            return false;
+        }
+        log.info("Reconnected DataSource for app: {}", appId);
+        return true;
+    }
+
     public void removeAppDataSource(String appId) {
         HikariDataSource ds = appDataSources.remove(appId);
         if (ds != null && !ds.isClosed()) {

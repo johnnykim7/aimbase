@@ -27,7 +27,8 @@ public class PlatformSettingsService {
     // CR-147: skills 는 스킬 묶음 상한과 스킬 도구 한도(T3-17 3.11). 여기 없으면 런타임 설정 화면에 안 나온다.
     // CR-191: plan 은 플랜 목록과 플랜별 분당 요청 한도(BIZ-153).
     // CR-196: runner 는 실행기 계정 1년 토큰 만료 알림의 문턱, 수신자, 양식 코드(BIZ-284).
-    private static final Set<String> CATEGORIES = Set.of("orchestrator", "session", "compaction", "widget", "llm", "skills", "chat", "plan", "runner");
+    private static final Set<String> CATEGORIES = Set.of("orchestrator", "session", "compaction", "widget", "llm", "skills", "chat", "plan", "runner",
+            "meeting", "speaker");
 
     private final GlobalConfigRepository configRepository;
     private final AuditLogger auditLogger;

@@ -27,6 +27,20 @@ if ! cmp -s "$TARGET/requirements.lock.txt" "$TARGET/.venv/installed.lock.txt"; 
   cp "$TARGET/requirements.lock.txt" "$TARGET/.venv/installed.lock.txt"
 fi
 
+# 목소리 모델(CR-247)은 설치 때 받아 둔다. 첫 회의 때 받으면 내려받는 동안 회의 연결 대기 시간을 넘겨 끊긴다.
+# 이미 받았으면 내려받지 않고 실행본 sb_models 에 연결만 만든다(run.sh 의 SPEAKER_MODEL_DIR 와 같은 경로).
+(cd "$TARGET" && .venv/bin/python -c "from speechbrain.inference.speaker import EncoderClassifier as E; E.from_hparams(source='speechbrain/spkrec-ecapa-voxceleb', savedir='./sb_models/spkrec-ecapa-voxceleb', run_opts={'device': 'cpu'})" >/dev/null)
+
+# TLS 인증서(CR-247). 자체 서명이고 Aimbase 연결에 지문을 두어 그 인증서만 믿는다(BIZ-368).
+# 다시 만들면 지문이 바뀌어 Aimbase 연결의 tls_cert_sha256 도 바꿔야 하므로 없을 때만 만든다.
+if [ ! -f "$TARGET/certs/cert.pem" ]; then
+  mkdir -p "$TARGET/certs"
+  openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=aimbase-transcribe" \
+    -keyout "$TARGET/certs/key.pem" -out "$TARGET/certs/cert.pem" 2>/dev/null
+  chmod 600 "$TARGET/certs/key.pem"
+fi
+echo "tls_cert_sha256: $(openssl x509 -in "$TARGET/certs/cert.pem" -noout -fingerprint -sha256 | cut -d= -f2 | tr -d : | tr A-F a-f)"
+
 sed "s|__TARGET__|$TARGET|g" "$SRC/deploy/$LABEL.plist" > "$PLIST"
 launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
 # bootout 은 앞 프로세스가 끝나기를 기다리지 않는다. 남아 있는 동안 bootstrap 하면 "Input/output error" 로 실패한다
