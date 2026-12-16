@@ -224,7 +224,18 @@ api 의 망과 Redis 이름(1절)은 이 가지에도 들어 있다. 먼저 올�
 2. 같은 명령을 `work03` 으로 한 번 더 실행한다.
 3. 알려 주면 이 작업 창이 `connections`, `conference` 단계를 다시 실행해 묶음에 더한다. 실행기는 다시 띄우지 않는다.
 
-계정이 하나뿐이어도 나머지 반영은 할 수 있다.
+결과(2026-12-16 22:41): 사용자가 두 계정에 로그인했고(토큰 22:35, 22:39, 기한 2027-12-16) `connections`, `conference` 단계를 다시 실행했다. 실행기와 본체는 다시 띄우지 않았다.
+
+| 순번 | 확인한 것 | 결과 |
+|---|---|---|
+| 1 | 세 계정의 토큰이 서로 다른지 | 서로 다름 |
+| 2 | 묶음 `cli-runner-bp-office-rr`, `bp-office-conference-rr` 구성원 | 둘 다 `work01`, `work02`, `work03` |
+| 3 | 연결 6개를 하나씩 부름 | 모두 200, 2.2 ~ 2.8초 |
+| 4 | 묶음마다 세 번씩 부름 | `work01`, `work02`, `work03` 차례로 쓰임, 2.2 ~ 2.5초 |
+
+되돌리기: 서버에서 `ACCOUNTS=work01 bash build/chaws-bootstrap.sh connections bp-office`, `ACCOUNTS=work01 bash build/chaws-bootstrap.sh conference bp-office`. 묶음 구성원이 `work01` 하나로 돌아간다.
+
+남는 것: 작업 정의 3개(`bp-office-lead-report`, `bp-office-calendar-conflict`, `bp-office-debate-fact-check`)는 묶음이 아니라 `work01` 연결 `cli-runner-bp-office-001` 을 직접 쓴다. 계정을 더해도 이 셋은 `work01` 한도에 걸리면 멈춘다. 최근 7일에 실패한 Lead 보고 28건이 이 경우다. 회사 자료를 같은 방식으로 조회하는 `bp-office-intake-investigation` 은 이미 묶음을 쓰므로 셋도 묶음으로 바꿀 수 있다. 정의 원본은 bp-office 저장소에 있어 컨타에 올렸다.
 
 ### 3-5. 동시 실행 상한 6 의 근거
 
