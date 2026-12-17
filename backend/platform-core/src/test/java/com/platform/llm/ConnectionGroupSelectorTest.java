@@ -138,6 +138,21 @@ class ConnectionGroupSelectorTest {
         }
     }
 
+    /** CR-254 TC-CG-131: Claude 가 API 키를 거절한 멤버는 토큰 실패처럼 빼고 다음 멤버로 넘긴다. */
+    @Test
+    void tc_cg_131_rejectedKeyIsSkipped() {
+        List<String> calls = new ArrayList<>();
+        String used = selector.execute(GROUP, "s1", id -> {
+            calls.add(id);
+            if (id.equals("w01")) throw new RuntimeException("LLM call failed: x",
+                    new RuntimeException("cli_account_key_rejected:/home/appuser/.claude-accounts/api: Invalid API key"));
+            return id;
+        });
+        assertThat(used).isEqualTo("w02");
+        assertThat(calls).containsExactly("w01", "w02");
+        assertThat(selector.getCircuitBreakerState("w01")).isEqualTo("OPEN");
+    }
+
     /** CR-213 TC-CG-126: 모든 멤버가 막히면 묶음 사용 불가이고, 다시 볼 시각은 5분 뒤다. */
     @Test
     void tc_cg_126_allMembersDisabledRetryAfterFiveMinutes() {

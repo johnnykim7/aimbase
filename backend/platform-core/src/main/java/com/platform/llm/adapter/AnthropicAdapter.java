@@ -2,6 +2,7 @@ package com.platform.llm.adapter;
 
 import com.anthropic.client.AnthropicClient;
 import com.anthropic.core.JsonValue;
+import com.anthropic.errors.UnauthorizedException;
 import com.anthropic.helpers.MessageAccumulator;
 import com.anthropic.models.messages.Base64ImageSource;
 import com.anthropic.models.messages.Base64PdfSource;
@@ -10,6 +11,7 @@ import com.anthropic.models.messages.ContentBlock;
 import com.anthropic.models.messages.ContentBlockParam;
 import com.anthropic.models.messages.DocumentBlockParam;
 import com.anthropic.models.messages.ImageBlockParam;
+import com.anthropic.models.messages.Message;
 import com.anthropic.models.messages.MessageCreateParams;
 import com.anthropic.models.messages.MessageParam;
 import com.anthropic.models.messages.Model;
@@ -232,7 +234,12 @@ public class AnthropicAdapter implements LLMAdapter {
                 }
             }
 
-            var response = client.messages().create(builder.build());
+            Message response;
+            try {
+                response = client.messages().create(builder.build());
+            } catch (UnauthorizedException e) {
+                throw ApiKeyRejectedException.ofProvider(getProvider(), e); // CR-254
+            }
             long latencyMs = Instant.now().toEpochMilli() - start;
             return toLLMResponse(response, request.model(), latencyMs);
         });
