@@ -62,6 +62,12 @@ public record ToolContext(
                 connectionId, actorUserId, level, approvalState, workspacePath, dryRun, turnNumber, skillSet);
     }
 
+    /** CR-255: 테넌트만 바꾼 사본. */
+    public ToolContext withTenantId(String tenant) {
+        return new ToolContext(tenant, appId, projectId, sessionId, workflowRunId, stepId, subagentRunId,
+                connectionId, actorUserId, permissionLevel, approvalState, workspacePath, dryRun, turnNumber, skillSet);
+    }
+
     /** CR-147: 스킬 지정만 바꾼 사본. */
     public ToolContext withSkillSet(List<SkillRef> skills) {
         return new ToolContext(tenantId, appId, projectId, sessionId, workflowRunId, stepId, subagentRunId,

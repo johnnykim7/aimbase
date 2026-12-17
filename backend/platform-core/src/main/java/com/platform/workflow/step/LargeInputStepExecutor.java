@@ -785,7 +785,8 @@ public class LargeInputStepExecutor implements StepExecutor {
         Path p = Path.of(rawPath);
         // 상대경로면 작업장 base 기준으로 해석(예: "attachments/x.pdf" → <base>/attachments/x.pdf)
         Path abs = (p.isAbsolute() ? p : base.resolve(p)).toAbsolutePath().normalize();
-        if (!workspaceProperties.isInsideWhitelist(abs)) {
+        String sessionId = context == null ? null : context.sessionId();
+        if (!workspaceProperties.isInsideTenantFolder(abs, TenantContext.getTenantId(), sessionId)) {
             throw new IllegalArgumentException("LARGE_INPUT step '" + step.id()
                     + "': source_file path is outside workspace whitelist: " + abs);
         }

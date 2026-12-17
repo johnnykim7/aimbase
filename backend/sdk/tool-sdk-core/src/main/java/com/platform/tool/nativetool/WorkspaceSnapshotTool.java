@@ -114,7 +114,7 @@ public class WorkspaceSnapshotTool implements EnhancedToolExecutor {
                 }
 
                 String indent = "  ".repeat(currentDepth);
-                if (Files.isDirectory(entry)) {
+                if (Files.isDirectory(entry, LinkOption.NOFOLLOW_LINKS)) {
                     sb.append(indent).append(name).append("/\n");
                     buildTree(root, entry, maxDepth, currentDepth + 1, sb, extCount, fileCount);
                 } else {

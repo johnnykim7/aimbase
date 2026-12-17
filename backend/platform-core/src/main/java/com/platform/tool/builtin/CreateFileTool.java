@@ -196,7 +196,7 @@ public class CreateFileTool implements EnhancedToolExecutor {
         }
         if (path == null || path.isBlank()) return null;
         Path dir = Path.of(path).toAbsolutePath().normalize();
-        if (!workspaceProperties.isInsideWhitelist(dir)) {
+        if (!workspaceProperties.isInsideTenantFolder(dir, ctx.tenantId(), ctx.sessionId())) {
             log.warn("[CR182] 파일 만들기 거절 — 허용 폴더 밖: {}", dir);
             return null;
         }

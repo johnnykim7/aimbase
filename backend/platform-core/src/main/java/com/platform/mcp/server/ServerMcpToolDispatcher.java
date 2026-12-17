@@ -20,6 +20,7 @@ import com.platform.tool.ToolMessageBlock;
 import com.platform.tool.ToolRegistry;
 import com.platform.tool.ToolResult;
 import com.platform.tool.ToolResultRenderer;
+import com.platform.tool.ValidationResult;
 import io.modelcontextprotocol.spec.McpSchema;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -170,7 +171,13 @@ public class ServerMcpToolDispatcher {
                 // newMessages 는 MCP 멀티모달 content 블록으로 변환해 같은 tool result 에 실어 보낸다.
                 // CR-117: ToolContext.workspacePath 를 CLI 워커가 보낸 run 격리 cwd 로 채운다
                 // (X-Aimbase-Workspace-Path 헤더 → RequestContext). 누락 시 null → minimal 동일(폴백 보존).
-                ToolResult toolResult = enhanced.execute(safeArgs, buildToolContext(chatSessionId));
+                ToolContext ctx = buildToolContext(chatSessionId);
+                // CR-255: API 대화와 워크플로우가 거치는 입력 검사를 이 통로도 거친다.
+                ValidationResult validation = enhanced.validateInput(safeArgs, ctx);
+                if (!validation.valid()) {
+                    throw new IllegalArgumentException(validation.message());
+                }
+                ToolResult toolResult = enhanced.execute(safeArgs, ctx);
                 result = ToolResultRenderer.render(toolResult);
                 mediaBlocks = toMediaContent(toolResult.newMessages());
             } else {

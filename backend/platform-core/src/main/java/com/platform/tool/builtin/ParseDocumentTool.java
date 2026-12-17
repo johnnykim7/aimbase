@@ -2,6 +2,7 @@ package com.platform.tool.builtin;
 
 import com.platform.config.WorkspaceProperties;
 import com.platform.rag.MCPRagClient;
+import com.platform.tenant.TenantContext;
 import com.platform.tool.EnhancedToolExecutor;
 import com.platform.tool.PermissionLevel;
 import com.platform.tool.RetryPolicy;
@@ -121,6 +122,10 @@ public class ParseDocumentTool implements EnhancedToolExecutor {
         );
     }
 
+    private static String tenantOf(ToolContext ctx) {
+        return ctx.tenantId() != null ? ctx.tenantId() : TenantContext.getTenantId();
+    }
+
     @Override
     public ValidationResult validateInput(Map<String, Object> input, ToolContext ctx) {
         String url = stringOrNull(input.get("url"));
@@ -158,7 +163,7 @@ public class ParseDocumentTool implements EnhancedToolExecutor {
         }
         if (filePath != null) {
             Path p = Path.of(filePath).toAbsolutePath().normalize();
-            if (!workspaceProperties.isInsideWhitelist(p)) {
+            if (!workspaceProperties.isInsideTenantFolder(p, tenantOf(ctx), ctx.sessionId())) {
                 return ValidationResult.fail("file_path is outside workspace whitelist.");
             }
         }

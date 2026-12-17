@@ -87,6 +87,19 @@ class RemoteToolDiscoveryTest {
         assertThat(registry.getExecutor("bash")).isSameAs(bash);
     }
 
+    /** TC-TWS-014: 서버에 없는 이름이라도 실행기의 기본 도구는 서버 도구가 되지 않는다. */
+    @Test
+    void runner_default_tools_are_never_offered() throws Exception {
+        ToolRegistry registry = registry();
+        registerBuiltins(registry);
+        RemoteToolDiscovery discovery = discovery(registry);
+        activeAgents(agent("runner", agentServer.getAddress().getPort(), "bash", "builtin_file_read", "wes_progress"));
+
+        discovery.syncRemoteTools();
+
+        assertThat(registry.getRegisteredToolNames()).containsExactly("wes_progress");
+    }
+
     @Test
     void external_mcp_tool_keeps_its_name() throws Exception {
         ToolRegistry registry = registry();

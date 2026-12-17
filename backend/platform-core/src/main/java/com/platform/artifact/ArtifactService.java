@@ -2,6 +2,7 @@ package com.platform.artifact;
 
 import com.platform.config.WorkspaceProperties;
 import com.platform.session.SessionStore;
+import com.platform.tenant.TenantContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -31,7 +32,7 @@ import java.util.Set;
  *   <li>세션→workspace 매핑은 {@link SessionStore#getWorkspaceRef}로 <b>현재 테넌트 DB</b>에서만 조회된다.
  *       타 테넌트 sessionId 는 workspaceRef=null 이 되어 자연히 차단된다.</li>
  *   <li>파일명 경로탈출({@code ../}) 은 normalize 후 out/ 디렉토리 startsWith 로 차단.</li>
- *   <li>whitelist-roots 안에 있는 workspace 만 허용({@link WorkspaceProperties#isInsideWhitelist}).</li>
+ *   <li>whitelist-roots 안에 있는 workspace 만 허용({@link WorkspaceProperties#isInsideTenantFolder}).</li>
  * </ul>
  */
 @Service
@@ -123,6 +124,10 @@ public class ArtifactService {
         if (!Files.isRegularFile(target)) {
             throw new ArtifactNotFoundException("산출물 없음: " + fileName);
         }
+        // CR-255: 실행기가 out/ 에 만든 바로 가기가 서버의 다른 파일을 가리킬 수 있다.
+        if (!workspaceProperties.isInsideTenantFolder(target, TenantContext.getTenantId(), sessionId)) {
+            throw new ArtifactAccessException("산출물이 작업 폴더 밖을 가리킴: " + fileName);
+        }
         return target;
     }
 
@@ -147,7 +152,7 @@ public class ArtifactService {
             return null;
         }
         Path workspace = Path.of(workspaceRef).toAbsolutePath().normalize();
-        if (!workspaceProperties.isInsideWhitelist(workspace)) {
+        if (!workspaceProperties.isInsideTenantFolder(workspace, TenantContext.getTenantId(), sessionId)) {
             throw new ArtifactAccessException("workspace 화이트리스트 밖: " + workspace);
         }
         return workspace.resolve(OUT_DIR).normalize();

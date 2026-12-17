@@ -71,6 +71,8 @@ public class PatchApplyTool implements EnhancedToolExecutor {
                     .withDuration(System.currentTimeMillis() - start);
         }
 
+        Path target = safeEditTool.resolveTarget(ctx, patch);
+
         // Preview 모드
         if (!confirm) {
             Map<String, Object> output = Map.of(
@@ -87,8 +89,6 @@ public class PatchApplyTool implements EnhancedToolExecutor {
 
         // 실제 적용
         try {
-            Path target = Path.of(patch.absolutePath());
-
             // 원본 비교 (conflict 감지)
             String currentContent = Files.readString(target);
             if (!currentContent.equals(patch.oldContent())) {
