@@ -9,6 +9,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.context.event.EventListener;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
@@ -38,10 +40,9 @@ public class ToolRegistry {
      * CR-121: {@link #registerBuiltins()} 완료 여부.
      *
      * <p>builtinNames 가 비어 있는 동안에는 {@link #isCliExposed} 가 모든 도구를 "외부 도구" 로 오판해
-     * 화이트리스트 통제를 받아야 할 builtin 까지 통과시킨다. ApplicationReadyEvent 리스너 간 순서는
-     * 동순위(@Order 미지정 = LOWEST_PRECEDENCE)일 때 비결정적이라 {@code ServerMcpConfig} 가 먼저 도는
-     * 경우가 실제로 발생했다(운영 로그 실측: 노출 로그가 ToolRegistry 초기화 로그보다 6ms 앞섬).
-     * 소비자는 이 플래그로 초기화 완료를 확인한 뒤 노출 판정을 수행해야 한다.</p>
+     * 화이트리스트 통제를 받아야 할 builtin 까지 통과시킨다. {@link #registerBuiltins()} 가 기동 리스너 가운데
+     * 먼저 돌아도(CR-255) {@code @Scheduled} 작업은 그 전에 시작될 수 있으므로, 소비자는 이 플래그로 초기화
+     * 완료를 확인한 뒤 노출 판정을 수행해야 한다.</p>
      */
     private volatile boolean builtinsRegistered = false;
 
@@ -60,7 +61,12 @@ public class ToolRegistry {
         this.approvalGate = approvalGate;
     }
 
+    /**
+     * CR-255: 다른 기동 리스너보다 먼저 돈다. 외부 MCP 서버에 붙는 리스너({@code MCPServerManager})가 응답 없는 서버를
+     * 하나에 30초씩 기다리는데, 그 뒤로 밀리면 그동안 내장 도구가 없고 원격 도구 동기화가 같은 이름을 먼저 차지한다.
+     */
     @EventListener(ApplicationReadyEvent.class)
+    @Order(Ordered.HIGHEST_PRECEDENCE)
     void registerBuiltins() {
         builtins.forEach(t -> {
             builtinNames.add(t.getDefinition().name());
@@ -85,7 +91,7 @@ public class ToolRegistry {
      * CR-110: 해당 도구 이름이 builtin(서버 내장) 인지. 외부 MCP 도구는 false → 노출 정책 미적용.
      * CR-240: 플랫폼 사이드카 도구({@link #registerPlatformTool})도 여기 들어 내장 도구와 같이 정책을 받는다.
      */
-    private boolean isBuiltinName(String name) {
+    public boolean isBuiltinName(String name) {
         return builtinNames.contains(name);
     }
 
