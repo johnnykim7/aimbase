@@ -1,0 +1,149 @@
+# 설치 묶음 첫 준비 시험 구성(영역 46, CR-237 6.3). bench.py 가 작업 폴더에 docker-compose.yml 로 복사해 기동한다.
+# 서비스 이름, 환경 파일 이름은 CR-237 5.2 배치 약속이고 설정은 docker-compose.chaws.yml 의 같은 서비스와 맞춘다.
+# 계정 파일은 이름 있는 볼륨에만 둔다. 맥 폴더에 남지 않는다.
+services:
+  init:
+    image: pgvector/pgvector:pg16
+    profiles: ["init"]
+    user: "0"
+    entrypoint: ["sh", "-c", "mkdir -p /codex/bp-office && chown -R 999 /accounts /codex /workspace /workspace-bp-office /storage"]
+    volumes:
+      - accounts:/accounts
+      - codex:/codex
+      - workspace:/workspace
+      - workspace-bp-office:/workspace-bp-office
+      - storage:/storage
+
+  db:
+    image: pgvector/pgvector:pg16
+    env_file: db.env
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+
+  api:
+    image: ${IMAGE_API}
+    init: true
+    env_file: api.env
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      SERVER_PORT: "8080"
+      MASTER_DB_URL: jdbc:postgresql://db:5432/aimbase_master
+      TENANT_DB_HOST: db
+      TENANT_DB_PORT: "5432"
+      SPRING_REDIS_HOST: redis
+      SPRING_REDIS_PORT: "6379"
+      RAG_MCP_ENABLED: "true"
+      RAG_MCP_URL: http://rag-pipeline:8000
+      RAG_MCP_REQUEST_TIMEOUT_SECONDS: "180"
+      ANTHROPIC_CLI_HTTP_TIMEOUT_SECONDS: "660"
+      CLAUDE_CODE_WORKING_DIRECTORY: /data/workspace
+      AIMBASE_WORKSPACE_BASE: /data/workspace
+      AIMBASE_WORKSPACE_WHITELIST: /data/workspace
+      AIMBASE_WORKSPACE_RUNNER_BASES: "cli-runner-bp-office=/data/workspace-bp-office"
+    ports: ["127.0.0.1:${API_PORT}:8080"]
+    volumes:
+      - storage:/data/aimbase
+      - workspace:/data/workspace
+      - workspace-bp-office:/data/workspace-bp-office
+    depends_on:
+      db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:8080/actuator/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+      start_period: 60s
+
+  rag-pipeline:
+    image: ${IMAGE_RAG}
+    init: true
+    env_file: rag.env
+    environment:
+      MCP_HOST: "0.0.0.0"
+      MCP_PORT: "8000"
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_NAME: aimbase_master
+      AIMBASE_API_URL: http://api:8080
+      PARSE_ALLOWED_ROOTS: /data/workspace,/data/aimbase
+      OMP_NUM_THREADS: "4"
+    volumes:
+      - storage:/data/aimbase
+      - workspace:/data/workspace
+    mem_limit: 6g
+    depends_on:
+      db: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/sse')"]
+      interval: 5s
+      timeout: 10s
+      retries: 10
+      start_period: 300s
+
+  aimbase-agent-bp-office:
+    image: ${IMAGE_AGENT}
+    init: true
+    env_file:
+      - path: agent-bp-office.env
+        required: false
+    environment:
+      AIMBASE_RUNNER_ENABLED: "true"
+      AIMBASE_RUNNER_TOKEN_MANAGED_BY: "platform"
+      AIMBASE_RUNNER_DEFAULT_MODEL: "claude-sonnet-5-5"
+      AIMBASE_RUNNER_MAX_WORKERS: "3"
+      AIMBASE_RUNNER_MAX_PROCESSES: "3"
+      AIMBASE_RUNNER_TURN_TIMEOUT_SECONDS: "600"
+      AIMBASE_RUNNER_SERVER_MCP_BASE_URL: "http://api:8080"
+      AIMBASE_RUNNER_SERVER_MCP_AGENT_ID: "cli-runner-bp-office"
+      SERVER_PORT: "8302"
+      AGENT_NAME: "cli-runner-bp-office"
+      AGENT_AIMBASE_URL: "http://api:8080"
+      AGENT_TENANT_ID: "bp_office"
+      AGENT_MCP_PORT: "8303"
+      AGENT_TURN_ENABLED: "false"
+      AGENT_RUNNER_ENDPOINT: "http://aimbase-agent-bp-office:8302"
+      # 아래 다섯은 시험용 헛값이다. 실행기가 CLI 에 넘기지 않아야 한다(BIZ-283, BIZ-352).
+      CLAUDE_CODE_OAUTH_TOKEN: "testbook-dummy"
+      ANTHROPIC_AUTH_TOKEN: "testbook-dummy"
+      CLAUDE_CODE_USE_BEDROCK: "1"
+      CLAUDE_CODE_USE_VERTEX: "1"
+      CLAUDE_CODE_USE_FOUNDRY: "1"
+    volumes:
+      - accounts:/home/appuser/.claude-accounts
+      - codex:/home/appuser/.codex-accounts
+      - workspace-bp-office:/data/workspace-bp-office
+    depends_on:
+      api: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8302/v1/health || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 40s
+
+networks:
+  default:
+    name: aimbase-install-first
+    external: true
+
+volumes:
+  pgdata:
+  accounts:
+  codex:
+  workspace:
+  workspace-bp-office:
+  storage:
