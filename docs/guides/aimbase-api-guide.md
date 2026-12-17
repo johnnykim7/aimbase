@@ -1,6 +1,6 @@
 # Aimbase REST API 통합 가이드
 
-> **v3.58.2** | 2026-12-18 | Aimbase v8.18.0 기준
+> **v3.59.1** | 2026-12-18 | Aimbase v8.18.0 기준
 
 Swagger만으로는 알 수 없는 시나리오별 흐름, 파라미터 조합, 주의사항을 다룹니다.
 
@@ -945,6 +945,8 @@ GET /api/v1/conversations/{sessionId}/meta
 curl -X PUT /api/v1/conversations/{sessionId}/meta \
   -d '{ "tags": ["important"], "summary": "요약 텍스트" }'
 ```
+
+`workspaceRef` 에는 부르는 회사의 작업 폴더만 저장할 수 있습니다. 다른 회사의 폴더나 작업 폴더 밖의 경로는 400 입니다. 대화 요청의 `working_directory` 도 같은 규칙을 따릅니다. 허용하는 폴더는 § 21 의 「작업 폴더」 를 참조하세요 [CR-255].
 
 ---
 
@@ -2135,7 +2137,7 @@ RAG 인제스션은 OCR 우선, 위젯 채팅은 Vision 우선. BE `PdfTextExtra
 | 입력 | 읽는 주체 | 용도 |
 |---|---|---|
 | `url` | 사이드카 (HTTP 다운로드) | 공개 URL 문서 |
-| `file_path` | 사이드카 (서버 파일시스템 직접 read) | 서버 workspace 내 문서 |
+| `file_path` | 사이드카 (서버 파일시스템 직접 read) | 서버 작업 폴더 안의 문서. 부르는 회사의 폴더만 (§ 21 「작업 폴더」) |
 | `content` | BE (base64 디코드) → 사이드카 | **로컬 PC 문서** (CR-100) |
 
 **로컬 시나리오 흐름:**
@@ -2165,9 +2167,22 @@ URL 에서 파일을 받아 워크스페이스에 **원본 그대로(바이너�
 
 **출력:** `{ file_path, bytes_written, source_url, created, overwritten }`
 
-- 경로 검증은 `file_write` 와 동일한 워크스페이스 화이트리스트(L1 resolver + L2 독립 게이트)를 거친다 — 화이트리스트 밖 경로는 거부.
+- 경로 검증은 다른 서버 파일 도구와 같다. 아래 「작업 폴더」 밖의 경로는 거부한다.
 - 다운로드 상한 50MB, connect 15s / request 120s. HTTP 2xx 아니면 실패.
 - `file_write` 와의 차이: `file_write` 는 텍스트 본문 쓰기, `download_file` 은 URL→바이너리 저장. `parse_document(url=...)` 와의 차이: `parse_document` 는 다운로드 후 텍스트로 변환해 반환하지만 `download_file` 은 원본 파일을 워크스페이스에 그대로 남긴다 (ZIP/이미지/바이너리 등 후속 처리용).
+
+**작업 폴더 [CR-255]**
+
+서버 파일 도구(`builtin_file_read`, `file_write`, `download_file`, `builtin_glob`, `builtin_grep`, `builtin_safe_edit`, `builtin_patch_apply`, `zip_extract`, `notebook_edit`, `parse_document` 의 `file_path` 등)는 어느 경로로 부르든(대화, 워크플로우 `TOOL_CALL`, 예약 실행, `/mcp`, `POST /tools/{toolName}/execute`) 부르는 회사의 폴더만 엽니다.
+
+| 폴더 | 내용 |
+|---|---|
+| `{작업 폴더}/{테넌트}/` | 워크플로우 실행 폴더 `runs/{runId}`, 기본 폴더 `general` |
+| `{작업 폴더}/chat/{테넌트}/` | 대화별 폴더 |
+
+- 다른 회사의 폴더, 작업 폴더 자체, 그 밖의 서버 경로는 「허용된 작업 폴더 밖입니다」 오류를 반환합니다. 폴더 안의 바로 가기(심볼릭 링크)가 밖을 가리켜도 같습니다.
+- `zip_extract` 는 그 호출의 작업 폴더 아래 `aimbase-zip-*` 폴더에 압축을 풉니다. 결과의 `temp_path` 를 이어지는 도구에 그대로 넘깁니다.
+- 서버는 셸 도구 `bash` 를 제공하지 않습니다. 셸이 필요하면 도구 방식이 NATIVE 또는 HYBRID 인 실행기 연결에서 실행합니다.
 
 ---
 
@@ -4089,7 +4104,8 @@ curl -X POST $AIMBASE/api/v1/speech/speaker-embeddings \
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
-| v3.58.2 | 2026-12-18 | **CR-253 후속 회의 첫 발언** (§ 45-1). 회의의 첫 발언이 확정 글에서 늦거나 빠지던 것을 고침. 믿을 수 없는 미확정 글은 보내지 않음. 글의 모양은 그대로임 |
+| v3.59.1 | 2026-12-18 | **CR-253 후속 회의 첫 발언** (§ 45-1). 회의의 첫 발언이 확정 글에서 늦거나 빠지던 것을 고침. 믿을 수 없는 미확정 글은 보내지 않음. 글의 모양은 그대로임 |
+| v3.59.0 | 2026-12-18 | **CR-255 서버 파일 도구와 작업 폴더** (§ 8, § 20, § 21). 서버 파일 도구, 대화의 `working_directory`, 대화 메타의 `workspaceRef` 는 부르는 회사의 작업 폴더만 받음. 다른 회사 폴더는 400 또는 도구 오류. 서버는 셸 도구 `bash` 를 제공하지 않음 |
 | v3.58.1 | 2026-12-18 | **CR-254 API 키 거절과 테넌트 응답** (§ 5, § 25-3). Claude 가 API 키를 거절하면 비실시간 대화가 500 대신 503 과 `cli_account_key_rejected:`, `llm_api_key_rejected:` 사유로 답함. 테넌트와 App 응답에서 `dbUsername`, `dbPasswordEncrypted` 를 뺌 |
 | v3.58.0 | 2026-12-17 | **CR-253 말하는 중인 사람** (§ 45-1). 회의 듣기가 확정 글 전에도 말하는 중인 사람을 새 종류의 글 `speaker` 로 알림. `segment`, `buffer` 는 그대로임 |
 | v3.57.2 | 2026-12-16 | **CR-250 회사 다시 켜기** (§ 43-2). 켜지 못하면 500 이고 회사는 정지 그대로임. 이미 켜진 회사도 DB 연결이 없으면 같은 요청으로 다시 연결함 |

@@ -7,12 +7,15 @@ import com.platform.repository.ConversationSessionRepository;
 import com.platform.session.ChatHistoryService;
 import com.platform.session.ChatOwner;
 import com.platform.auth.UserPrincipal;
+import com.platform.config.WorkspaceProperties;
 import com.platform.session.ChatRejectedException;
 import com.platform.session.ConversationPurgeRequest;
 import com.platform.session.ConversationPurgeResult;
 import com.platform.session.ConversationPurgeService;
+import com.platform.tenant.TenantContext;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import java.nio.file.Path;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -34,15 +37,18 @@ public class ConversationController {
     private final ConversationMessageRepository messageRepository;
     private final ChatHistoryService historyService;
     private final ConversationPurgeService purgeService;
+    private final WorkspaceProperties workspaceProperties;
 
     public ConversationController(ConversationSessionRepository sessionRepository,
                                    ConversationMessageRepository messageRepository,
                                    ChatHistoryService historyService,
-                                   ConversationPurgeService purgeService) {
+                                   ConversationPurgeService purgeService,
+                                   WorkspaceProperties workspaceProperties) {
         this.sessionRepository = sessionRepository;
         this.messageRepository = messageRepository;
         this.historyService = historyService;
         this.purgeService = purgeService;
+        this.workspaceProperties = workspaceProperties;
     }
 
     /**
@@ -143,6 +149,16 @@ public class ConversationController {
         ));
     }
 
+    /** CR-255 (BIZ-376): 여기 적힌 폴더를 도구와 산출물 목록이 열므로, 다른 회사 폴더는 저장하지 않는다. */
+    private String workspaceRef(Map<String, Object> body, String sessionId) {
+        String ref = (String) body.get("workspaceRef");
+        if (ref == null || ref.isBlank()) return ref;
+        if (!workspaceProperties.isInsideTenantFolder(Path.of(ref), TenantContext.getTenantId(), sessionId)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "workspaceRef 가 허용된 작업 폴더 밖입니다: " + ref);
+        }
+        return ref;
+    }
+
     /** CR-029: 세션 메타 수정 */
     @PutMapping("/{sessionId}/meta")
     @Transactional
@@ -155,7 +171,7 @@ public class ConversationController {
 
         if (body.containsKey("scopeType")) session.setScopeType((String) body.get("scopeType"));
         if (body.containsKey("runtimeKind")) session.setRuntimeKind((String) body.get("runtimeKind"));
-        if (body.containsKey("workspaceRef")) session.setWorkspaceRef((String) body.get("workspaceRef"));
+        if (body.containsKey("workspaceRef")) session.setWorkspaceRef(workspaceRef(body, sessionId));
         if (body.containsKey("persistentSession")) session.setPersistentSession((Boolean) body.get("persistentSession"));
         if (body.containsKey("contextRecipeId")) session.setContextRecipeId((String) body.get("contextRecipeId"));
         if (body.containsKey("appId")) session.setAppId((String) body.get("appId"));
@@ -197,7 +213,7 @@ public class ConversationController {
                             return s;
                         });
                 if (body.containsKey("title")) session.setTitle((String) body.get("title"));
-                if (body.containsKey("workspaceRef")) session.setWorkspaceRef((String) body.get("workspaceRef"));
+                if (body.containsKey("workspaceRef")) session.setWorkspaceRef(workspaceRef(body, sessionId));
                 if (body.containsKey("scopeType")) session.setScopeType((String) body.get("scopeType"));
                 if (session.getScopeType() == null) session.setScopeType("chat");
                 sessionRepository.save(session);

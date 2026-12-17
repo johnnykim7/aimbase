@@ -74,7 +74,7 @@ public class SkillRunTool implements EnhancedToolExecutor {
             return ToolResult.error("BIZ-122: 작업장이 없는 호출에서는 스크립트를 실행할 수 없습니다");
         }
         Path workspace = Path.of(ctx.workspacePath()).toAbsolutePath().normalize();
-        if (!workspaceProperties.isInsideWhitelist(workspace)) {
+        if (!workspaceProperties.isInsideTenantFolder(workspace, ctx.tenantId(), ctx.sessionId())) {
             return ToolResult.error("BIZ-122: 작업장이 허용된 경로 밖입니다: " + workspace);
         }
         if (!(input.get("script") instanceof String script) || script.isBlank()) {

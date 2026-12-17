@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.platform.tool.model.UnifiedToolDef;
 import com.platform.tool.*;
+import com.platform.tool.workspace.WorkspaceResolver;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
@@ -25,6 +26,12 @@ public class NotebookEditTool implements EnhancedToolExecutor {
     private static final long MAX_NOTEBOOK_SIZE = 10 * 1024 * 1024; // 10MB
     private static final ObjectMapper mapper = new ObjectMapper()
             .enable(SerializationFeature.INDENT_OUTPUT);
+
+    private final WorkspaceResolver workspaceResolver;
+
+    public NotebookEditTool(WorkspaceResolver workspaceResolver) {
+        this.workspaceResolver = workspaceResolver;
+    }
 
     @Override
     public UnifiedToolDef getDefinition() {
@@ -90,7 +97,7 @@ public class NotebookEditTool implements EnhancedToolExecutor {
     public ToolResult execute(Map<String, Object> input, ToolContext ctx) {
         String filePath = (String) input.get("file_path");
         String action = (String) input.get("action");
-        Path path = Path.of(filePath);
+        Path path = workspaceResolver.resolve(ctx, filePath);
 
         try {
             return switch (action) {

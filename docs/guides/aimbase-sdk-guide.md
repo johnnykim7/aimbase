@@ -1,6 +1,6 @@
 # Aimbase Tool SDK 사용 가이드
 
-> **v1.5.0** | 2026-10-25 | CR-041, CR-042, CR-067, CR-071, CR-073, CR-153, CR-156
+> **v1.6.0** | 2026-12-18 | CR-041, CR-042, CR-067, CR-071, CR-073, CR-153, CR-156, CR-255
 
 소비앱이 Aimbase 도구를 로컬에서 사용하거나, 원격 Agent로 Aimbase 오케스트레이션에 참여하는 방법을 안내합니다.
 
@@ -126,7 +126,9 @@ System.out.println(result.summary());
 | `bash` | BashTool | 셸 명령 실행 (위험 명령 차단, 타임아웃) |
 | `calculator` | CalculatorTool | 사칙연산 |
 | `get_current_time` | GetCurrentTimeTool | 현재 시각 (ISO-8601) |
-| `zip_extract` | ZipExtractTool | ZIP 압축 해제 (Zip Bomb 방어) |
+| `zip_extract` | ZipExtractTool | ZIP 압축 해제 (Zip Bomb 방어). `WorkspaceResolver` 를 넘기면 작업 폴더 안에 풀고, 넘기지 않으면 시스템 임시 폴더에 푼다 |
+
+`builtin_grep`, `builtin_structured_search`, `builtin_workspace_snapshot` 은 바로 가기(심볼릭 링크) 파일과 폴더를 열지 않는다.
 
 ---
 
@@ -219,7 +221,7 @@ Agent 종료
 ```
 1. 사용자 → Aimbase REST: "이 에러 분석해줘"
 2. Aimbase 오케스트레이터 → LLM: "어떤 도구 쓸까?"
-3. LLM: "builtin_file_read 써"
+3. LLM: "order_search 써" (소비앱이 만든 도구)
 4. Aimbase → Agent 레지스트리에서 해당 도구 보유 Agent 조회
 5. Aimbase → Agent MCP 연결 → tool_call 실행 → 결과 수신
 6. Aimbase → LLM: "파일 내용 이거야, 다음은?"
@@ -227,6 +229,9 @@ Agent 종료
 8. MCP 연결 종료
 9. Aimbase → 사용자: "최종 분석 결과"
 ```
+
+> **도구 이름** (CR-255): Aimbase 서버에 이미 있는 이름과 SDK 기본 도구 14개(§ 3.3)의 이름은 Agent 가 올려도 서버에 실리지 않는다. 모델이 그 이름을 부르면 서버 도구가 실행된다. Agent 쪽에서 실행할 도구에는 소비앱 고유의 이름을 붙인다.
+> 서버가 Agent 의 MCP 주소에 닿지 않으면 그 Agent 의 도구는 목록에서 빠지고, 다시 닿으면 30초 안에 돌아온다.
 
 ---
 
@@ -455,6 +460,7 @@ java -jar aimbase-agent.jar \
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v1.6.0 | 2026-12-18 | **CR-255 도구 이름과 작업 폴더** (§ 3.3, § 4.4). 서버 도구나 SDK 기본 도구와 이름이 같은 도구는 Aimbase 에 실리지 않음. `ZipExtractTool(WorkspaceResolver)` 추가, 폴더를 훑는 도구는 바로 가기 파일을 열지 않음, `PatchApplyTool` 은 적용하는 쪽의 작업 폴더로 대상 파일을 다시 확인함 |
 | v1.5.0 | 2026-10-25 | **CR-156 등록 인증과 재등록** (§ 4.3). `AgentConfig.apiKey` 는 그 테넌트의 시스템 API 키여야 한다(Aimbase 가 등록, 해제, 하트비트를 인증한다). `AgentLifecycle` 은 등록 실패나 하트비트 404 뒤 하트비트 주기마다 다시 등록한다. `AimbaseRegistrationClient.heartbeat` 가 응답 코드를 돌려준다 |
 | v1.4.0 | 2026-10-25 | **CR-153 결과 크기** (§ 7). `AgentMcpServer.dispatch` 가 결과를 8,000자로 자르지 않는다. tool-sdk-core 의 `McpResultTruncator` 제거(BREAKING. 로컬 저장소 전체에서 쓰는 곳 없음) |
 | v1.3.1 | 2026-06-18 | **현행화 — 헤더 동기화 + CR-073 명시**. 헤더 표기를 변경이력 최신에 맞춰 v1.3.1(2026-06-18)로 정정(이전 헤더 v1.2.0 으로 멈춰 있었음). **CR-073 (BREAKING)** — `aimbase-agent --runner-mode` 플래그 **폐지**. v1.3.0 카드의 `--runner-mode`(CR-071 도입)는 그 시점 기록이며, 이후 `--mcp-stdio` 외 모든 진입은 **SERVLET 단일 컨텍스트**로 통합되어 `--runner-mode` 플래그는 박혀 있어도 무시된다. § 6 본문(설치/config 편집)은 플래그를 안내하지 않으므로 무수정. 신규 코드 없음 — 문서만 |

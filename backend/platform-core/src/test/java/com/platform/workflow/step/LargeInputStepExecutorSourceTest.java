@@ -7,9 +7,11 @@ import com.platform.llm.ConnectionAdapterFactory;
 import com.platform.llm.router.ModelRouter;
 import com.platform.rag.MCPRagClient;
 import com.platform.repository.LargeInputJobRepository;
+import com.platform.tenant.TenantContext;
 import com.platform.workflow.StepContext;
 import com.platform.workflow.analysis.AnalysisActionRegistry;
 import com.platform.workflow.model.WorkflowStep;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -38,9 +40,12 @@ class LargeInputStepExecutorSourceTest {
     private WorkspaceProperties workspaceProperties;
     private LargeInputStepExecutor executor;
     private PdfSourceLoader pdfLoader;
+    private Path runFolder;
 
     @BeforeEach
     void setUp() {
+        TenantContext.setTenantId("tenant_a");
+        runFolder = workspace.resolve("tenant_a/runs/run1");
         workspaceProperties = new WorkspaceProperties();
         workspaceProperties.setBase(workspace.toString());
         workspaceProperties.setWhitelistRoots(List.of(workspace.toString()));
@@ -72,7 +77,8 @@ class LargeInputStepExecutorSourceTest {
                 "loadSource", WorkflowStep.class, Map.class, StepContext.class);
         m.setAccessible(true);
         WorkflowStep step = new WorkflowStep("s1", "s1", WorkflowStep.StepType.LARGE_INPUT, config, null, null, null, null);
-        StepContext ctx = new StepContext("run1", "wf1", "sess1", Map.of(), Map.of());
+        StepContext ctx = new StepContext("run1", "wf1", "sess1", Map.of(), Map.of())
+                .withWorkspacePath(runFolder.toString());
         try {
             return (LargeInputSource) m.invoke(executor, step, config, ctx);
         } catch (java.lang.reflect.InvocationTargetException e) {
@@ -80,10 +86,15 @@ class LargeInputStepExecutorSourceTest {
         }
     }
 
+    @AfterEach
+    void clearTenant() {
+        TenantContext.clear();
+    }
+
     @Test
     @DisplayName("작업장 상대경로 PDF — whitelist 안이면 BE 가 직접 읽어 LargeInputSource 로 적재")
     void loadsWorkspaceRelativePdf() throws Exception {
-        Path attachments = Files.createDirectories(workspace.resolve("attachments"));
+        Path attachments = Files.createDirectories(runFolder.resolve("attachments"));
         Files.write(attachments.resolve("notice.pdf"), "%PDF-1.4 fake".getBytes());
 
         LargeInputSource src = invokeLoadSource(Map.of("source_file", "attachments/notice.pdf"));
@@ -99,6 +110,17 @@ class LargeInputStepExecutorSourceTest {
     @DisplayName("whitelist 밖 경로(../etc/passwd) — 거부")
     void rejectsPathOutsideWhitelist() {
         assertThatThrownBy(() -> invokeLoadSource(Map.of("source_file", "../../../etc/passwd")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("whitelist");
+    }
+
+    @Test
+    @DisplayName("TC-TWS-012 다른 회사 작업장의 파일은 읽지 않는다")
+    void rejectsFileOfAnotherTenant() throws Exception {
+        Path other = Files.createDirectories(workspace.resolve("tenant_b/runs/run9")).resolve("notice.pdf");
+        Files.write(other, "%PDF-1.4 other".getBytes());
+
+        assertThatThrownBy(() -> invokeLoadSource(Map.of("source_file", other.toString())))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("whitelist");
     }

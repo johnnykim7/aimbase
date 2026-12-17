@@ -132,6 +132,8 @@ public class GrepTool implements EnhancedToolExecutor {
                 @Override
                 public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
                     if (matches.size() >= headLimit) return FileVisitResult.TERMINATE;
+                    // CR-255: 바로 가기 파일은 폴더 밖을 가리킬 수 있어 열지 않는다.
+                    if (!attrs.isRegularFile()) return FileVisitResult.CONTINUE;
 
                     Path relative = searchRoot.relativize(file);
                     if (fileMatcher != null && !fileMatcher.matches(relative)) return FileVisitResult.CONTINUE;
@@ -226,7 +228,10 @@ public class GrepTool implements EnhancedToolExecutor {
             cmd.add(glob);
         }
 
+        // CR-255: 빼기로 시작하는 검색어가 rg 의 옵션으로 읽히지 않게 한다.
+        cmd.add("-e");
         cmd.add(pattern);
+        cmd.add("--");
         cmd.add(searchRoot.toString());
         return cmd;
     }
