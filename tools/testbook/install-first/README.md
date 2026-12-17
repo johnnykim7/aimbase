@@ -1,6 +1,6 @@
 # 설치 묶음 첫 준비 시험 구성
 
-통합 시험항목 영역 46 「설치 묶음 첫 준비」(IT-46-001 ~ IT-46-006, CR-237)를 서버 판정으로 확인할 때 쓴다. 맥에 빈 Aimbase(DB, Redis, api, 문서 검색 서버, bp-office 실행기)를 따로 기동하고, 설치 스크립트 `scripts/chaws-bootstrap.sh` 의 단계를 HTTP 로 부르는 시험 창구를 연다.
+통합 시험항목 영역 46 「설치 묶음 첫 준비」(IT-46-001 ~ IT-46-007, CR-237, CR-254)를 서버 판정으로 확인할 때 쓴다. 맥에 빈 Aimbase(DB, Redis, api, 문서 검색 서버, bp-office 실행기)를 따로 기동하고, 설치 스크립트 `scripts/chaws-bootstrap.sh` 의 단계를 HTTP 로 부르는 시험 창구를 연다.
 
 ## 지키는 것
 
@@ -29,7 +29,7 @@ python3 tools/testbook/install-first/bench.py
 TESTBOOK_API_WES=http://127.0.0.1:18903 python3 "$JT/run_server.py" --run <회차> --area 46
 ```
 
-`$JT` 는 합동시험 도구 폴더(ai-sdlc-team 플러그인의 `skills/joint-test/bin`)다. 여섯 항목에 5 ~ 6분 걸린다. 항목마다 첫 기대결과가 빈 구성을 새로 만들므로 항목 하나만 `--id` 로 지정해도 된다. 한 항목의 기대결과는 순서대로 이어지므로 중간부터 확인하지 않는다.
+`$JT` 는 합동시험 도구 폴더(ai-sdlc-team 플러그인의 `skills/joint-test/bin`)다. 일곱 항목에 6 ~ 7분 걸린다. 항목마다 첫 기대결과가 빈 구성을 새로 만들므로 항목 하나만 `--id` 로 지정해도 된다. 한 항목의 기대결과는 순서대로 이어지므로 중간부터 확인하지 않는다.
 
 ## 정리
 
