@@ -1,6 +1,6 @@
 # Aimbase 운용 가이드
 
-> **v3.63.0** | 2026-12-16 | Aimbase v8.18.0 기준
+> **v3.63.1** | 2026-12-17 | Aimbase v8.18.0 기준
 
 Aimbase 플랫폼을 운영하기 위한 관리자 가이드입니다.
 소비앱 연동은 [aimbase-api-guide.md](aimbase-api-guide.md)를 참조하세요.
@@ -684,7 +684,7 @@ bp-office 가 법무 지식 자료를 넣고 찾을 수 있게 운영 chaws 에 
 1. `tts-mac-sidecar/.env` 에 `TTS_API_KEY=<키>` 한 줄을 둔다. 키가 비면 엔진이 기동하지 않는다
 2. `tts-mac-sidecar/deploy/install-mac.sh` 를 돌린다. 실행본을 `~/Server/tts-mac-sidecar` 에 두고 launchd `com.aimbase.tts` 로 상주시킨다. 소스나 목소리를 고치면 다시 돌린다
 3. 처음 기동 때 모델(약 4GB)을 받는다. `curl http://127.0.0.1:8391/health` 의 `loaded` 가 `true` 면 준비가 끝났다
-4. 개발기, 운영 서버가 부르려면 공유기 포트 전달 8391 을 맥으로 둔다(받아쓰기 엔진 8291 과 같은 방식). 외부 8391 을 맥 내부 주소의 8391(TCP)로 보낸다. 맥 브라우저에서 `http://<공인 주소>:8391/health` 가 열리고, 서버에서 `nc -z -w 5 <공인 주소> 8391` 이 성공하면 된 것이다. 8291 은 열리는데 8391 만 응답 없이 끝나면 공유기 규칙이 적용되지 않은 것이다
+4. 개발기, 운영 서버가 부르려면 공유기 포트 전달 8392(암호화 포트)를 맥으로 둔다(받아쓰기 엔진은 8292). 인증서 지문과 접속을 허용할 주소는 § 2-27 「맥 구간 암호화」 를 따른다. 허용한 서버에서 `nc -z -w 5 <공인 주소> 8392` 가 성공하면 된 것이다. 8292 는 열리는데 8392 만 응답 없이 끝나면 공유기 규칙이 적용되지 않은 것이다. 평문 포트 8391, 8291 은 전달하지 않는다
 
 엔진은 한 번에 하나씩, 1초에 약 8자를 만든다. 그래픽 메모리를 최대 약 11.5GB 쓴다. 로그는 `~/Server/tts-mac-sidecar/logs/sidecar.log` 이고 글 본문은 남기지 않는다.
 
@@ -1314,6 +1314,7 @@ AXOPM 상용 서버(13.125.153.225, `/opt/axopm/aimbase`)의 Aimbase 입니다. 
 2. 공유기 포트 전달 8292, 8392 를 맥으로 둡니다.
 3. 연결 config 의 `base_url` 을 `https://<공유기 주소>:8292`(음성 엔진은 8392)로 바꾸고 `tls_cert_sha256` 에 1번 값을 넣습니다. Aimbase 는 그 인증서만 믿고 이름 검사는 하지 않습니다. 지문이 있는데 `base_url` 이 http 면 연결 설정 오류로 붙지 않습니다.
 4. 그 맥 서버를 쓰는 연결을 모두 옮긴 뒤 평문 포트 전달(8291, 8391)을 닫습니다.
+5. 접속할 수 있는 주소를 맥 방화벽으로 제한합니다. `deploy/mac-voice-firewall/` 의 파일을 맥에 두고 `sudo bash install.sh` 를 실행합니다. 허용 주소는 `rules.pf` 의 `allowed` 에 있고, Aimbase 서버가 늘거나 주소가 바뀌면 여기에 더한 뒤 `install.sh` 를 다시 실행합니다. 해제는 `sudo bash uninstall.sh` 입니다. 지금 맥은 개발기, 운영(chaws), 내부망만 허용합니다(`~/Server/voice-firewall/`).
 
 인증서를 다시 만들면 지문이 바뀌므로 그 맥 서버를 쓰는 모든 연결의 `tls_cert_sha256` 을 같이 바꿉니다.
 
@@ -1354,7 +1355,7 @@ location ~ ^/api/v1/speech/meetings/[A-Za-z0-9_-]+/stream$ {
 | 증상 | 원인 | 조치 |
 |---|---|---|
 | 핸드셰이크 503 `meeting_stt_unavailable` | 테넌트에 사용 중인 `stt_local` 이 없거나, 지문이 있는데 `base_url` 이 http, 지문 모양이 틀림 | 연결 config 를 본다 |
-| 연결 뒤 1011 `upstream`, 특징값 503 | 받아쓰기 서버가 꺼졌거나 준비 중, 공유기 포트 전달 없음, 인증서 지문이 다름 | `GET /health` 와 지문을 본다. 감사 로그 `MEETING_STREAM` 의 `end_reason`(`connect_failed`, `upstream_closed`) |
+| 연결 뒤 1011 `upstream`, 특징값 503 | 받아쓰기 서버가 꺼졌거나 준비 중, 공유기 포트 전달 없음, 맥 방화벽의 허용 주소에 없음, 인증서 지문이 다름 | `GET /health` 와 지문을 본다. 감사 로그 `MEETING_STREAM` 의 `end_reason`(`connect_failed`, `upstream_closed`) |
 | 4429 `meeting_limit` | 동시 회의 수 상한 | 맥 부하를 보고 `meeting.stream.max-concurrent` 를 정한다 |
 | 확정 글이 늦다 | 회의, 위젯 음성, 특징값, 긴 녹음이 맥 하나에서 차례로 돈다 | 동시 회의 수를 줄이거나 긴 녹음을 회의 없는 때로 미룬다 |
 | 한 사람이 여러 키로 갈린다 | 짧은 마디의 특징값이 흔들림 | `meeting.speaker.same-threshold` 를 조금 낮춘다 |
@@ -2682,6 +2683,7 @@ psql -U platform -h localhost -p 5432 aimbase_master \
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.63.1 | 2026-12-17 | **CR-251 맥 음성 포트 접속 제한** (§ 2-11, § 2-27). 맥 방화벽으로 8292, 8392 에 접속할 주소를 제한하는 방법, 평문 포트 전달 안내를 암호화 포트로 바꿈 |
 | v3.63.0 | 2026-12-16 | **CR-251 bp-office 회의, 음성, 새 회사 준비 설치 단계** (§ 2-10). `chaws-bootstrap.sh` 단계 `conference`, `voice`, `prepare`. bp-office 실행기의 Claude 프로세스 상한 3 을 6 으로 |
 | v3.62.5 | 2026-12-16 | **CR-250 테넌트 재활성화** (§ 테넌트 관리, 시나리오 E). 실패하면 정지 그대로이고, 연결이 없는 `active` 테넌트는 같은 요청으로 다시 연결 |
 | v3.62.4 | 2026-12-16 | **CR-248 운영 실측** (§ 문서 검색 서버). 글 넣기 1,542건을 이어 돌린 최대 사용량 4.0GB |
