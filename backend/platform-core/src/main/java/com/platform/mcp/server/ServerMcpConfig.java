@@ -216,15 +216,14 @@ public class ServerMcpConfig {
     /**
      * ToolRegistry 가 builtins 등록을 마친 이후, MCP 서버에 도구 사양을 동적으로 추가.
      *
-     * <p>ToolRegistry.registerBuiltins 도 같은 {@link ApplicationReadyEvent} 를 듣고 LOWEST_PRECEDENCE
-     * 로 뒤에 실행되므로 builtins 가 채워진 뒤 동작한다. 이 시점엔 원격 도구가 아직 없을 수 있으나
+     * <p>ToolRegistry.registerBuiltins 가 같은 {@link ApplicationReadyEvent} 를 가장 먼저 처리하므로(CR-255)
+     * builtins 가 채워진 뒤 동작한다. 이 시점엔 원격 도구가 아직 없을 수 있으나
      * {@link #syncExposedTools()} 주기 동기화가 이후 반영한다.</p>
      */
     @EventListener(ApplicationReadyEvent.class)
     @org.springframework.core.annotation.Order(org.springframework.core.Ordered.LOWEST_PRECEDENCE)
     public void registerExposedTools(ApplicationReadyEvent event) {
-        // CR-121: ToolRegistry.registerBuiltins 도 같은 이벤트를 동순위로 듣기 때문에 실행 순서가
-        // 비결정적이다. 아직 안 돌았다면 builtinNames 가 비어 노출 판정이 builtin 을 외부 도구로
+        // CR-121: builtin 등록이 안 끝났으면 builtinNames 가 비어 노출 판정이 builtin 을 외부 도구로
         // 오판하므로(화이트리스트 우회) 여기서 등록하지 않고 주기 동기화에 맡긴다.
         if (!toolRegistry.isBuiltinsRegistered()) {
             log.info("Server MCP: builtins not registered yet — deferring tool exposure to periodic sync");

@@ -144,6 +144,11 @@ public class SafeEditTool implements EnhancedToolExecutor {
         return patchStore.get(patchId);
     }
 
+    /** CR-255: 수정안은 호출 사이에 공유되므로, 적용하는 쪽의 작업 폴더 기준으로 대상 파일을 다시 푼다. */
+    Path resolveTarget(ToolContext ctx, PatchData patch) {
+        return workspaceResolver.resolve(ctx, patch.absolutePath());
+    }
+
     public void removePatch(String patchId) {
         patchStore.remove(patchId);
     }

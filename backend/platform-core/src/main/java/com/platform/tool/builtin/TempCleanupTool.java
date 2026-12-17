@@ -2,8 +2,9 @@ package com.platform.tool.builtin;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.platform.tool.*;
 import com.platform.tool.model.UnifiedToolDef;
-import com.platform.tool.ToolExecutor;
+import com.platform.tool.workspace.WorkspaceResolver;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -23,10 +24,16 @@ import java.util.Map;
  * 보안: aimbase-zip- 접두사 임시 디렉토리만 삭제 허용.
  */
 @Component
-public class TempCleanupTool implements ToolExecutor {
+public class TempCleanupTool implements EnhancedToolExecutor {
 
     private static final Logger log = LoggerFactory.getLogger(TempCleanupTool.class);
     private static final ObjectMapper objectMapper = new ObjectMapper();
+
+    private final WorkspaceResolver workspaceResolver;
+
+    public TempCleanupTool(WorkspaceResolver workspaceResolver) {
+        this.workspaceResolver = workspaceResolver;
+    }
 
     /** 삭제 허용 디렉토리 접두사 — ZipExtractTool이 생성한 것만 허용 */
     private static final String ALLOWED_PREFIX = "aimbase-zip-";
@@ -53,13 +60,30 @@ public class TempCleanupTool implements ToolExecutor {
     }
 
     @Override
-    public String execute(Map<String, Object> input) {
+    public ToolContractMeta getContractMeta() {
+        return new ToolContractMeta(
+                "temp_cleanup", "1.0", ToolScope.BUILTIN,
+                PermissionLevel.RESTRICTED_WRITE,
+                false, true, false, false,
+                RetryPolicy.NONE,
+                List.of("file", "archive"),
+                List.of("delete")
+        );
+    }
+
+    @Override
+    public ToolResult execute(Map<String, Object> input, ToolContext ctx) {
+        String json = cleanUp(input, ctx);
+        return ToolResult.ok(json, json);
+    }
+
+    private String cleanUp(Map<String, Object> input, ToolContext ctx) {
         String tempPath = (String) input.get("temp_path");
         if (tempPath == null || tempPath.isBlank()) {
             return toError("INVALID_INPUT", "temp_path는 필수 파라미터입니다.");
         }
 
-        Path dir = Path.of(tempPath).normalize();
+        Path dir = workspaceResolver.resolve(ctx, tempPath);
 
         // 보안: aimbase-zip- 접두사 디렉토리만 삭제 허용
         String dirName = dir.getFileName().toString();

@@ -18,6 +18,8 @@ import com.platform.session.ChatRejectedException;
 import com.platform.session.ChatSessionOwnership;
 import com.platform.session.ChatTurnLookup;
 import com.platform.session.SessionStore;
+import com.platform.tenant.TenantContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -79,11 +81,12 @@ class ChatShareServiceTest {
 
     @BeforeEach
     void setUp() throws IOException {
-        ws = Files.createDirectories(root.resolve("ws"));
+        base = root.resolve("base");
+        TenantContext.setTenantId(TENANT);
+        ws = Files.createDirectories(base.resolve("chat").resolve(TENANT).resolve("s1"));
         Path out = Files.createDirectories(ws.resolve("out"));
         fileBytes = "docx 바이트 그대로".getBytes(StandardCharsets.UTF_8);
         Files.write(out.resolve("보고서.docx"), fileBytes);
-        base = root.resolve("base");
 
         platformSettings = mock(PlatformSettingsService.class);
         when(platformSettings.getString(anyString(), any())).thenAnswer(inv -> inv.getArgument(1));
@@ -132,6 +135,11 @@ class ChatShareServiceTest {
                 messageRepository, renderer, labels, platformSettings);
         artifactService = new ArtifactService(sessionStore, props);
         service = serviceAt(NOW);
+    }
+
+    @AfterEach
+    void clearTenant() {
+        TenantContext.clear();
     }
 
     @Test

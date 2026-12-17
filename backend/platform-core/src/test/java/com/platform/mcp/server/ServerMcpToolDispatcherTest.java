@@ -467,6 +467,35 @@ class ServerMcpToolDispatcherTest {
         assertThat(captured.get().workspacePath()).isNull();
     }
 
+    @Test
+    @DisplayName("TC-TWS-011 입력 검사가 거절한 호출은 도구를 실행하지 않고 오류로 답한다")
+    void rejected_input_is_not_executed() {
+        ToolExecutor tool = new EnhancedToolExecutor() {
+            @Override
+            public UnifiedToolDef getDefinition() {
+                return new UnifiedToolDef("parse_document", "test", Map.of("type", "object"));
+            }
+
+            @Override
+            public ToolContractMeta getContractMeta() { return contractMeta("parse_document"); }
+
+            @Override
+            public com.platform.tool.ValidationResult validateInput(Map<String, Object> input, ToolContext ctx) {
+                return com.platform.tool.ValidationResult.fail("file_path is outside workspace whitelist.");
+            }
+
+            @Override
+            public ToolResult execute(Map<String, Object> input, ToolContext ctx) {
+                throw new AssertionError("입력 검사를 지나쳤다");
+            }
+        };
+
+        McpSchema.CallToolResult result = dispatcher.dispatch(tool, "parse_document", Map.of("file_path", "/x"));
+
+        assertThat(result.isError()).isTrue();
+        assertThat(((McpSchema.TextContent) result.content().get(0)).text()).contains("outside workspace whitelist");
+    }
+
     private static ToolExecutor capturingEnhancedTool(
             String name, java.util.concurrent.atomic.AtomicReference<ToolContext> sink) {
         UnifiedToolDef def = new UnifiedToolDef(name, "test", Map.of("type", "object"));

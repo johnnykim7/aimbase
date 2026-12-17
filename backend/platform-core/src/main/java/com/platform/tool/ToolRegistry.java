@@ -4,11 +4,14 @@ import com.platform.orchestrator.approval.ToolApprovalGate;
 import com.platform.llm.model.ToolCall;
 import com.platform.tool.model.UnifiedToolDef;
 import com.platform.monitoring.PlatformMetrics;
+import com.platform.tenant.TenantContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.context.event.EventListener;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
@@ -38,10 +41,9 @@ public class ToolRegistry {
      * CR-121: {@link #registerBuiltins()} 완료 여부.
      *
      * <p>builtinNames 가 비어 있는 동안에는 {@link #isCliExposed} 가 모든 도구를 "외부 도구" 로 오판해
-     * 화이트리스트 통제를 받아야 할 builtin 까지 통과시킨다. ApplicationReadyEvent 리스너 간 순서는
-     * 동순위(@Order 미지정 = LOWEST_PRECEDENCE)일 때 비결정적이라 {@code ServerMcpConfig} 가 먼저 도는
-     * 경우가 실제로 발생했다(운영 로그 실측: 노출 로그가 ToolRegistry 초기화 로그보다 6ms 앞섬).
-     * 소비자는 이 플래그로 초기화 완료를 확인한 뒤 노출 판정을 수행해야 한다.</p>
+     * 화이트리스트 통제를 받아야 할 builtin 까지 통과시킨다. {@link #registerBuiltins()} 가 기동 리스너 가운데
+     * 먼저 돌아도(CR-255) {@code @Scheduled} 작업은 그 전에 시작될 수 있으므로, 소비자는 이 플래그로 초기화
+     * 완료를 확인한 뒤 노출 판정을 수행해야 한다.</p>
      */
     private volatile boolean builtinsRegistered = false;
 
@@ -60,7 +62,12 @@ public class ToolRegistry {
         this.approvalGate = approvalGate;
     }
 
+    /**
+     * CR-255: 다른 기동 리스너보다 먼저 돈다. 외부 MCP 서버에 붙는 리스너({@code MCPServerManager})가 응답 없는 서버를
+     * 하나에 30초씩 기다리는데, 그 뒤로 밀리면 그동안 내장 도구가 없고 원격 도구 동기화가 같은 이름을 먼저 차지한다.
+     */
     @EventListener(ApplicationReadyEvent.class)
+    @Order(Ordered.HIGHEST_PRECEDENCE)
     void registerBuiltins() {
         builtins.forEach(t -> {
             builtinNames.add(t.getDefinition().name());
@@ -85,7 +92,7 @@ public class ToolRegistry {
      * CR-110: 해당 도구 이름이 builtin(서버 내장) 인지. 외부 MCP 도구는 false → 노출 정책 미적용.
      * CR-240: 플랫폼 사이드카 도구({@link #registerPlatformTool})도 여기 들어 내장 도구와 같이 정책을 받는다.
      */
-    private boolean isBuiltinName(String name) {
+    public boolean isBuiltinName(String name) {
         return builtinNames.contains(name);
     }
 
@@ -234,7 +241,7 @@ public class ToolRegistry {
         ToolExecutor executor = executors.get(call.name());
         if (executor == null) {
             log.error("No executor found for tool: {}", call.name());
-            return "오류: 알 수 없는 도구 '" + call.name() + "'";
+            return "오류: " + unknownTool(call.name());
         }
         String refusal = approvalRefusal(call, sessionId);
         if (refusal != null) {
@@ -242,7 +249,9 @@ public class ToolRegistry {
             return refusal;
         }
         try {
-            String result = executor.execute(call.input());
+            String result = executor instanceof EnhancedToolExecutor enhanced
+                    ? executeWithRequestTenant(enhanced, call, sessionId)
+                    : executor.execute(call.input());
             log.debug("Tool '{}' executed successfully", call.name());
             platformMetrics.recordToolExecution(call.name(), true);
             return result;
@@ -251,6 +260,24 @@ public class ToolRegistry {
             platformMetrics.recordToolExecution(call.name(), false);
             return "도구 실행 오류: " + e.getMessage();
         }
+    }
+
+    /** CR-255 (BIZ-376): 문맥 없이 불러도 지금 요청의 테넌트 폴더에서, 같은 입력 검사를 거쳐 실행한다. */
+    private static String executeWithRequestTenant(EnhancedToolExecutor tool, ToolCall call, String sessionId) {
+        ToolContext ctx = ToolContext.minimal(TenantContext.getTenantId(), sessionId);
+        ValidationResult validation = tool.validateInput(call.input(), ctx);
+        if (!validation.valid()) {
+            return "오류: 입력 검증 실패: " + validation.message();
+        }
+        return ToolResultRenderer.render(tool.execute(call.input(), ctx));
+    }
+
+    /** CR-255 (BIZ-377): 셸은 서버에 싣지 않으므로, 이름으로 부른 워크플로우가 무엇을 바꿔야 하는지 알려 준다. */
+    private static String unknownTool(String name) {
+        if ("bash".equals(name)) {
+            return "서버는 셸을 실행하지 않습니다. 실행기의 셸을 쓰는 연결(도구 방식 NATIVE, HYBRID)로 실행하세요: " + name;
+        }
+        return "알 수 없는 도구: " + name;
     }
 
     /**
@@ -262,7 +289,7 @@ public class ToolRegistry {
         ToolExecutor executor = executors.get(call.name());
         if (executor == null) {
             log.error("No executor found for tool: {}", call.name());
-            return ToolResult.error("알 수 없는 도구: " + call.name());
+            return ToolResult.error(unknownTool(call.name()));
         }
 
         long start = System.currentTimeMillis();

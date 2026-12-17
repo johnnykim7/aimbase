@@ -1,6 +1,7 @@
 package com.platform.api;
 
 import com.platform.config.WorkspaceProperties;
+import com.platform.tenant.TenantContext;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.slf4j.Logger;
@@ -47,6 +48,7 @@ public class WorkspaceController {
             try (var stream = Files.list(root)) {
                 stream
                         .filter(Files::isDirectory)
+                        .filter(dir -> workspaceProperties.isInsideTenantFolder(dir, TenantContext.getTenantId(), null))
                         .forEach(dir -> items.add(Map.of(
                                 "name", dir.getFileName().toString(),
                                 "path", dir.toAbsolutePath().normalize().toString(),

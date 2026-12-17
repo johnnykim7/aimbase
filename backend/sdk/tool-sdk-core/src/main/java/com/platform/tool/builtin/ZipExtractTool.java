@@ -2,8 +2,9 @@ package com.platform.tool.builtin;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.platform.tool.*;
 import com.platform.tool.model.UnifiedToolDef;
-import com.platform.tool.ToolExecutor;
+import com.platform.tool.workspace.WorkspaceResolver;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -20,8 +21,11 @@ import java.util.zip.ZipInputStream;
 
 /**
  * ZIP 파일을 임시 디렉토리에 압축 해제하는 내장 도구.
+ *
+ * <p>CR-255: 서버에서는 {@link WorkspaceResolver} 를 받아 그 호출의 작업 폴더 안에서만 읽고 푼다.
+ * 받지 않으면(실행기, 소비앱) 시스템 임시 폴더에 푼다.
  */
-public class ZipExtractTool implements ToolExecutor {
+public class ZipExtractTool implements EnhancedToolExecutor {
 
     private static final Logger log = LoggerFactory.getLogger(ZipExtractTool.class);
     private static final ObjectMapper objectMapper = new ObjectMapper();
@@ -58,8 +62,40 @@ public class ZipExtractTool implements ToolExecutor {
         return DEFINITION;
     }
 
+    private final WorkspaceResolver workspaceResolver;
+
+    public ZipExtractTool() {
+        this(null);
+    }
+
+    public ZipExtractTool(WorkspaceResolver workspaceResolver) {
+        this.workspaceResolver = workspaceResolver;
+    }
+
+    @Override
+    public ToolContractMeta getContractMeta() {
+        return new ToolContractMeta(
+                "zip_extract", "1.0", ToolScope.BUILTIN,
+                PermissionLevel.RESTRICTED_WRITE,
+                false, false, false, false,
+                RetryPolicy.NONE,
+                List.of("file", "archive"),
+                List.of("read", "extract")
+        );
+    }
+
+    @Override
+    public ToolResult execute(Map<String, Object> input, ToolContext ctx) {
+        String json = extract(input, ctx);
+        return ToolResult.ok(json, json);
+    }
+
     @Override
     public String execute(Map<String, Object> input) {
+        return extract(input, ToolContext.minimal(null, null));
+    }
+
+    private String extract(Map<String, Object> input, ToolContext ctx) {
         String zipPath = (String) input.get("zip_path");
         if (zipPath == null || zipPath.isBlank()) {
             return toError("INVALID_INPUT", "zip_path는 필수 파라미터입니다.");
@@ -67,13 +103,13 @@ public class ZipExtractTool implements ToolExecutor {
 
         String subDirectory = (String) input.getOrDefault("sub_directory", null);
 
-        Path zipFile = Path.of(zipPath);
+        Path zipFile = workspaceResolver != null ? workspaceResolver.resolve(ctx, zipPath) : Path.of(zipPath);
         if (!Files.exists(zipFile)) {
             return toError("FILE_NOT_FOUND", "ZIP 파일을 찾을 수 없습니다: " + zipPath);
         }
 
         try {
-            Path tempDir = Files.createTempDirectory(TEMP_PREFIX);
+            Path tempDir = createTempDir(ctx);
             log.info("ZIP 압축 해제 시작: {} → {}", zipPath, tempDir);
 
             int entryCount = 0;
@@ -130,6 +166,15 @@ public class ZipExtractTool implements ToolExecutor {
             log.error("ZIP 압축 해제 실패: {}", e.getMessage(), e);
             return toError("EXTRACT_FAILED", "압축 해제 실패: " + e.getMessage());
         }
+    }
+
+    private Path createTempDir(ToolContext ctx) throws IOException {
+        if (workspaceResolver == null) {
+            return Files.createTempDirectory(TEMP_PREFIX);
+        }
+        Path root = workspaceResolver.getWorkspaceRoot(ctx);
+        Files.createDirectories(root);
+        return Files.createTempDirectory(root, TEMP_PREFIX);
     }
 
     private long extractWithSizeLimit(InputStream zis, Path target) throws IOException {
