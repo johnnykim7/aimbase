@@ -4,7 +4,8 @@ CR-247: 회의 듣기와 말한 사람 나누기 (WS /meeting).
 Aimbase 서버가 회의 하나를 연결 하나로 중계한다. 조각마다 소리 구간 검출(silero)로 말소리를 찾고,
 0.5초 넘게 빈 곳으로 나눈 말소리 덩어리 하나를 마디 하나로 본다. 덩어리가 끝나면 그 소리를 통째로
 받아쓰고(CR-135 와 같은 Whisper 모델), 같은 소리의 목소리 특징값으로 말한 사람(S1, S2, ...)을 정한다(BIZ-365).
-아직 끝나지 않은 덩어리는 조각마다 다시 받아써 미확정 글(buffer)로 보낸다.
+아직 끝나지 않은 덩어리는 조각마다 다시 받아써 미확정 글(buffer)로 보내고, 지금까지의 소리로
+말하는 중인 사람을 판정해 정해지거나 바뀔 때 알린다(speaker, BIZ-370).
 
 실시간 받아쓰기(/stream)처럼 낱말을 조금씩 확정하는 방식(LocalAgreement)은 회의에 쓰지 않는다.
 확정이 몇 초에서 십여 초 늦고 들쭉날쭉해 마디와 낱말이 어긋나 말 차례 첫 낱말이 빠졌다(2026-12-15 실측).
@@ -17,7 +18,8 @@ import asyncio
 import json
 import logging
 import time
-from dataclasses import dataclass, field
+from collections import deque
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 from fastapi import WebSocket
@@ -39,8 +41,14 @@ SEGMENT_MAX_SEC = 20.0
 SPEECH_JOIN_SEC = 0.15
 # 마디 앞뒤로 이만큼 소리를 더 담아 받아쓴다. 검출이 말머리, 말끝을 조금 깎는다.
 SEGMENT_PAD_SEC = 0.15
-# 미확정 글은 열린 덩어리가 이만큼 자랄 때마다 다시 받아쓴다. 추론 줄이나 이 회의의 소리가 밀려 있으면 건너뛴다.
+# 미확정 글은 열린 덩어리가 이만큼 자랄 때마다 다시 받아쓴다. 받아쓰기 추론 줄이 밀려 있으면 건너뛴다.
 BUFFER_EVERY_SEC = 2.0
+# end 뒤 남은 소리와 마디를 마무리하는 시간 상한
+FINISH_TIMEOUT_SEC = 60
+# 말하는 중인 사람에게 새 번호를 주는 말소리 길이. 더 짧으면 아는 목소리도 기준에 못 미쳐 새 사람으로 보인다(2026-12-17 실측).
+LIVE_NEW_SEC = 1.5
+# 이만큼 소리가 더 오지 않으면 받은 조각이 다 풀린 것으로 본다. 1초 조각은 풀면 0.97초라 CHUNK_SEC 를 못 채우고 남는다.
+LIVE_SETTLE_SEC = 0.1
 # 앞 마디 글을 이만큼까지 다음 받아쓰기의 실마리로 준다.
 PROMPT_CHARS = 200
 # Whisper 가 말소리가 아니라고 본 구간을 버리는 기준(Whisper 기본 판정과 같다).
@@ -100,6 +108,42 @@ class MeetingState:
             self.last_speaker = chosen
             return chosen
 
+        chosen = self._match(vec, params)
+        if chosen is not None:
+            chosen.total = chosen.total + vec
+        else:
+            chosen = self._voiceless()
+            if chosen is not None:
+                chosen.total = vec.copy()
+            else:
+                chosen = Speaker(key=self._next_key(), total=vec.copy())
+                self.speakers.append(chosen)
+        if chosen.person_id is None:
+            chosen.person_id = self._person(chosen.total, params)
+        self.last_speaker = chosen
+        return chosen
+
+    def guess(self, vec: np.ndarray, params: Params, allow_new: bool) -> tuple[str, str | None] | None:
+        """지금 이 소리로 확정하면 assign 이 줄 (키, 담당자 번호). 회의 상태는 바꾸지 않는다(BIZ-370)."""
+        known = self._match(vec, params)
+        if known is not None:
+            return known.key, known.person_id or self._person(known.total + vec, params)
+        if not allow_new:
+            return None
+        voiceless = self._voiceless()
+        return voiceless.key if voiceless is not None else self._next_key(), self._person(vec, params)
+
+    def after(self, vecs: list[np.ndarray | None], params: Params) -> "MeetingState":
+        """확정을 기다리는 마디들이 차례로 확정된 뒤의 상태 사본. 이 회의는 바꾸지 않는다."""
+        ahead = MeetingState(key=self.key, voices=self.voices, speakers=[replace(sp) for sp in self.speakers])
+        if self.last_speaker is not None:
+            ahead.last_speaker = next(sp for sp in ahead.speakers if sp.key == self.last_speaker.key)
+        for vec in vecs:
+            ahead.assign(vec, params)
+        return ahead
+
+    def _match(self, vec: np.ndarray, params: Params) -> Speaker | None:
+        """같은 사람으로 볼 만큼 가까운 말한 사람 가운데 가장 가까운 사람."""
         best, best_sim = None, -2.0
         for sp in self.speakers:
             if not np.any(sp.total):
@@ -107,34 +151,26 @@ class MeetingState:
             sim = speaker.cosine(vec, sp.total)
             if sim > best_sim:
                 best, best_sim = sp, sim
-        if best is not None and best_sim >= params.same_threshold:
-            best.total = best.total + vec
-            chosen = best
-        else:
-            empty = next((sp for sp in self.speakers if not np.any(sp.total)), None)
-            if empty is not None:
-                empty.total = vec.copy()
-                chosen = empty
-            else:
-                chosen = Speaker(key=f"S{len(self.speakers) + 1}", total=vec.copy())
-                self.speakers.append(chosen)
-        if chosen.person_id is None:
-            self._bind_person(chosen, params.person_threshold)
-        self.last_speaker = chosen
-        return chosen
+        return best if best_sim >= params.same_threshold else None
 
-    def _bind_person(self, sp: Speaker, threshold: float):
+    def _voiceless(self) -> Speaker | None:
+        """짧은 첫 마디로 번호만 받고 목소리는 아직 모르는 말한 사람."""
+        return next((sp for sp in self.speakers if not np.any(sp.total)), None)
+
+    def _next_key(self) -> str:
+        return f"S{len(self.speakers) + 1}"
+
+    def _person(self, total: np.ndarray, params: Params) -> str | None:
         """한 등록 목소리는 한 말한 사람에만 붙는다. 둘 다 가까우면 더 가까운 쪽."""
         taken = {s.person_id for s in self.speakers if s.person_id is not None}
         best, best_sim = None, -2.0
         for person_id, vec in self.voices.items():
             if person_id in taken:
                 continue
-            sim = speaker.cosine(sp.total, vec)
+            sim = speaker.cosine(total, vec)
             if sim > best_sim:
                 best, best_sim = person_id, sim
-        if best is not None and best_sim >= threshold:
-            sp.person_id = best
+        return best if best_sim >= params.person_threshold else None
 
 
 class Registry:
@@ -222,6 +258,15 @@ def parse_start(raw: str) -> tuple[str, int, dict[str, np.ndarray], list[str], P
     return key, offset_ms, voices, ignored, params
 
 
+@dataclass
+class Closed:
+    """끝나서 확정을 기다리는 덩어리. 받아쓰기가 밀려도 소리를 잃지 않게 끝난 때의 소리를 함께 둔다."""
+    start: float
+    end: float
+    sound: np.ndarray          # 받아쓸 소리. 앞뒤로 SEGMENT_PAD_SEC 를 더 담는다
+    voice: np.ndarray | None   # 목소리 특징값. 짧은 마디는 없다
+
+
 class Timeline:
     """실제 소리 위치(초)로 본 최근 소리와 말소리 덩어리."""
 
@@ -250,16 +295,29 @@ class Timeline:
         b = max(a, int(end_sec * SAMPLE_RATE) - self._ring_start)
         return self._ring[a:b].astype(np.float32) / 32768.0
 
+    def padded(self, start: float, end: float) -> np.ndarray:
+        return self.audio(max(0.0, start - SEGMENT_PAD_SEC), end + SEGMENT_PAD_SEC)
+
     def add_speech(self, spans: list[tuple[float, float]]):
+        self._join(self.utterances, spans)
+
+    def peek(self, spans: list[tuple[float, float]]) -> list[list]:
+        """이 말소리를 더하면 될 덩어리 목록. 지금 덩어리는 바꾸지 않는다."""
+        utterances = [[start, end, list(gaps)] for start, end, gaps in self.utterances]
+        self._join(utterances, spans)
+        return utterances
+
+    @staticmethod
+    def _join(utterances: list[list], spans: list[tuple[float, float]]):
         for start, end in spans:
-            last = self.utterances[-1] if self.utterances else None
+            last = utterances[-1] if utterances else None
             gap = start - last[1] if last else None
             if last is not None and gap < SEGMENT_PAUSE_SEC:
                 if gap > SPEECH_JOIN_SEC:
                     last[2].append((last[1], start))
                 last[1] = max(last[1], end)
             else:
-                self.utterances.append([start, end, []])
+                utterances.append([start, end, []])
 
     def pop_closed(self, final: bool = False) -> list[tuple[float, float]]:
         """다 끝난 덩어리 (시작, 끝). final 이면 열린 것까지."""
@@ -345,10 +403,18 @@ class _Connection:
         self.asr = None
         self.ffmpeg = None
         self.pcm = bytearray()
-        self.pcm_arrived = asyncio.Event()
         self.pcm_done = False
+        self.pcm_arrived = asyncio.Event()
+        self.closed: deque[Closed] = deque()
+        self.heard = asyncio.Event()  # 소리를 한 조각 처리해 받아쓸 것이 생겼을 수 있음
+        self.finishing = False
         self.last_buffer = ""
         self.buffered_until = 0.0
+        # 말하는 중인 사람으로 마지막에 보낸 (키, 담당자 번호)와 그때 본 덩어리의 시작, 끝, 다시 판정할 때(초)
+        self.live: tuple[str, str | None] | None = None
+        self.live_start = 0.0
+        self.live_end = 0.0
+        self.live_next = 0.0
         self.prompt = ""
         self.infer_count = 0
         self.infer_seconds = 0.0
@@ -358,7 +424,8 @@ class _Connection:
         self.asr = await get_asr()
         self.ffmpeg = await _start_ffmpeg()
         warm_up = asyncio.create_task(self._warm_up())
-        decoder = asyncio.create_task(self._decode_loop())
+        listener = asyncio.create_task(self._listen_loop())
+        writer = asyncio.create_task(self._write_loop())
         ended = False
         try:
             while True:
@@ -384,19 +451,23 @@ class _Connection:
                 pass
 
         if not ended:
-            decoder.cancel()
+            listener.cancel()
+            writer.cancel()
             self._kill()
             return False
 
         try:
-            await asyncio.wait_for(decoder, timeout=60)
+            await asyncio.wait_for(listener, timeout=FINISH_TIMEOUT_SEC)
             await self._finish()
+            await asyncio.wait_for(writer, timeout=FINISH_TIMEOUT_SEC)
             await self.ws.send_json({"type": "final"})
             await self.ws.close(code=1000)
         except Exception as e:
             log.exception("[CR-247] 마무리 중단: %s", type(e).__name__)
             await _close(self.ws, 1011, "upstream")
         finally:
+            listener.cancel()
+            writer.cancel()
             self._kill()
         return True
 
@@ -414,18 +485,13 @@ class _Connection:
         if lane.idle_seconds() < WARM_UP_IDLE_SEC:
             return
         asr, silence = self.asr, np.zeros(SAMPLE_RATE, dtype=np.float32)
-
-        def run():
-            asr.transcribe(silence, init_prompt="")
-            speaker.embed(silence)
-
         try:
-            await lane.run(run)
+            await lane.run_voice(speaker.embed, silence)
+            await lane.run(lambda: asr.transcribe(silence, init_prompt=""))
         except Exception as e:
             log.warning("[CR-247] 모델 준비 추론 실패: %s", type(e).__name__)
 
     async def _read_pcm(self):
-        """추론이 늦어도 소리는 계속 받아 둔다. 쌓인 양으로 이 회의가 밀렸는지 안다."""
         try:
             while chunk := await self.ffmpeg.stdout.read(4096):
                 self.pcm.extend(chunk)
@@ -434,57 +500,95 @@ class _Connection:
             self.pcm_done = True
             self.pcm_arrived.set()
 
-    async def _decode_loop(self):
+    async def _listen_loop(self):
+        """소리를 받아 말소리 덩어리를 나누고 말하는 중인 사람을 알린다. 글은 _write_loop 가 받아쓴다."""
         reader = asyncio.create_task(self._read_pcm())
         try:
             while True:
-                while self._behind():
+                while len(self.pcm) >= BYTES_PER_CHUNK:
                     # 조각 길이를 고정한다. 길이가 들쭉날쭉하면 같은 소리도 마디 경계와 말한 사람이 달라진다.
                     raw = bytes(self.pcm[:BYTES_PER_CHUNK])
                     del self.pcm[:BYTES_PER_CHUNK]
                     try:
                         await self._feed(raw)
                     except Exception:
-                        # 한 조각을 잃어도 회의는 이어 간다. 소비앱 연결이 끊긴 경우는 수신 쪽에서 끝난다.
+                        # 한 조각을 잃어도 회의는 이어 간다.
                         log.exception("[CR-247] 조각 처리 실패")
                 if self.pcm_done:
                     break
                 self.pcm_arrived.clear()
-                await self.pcm_arrived.wait()
+                try:
+                    await asyncio.wait_for(self.pcm_arrived.wait(), timeout=LIVE_SETTLE_SEC)
+                except asyncio.TimeoutError:
+                    await self._update_speaker()
+                    await self.pcm_arrived.wait()
             await reader
         finally:
             reader.cancel()
-
-    def _behind(self) -> bool:
-        """처리하지 않은 소리가 한 조각 넘게 쌓였는지."""
-        return len(self.pcm) >= BYTES_PER_CHUNK
 
     async def _feed(self, raw: bytes, final: bool = False):
         pcm16 = np.frombuffer(raw[: len(raw) // 2 * 2], dtype=np.int16)
         start = self.timeline.now
         self.timeline.append(pcm16)
-        pcm = pcm16.astype(np.float32) / 32768.0
-        spans = []
-        if len(pcm) and float(np.sqrt(np.mean(pcm ** 2))) >= SILENCE_RMS:
-            try:
-                spans = await lane.run(speaker.speech_spans, pcm)
-            except Exception as e:
-                log.warning("[CR-247] 소리 구간 검출 실패: %s", type(e).__name__)
-                spans = [(0, len(pcm))]
-        self.timeline.add_speech([(start + s / SAMPLE_RATE, start + e / SAMPLE_RATE) for s, e in spans])
-
-        for seg_start, seg_end in self.timeline.pop_closed(final):
-            await self._emit(seg_start, seg_end)
+        self.timeline.add_speech(await self._speech(pcm16.astype(np.float32) / 32768.0, start))
+        for a, b in self.timeline.pop_closed(final):
+            self.closed.append(Closed(a, b, self.timeline.padded(a, b), await self._voice(a, b)))
+        self.heard.set()
         if not final:
-            await self._update_buffer()
+            await self._update_speaker()
+
+    async def _voice(self, start: float, end: float) -> np.ndarray | None:
+        """끝난 덩어리의 목소리 특징값. 짧으면 없다."""
+        clip = self.timeline.audio(start, end)
+        if (end - start) * 1000 < self.params.min_segment_ms or not len(clip):
+            return None
+        try:
+            return await lane.run_voice(speaker.embed, clip)
+        except Exception as e:
+            log.warning("[CR-247] 특징값 실패: %s", type(e).__name__)
+            return None
+
+    async def _write_loop(self):
+        """끝난 덩어리를 차례로 확정하고, 남은 것이 없으면 열린 덩어리를 미확정 글로 받아쓴다."""
+        while True:
+            await self.heard.wait()
+            self.heard.clear()
+            while self.closed:
+                try:
+                    text = await self._transcribe(self.closed[0].sound)
+                except Exception as e:
+                    # 한 마디를 잃어도 회의는 이어 간다. 소비앱 연결이 끊긴 경우는 수신 쪽에서 끝난다.
+                    log.warning("[CR-247] 마디 받아쓰기 실패: %s", type(e).__name__)
+                    text = ""
+                try:
+                    await self._emit(self.closed.popleft(), text)
+                except Exception:
+                    log.exception("[CR-247] 마디 처리 실패")
+            if self.finishing:
+                return
+            try:
+                await self._update_buffer()
+            except Exception:
+                log.exception("[CR-247] 미확정 글 처리 실패")
+
+    async def _speech(self, pcm: np.ndarray, start: float) -> list[tuple[float, float]]:
+        """start 초에서 시작하는 소리의 말소리 구간(초)."""
+        if not len(pcm) or float(np.sqrt(np.mean(pcm ** 2))) < SILENCE_RMS:
+            return []
+        try:
+            spans = await lane.run_voice(speaker.speech_spans, pcm)
+        except Exception as e:
+            log.warning("[CR-247] 소리 구간 검출 실패: %s", type(e).__name__)
+            spans = [(0, len(pcm))]
+        return [(start + s / SAMPLE_RATE, start + e / SAMPLE_RATE) for s, e in spans]
 
     async def _finish(self):
-        """end 뒤 남은 소리까지 받아쓴다. 열린 덩어리도 마디로 닫는다."""
-        await self._feed(bytes(self.pcm), final=True)
-        self.pcm = bytearray()
+        """end 뒤 남은 소리까지 처리한다. 열린 덩어리도 마디로 닫고, 다 확정하면 _write_loop 가 끝난다."""
+        rest, self.pcm = bytes(self.pcm), bytearray()
+        await self._feed(rest, final=True)
+        self.finishing = True
 
-    async def _transcribe(self, start: float, end: float) -> str:
-        clip = self.timeline.audio(max(0.0, start - SEGMENT_PAD_SEC), end + SEGMENT_PAD_SEC)
+    async def _transcribe(self, clip: np.ndarray) -> str:
         if len(clip) < SAMPLE_RATE // 4:
             return ""
         asr, prompt = self.asr, self.prompt
@@ -503,8 +607,51 @@ class _Connection:
         ).strip()
         return "" if _looks_hallucinated(text) else text
 
+    async def _update_speaker(self):
+        """말하는 중인 사람을 알린다(BIZ-370). 판정이 실패해도 확정 글과 미확정 글은 이어 간다."""
+        try:
+            await self._judge()
+        except Exception as e:
+            log.warning("[CR-253] 말하는 중인 사람 판정 실패: %s", type(e).__name__)
+
+    async def _judge(self):
+        # CHUNK_SEC 를 못 채워 아직 처리하지 않은 소리까지 본다. 마디 경계와 확정 글에는 영향이 없다.
+        now = self.timeline.now
+        raw = bytes(self.pcm[:BYTES_PER_CHUNK])
+        rest = np.frombuffer(raw[: len(raw) // 2 * 2], dtype=np.int16).astype(np.float32) / 32768.0
+        utterances = self.timeline.peek(await self._speech(rest, now))
+        if not utterances or now + len(rest) / SAMPLE_RATE - utterances[-1][1] >= SEGMENT_PAUSE_SEC:
+            await self._send_speaker(None)
+            return
+
+        start, end, _ = utterances[-1]
+        if start - self.live_end >= SEGMENT_PAUSE_SEC:
+            await self._send_speaker(None)
+        if start - self.live_start >= SEGMENT_PAUSE_SEC:
+            self.live_next = 0.0
+        self.live_start, self.live_end = start, end
+        length = end - start
+        if length * 1000 < self.params.min_segment_ms or (self.live is not None and end < self.live_next):
+            return
+
+        a, b = (max(0, int((t - now) * SAMPLE_RATE)) for t in (start, end))
+        vec = await lane.run_voice(speaker.embed, np.concatenate([self.timeline.audio(start, min(end, now)), rest[a:b]]))
+        # 짧을수록 흔들리므로 자주, 길어지면 드물게 다시 본다.
+        self.live_next = end + length
+        # 확정을 기다리는 앞말이 먼저 번호를 받는다. 막 끝나 아직 넘기지 않은 앞말이 있으면 다음 조각까지 새 번호를 미룬다.
+        ahead = self.state.after([c.voice for c in self.closed], self.params)
+        allow_new = len(utterances) == 1 and length >= LIVE_NEW_SEC
+        await self._send_speaker(ahead.guess(vec, self.params, allow_new))
+
+    async def _send_speaker(self, live: tuple[str, str | None] | None):
+        if live == self.live:
+            return
+        self.live = live
+        key, person_id = live or (None, None)
+        await self.ws.send_json({"type": "speaker", "speaker": key, "person_id": person_id})
+
     async def _update_buffer(self):
-        """열린 덩어리를 받아써 미확정 글로 보낸다. 추론 줄이나 이 회의의 소리가 밀려 있으면 건너뛴다(마디 받아쓰기가 먼저다)."""
+        """열린 덩어리를 받아써 미확정 글로 보낸다. 받아쓰기 추론 줄이 밀려 있으면 건너뛴다(마디 받아쓰기가 먼저다)."""
         open_utt = self.timeline.open_utterance()
         if open_utt is None:
             await self._send_buffer("")
@@ -512,11 +659,11 @@ class _Connection:
         start, end, _ = open_utt
         if end - start < 1.0 or end - self.buffered_until < BUFFER_EVERY_SEC:
             return
-        if lane.waiting() > 0 or self._behind():
+        if lane.waiting() > 0:
             return
         self.buffered_until = end
         try:
-            text = await self._transcribe(start, end)
+            text = await self._transcribe(self.timeline.padded(start, end))
         except Exception as e:
             log.warning("[CR-247] 미확정 글 받아쓰기 실패: %s", type(e).__name__)
             return
@@ -528,32 +675,21 @@ class _Connection:
         self.last_buffer = text
         await self.ws.send_json({"type": "buffer", "text": text})
 
-    async def _emit(self, start: float, end: float):
-        try:
-            text = await self._transcribe(start, end)
-        except Exception as e:
-            log.warning("[CR-247] 마디 받아쓰기 실패: %s", type(e).__name__)
-            return
+    async def _emit(self, segment: Closed, text: str):
         self.buffered_until = 0.0
         self.last_buffer = ""
         if not text:
+            # 이 마디가 번호를 받지 않으므로 말하는 중인 사람의 번호가 당겨질 수 있다.
+            self.live_next = 0.0
             return
         self.prompt = (self.prompt + " " + text)[-PROMPT_CHARS:]
-        vec = None
-        if (end - start) * 1000 >= self.params.min_segment_ms:
-            clip = self.timeline.audio(start, end)
-            if len(clip):
-                try:
-                    vec = await lane.run(speaker.embed, clip)
-                except Exception as e:
-                    log.warning("[CR-247] 특징값 실패: %s", type(e).__name__)
-        sp = self.state.assign(vec, self.params)
+        sp = self.state.assign(segment.voice, self.params)
         self.state.seq += 1
         await self.ws.send_json({
             "type": "segment",
             "seq": self.state.seq,
-            "start_ms": self.offset_ms + int(round(start * 1000)),
-            "end_ms": self.offset_ms + int(round(end * 1000)),
+            "start_ms": self.offset_ms + int(round(segment.start * 1000)),
+            "end_ms": self.offset_ms + int(round(segment.end * 1000)),
             "text": text,
             "speaker": sp.key,
             "person_id": sp.person_id,

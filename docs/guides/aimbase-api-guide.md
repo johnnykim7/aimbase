@@ -1,6 +1,6 @@
 # Aimbase REST API 통합 가이드
 
-> **v3.57.2** | 2026-12-16 | Aimbase v8.18.0 기준
+> **v3.58.0** | 2026-12-17 | Aimbase v8.18.0 기준
 
 Swagger만으로는 알 수 없는 시나리오별 흐름, 파라미터 조합, 주의사항을 다룹니다.
 
@@ -4033,6 +4033,7 @@ AI 도우미가 http_request 로 위임 대상 연결을 부르면 서버가 AI 
 | 서버에서 앱 | 글 `{"type":"ready","resumed":false,"ignored_voices":[]}` | 받아쓰기 준비. `ignored_voices` 는 방식 이름이 달라 쓰지 않은 담당자 번호 |
 | 서버에서 앱 | 글 `{"type":"segment","seq":1,"start_ms":60002,"end_ms":65474,"text":"...","speaker":"S1","person_id":"emp-102"}` | 확정 글 한 마디. 말소리 덩어리(쉼 0.5초로 나누고 최대 20초)마다 하나. `person_id` 는 등록 목소리와 맞을 때만, 아니면 null |
 | 서버에서 앱 | 글 `{"type":"buffer","text":"..."}` | 말하는 중인 덩어리를 2초마다 다시 받아쓴 미확정 글. 다음 것이 앞 것을 갈아 끼웁니다 |
+| 서버에서 앱 | 글 `{"type":"speaker","speaker":"S1","person_id":"emp-102"}` | 말하는 중인 사람(CR-253). 정해지거나 바뀔 때만 보내고, 아직 모르거나 말이 멈추면 두 칸 모두 null 입니다. 화면에 말하는 사람을 표시할 때 씁니다. 확정은 `segment` 가 정하고 둘이 다를 수 있습니다 |
 | 서버에서 앱 | 글 `{"type":"final"}` | `end` 뒤 마지막. 보낸 뒤 1000 으로 닫습니다 |
 
 | 때 | 상태, 번호 | 이유 | 경우 |
@@ -4048,7 +4049,8 @@ AI 도우미가 http_request 로 위임 대상 연결을 부르면 서버가 AI 
 | 연결 중 | 1011 | `upstream` | 받아쓰기 서버에 잇지 못했거나 끊김, 준비나 마지막 글 시간 초과 |
 | 연결 중 | 1001 | `idle` | 서버가 `meeting.stream.ping-seconds` 마다 ping 을 보내고 `meeting.stream.idle-timeout-seconds` 동안 pong, 글, 소리가 하나도 오지 않음. 소리가 없다는 이유로는 닫지 않습니다 |
 
-- 다시 잇기: `end` 없이 끊긴 뒤 `meeting.stream.resume-seconds` 안에 같은 `meeting_id` 로 다시 열면 `ready.resumed` 가 true 이고 말한 사람 키와 목소리 대조가 이어집니다.
+- 앱은 모르는 `type` 의 글을 버립니다. 뒤에 종류가 더해질 수 있습니다.
+- 다시 잇기: `end` 없이 끊긴 뒤 `meeting.stream.resume-seconds` 안에 같은 `meeting_id` 로 다시 열면 `ready.resumed` 가 true 이고 말한 사람 키와 목소리 대조가 이어집니다. `speaker` 글은 새 연결에서 처음부터 다시 보냅니다.
 - 기준값(`meeting.speaker.*`)과 다시 잇기 시간은 앱이 아니라 런타임 설정이 정합니다. `start` 에 실어 보내도 서버 값으로 덮습니다.
 - 감사 로그 `MEETING_STREAM` 에 회의 번호, 이은 시간, 받은 소리 바이트, 넘긴 목소리 수, 끝난 이유(`final`, `final_timeout`, `too_long`, `idle`, `connect_failed`, `upstream_closed`, `client_closed` 등)만 남깁니다.
 - 앞단 nginx 를 거치면 이 경로도 웹소켓 전환(`Upgrade`)을 열고 읽기 시간 한도를 idle 시간보다 길게 둡니다(운용 가이드).
@@ -4084,6 +4086,7 @@ curl -X POST $AIMBASE/api/v1/speech/speaker-embeddings \
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.58.0 | 2026-12-17 | **CR-253 말하는 중인 사람** (§ 45-1). 회의 듣기가 확정 글 전에도 말하는 중인 사람을 새 종류의 글 `speaker` 로 알림. `segment`, `buffer` 는 그대로임 |
 | v3.57.2 | 2026-12-16 | **CR-250 회사 다시 켜기** (§ 43-2). 켜지 못하면 500 이고 회사는 정지 그대로임. 이미 켜진 회사도 DB 연결이 없으면 같은 요청으로 다시 연결함 |
 | v3.57.1 | 2026-12-15 | **CR-248 글 넣기 응답 약속** (§ 2-2, § 5). `ingest-text` 가 바쁨과 다시 연결 중은 503, 시간 초과는 504 로 답하고 `Retry-After` 를 실음. 같은 문서 번호는 새 조각을 다 만든 뒤 한 번에 바꿈. 없는 문서 삭제는 200 과 0 |
 | v3.57.0 | 2026-12-15 | **CR-247 회의 듣기와 목소리 특징값** (§ 45). 웹소켓 `GET /api/v1/speech/meetings/{meeting_id}/stream`(말한 사람 키와 등록 목소리 대조, ping 과 무응답 닫기, 다시 잇기), `POST /api/v1/speech/speaker-embeddings` 추가. 맥 받아쓰기 서버, 음성 엔진 연결에 인증서 지문(`tls_cert_sha256`) |

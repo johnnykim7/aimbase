@@ -27,6 +27,10 @@ B = unit(0.0, 1.0)          # A 와 멂(0)
 P = Params()
 
 
+def closed(start, end, voice=None):
+    return meeting.Closed(start, end, np.zeros(int((end - start) * speaker.SAMPLE_RATE), dtype=np.float32), voice)
+
+
 def b64(vec):
     return base64.b64encode(np.asarray(vec, dtype="<f4").tobytes()).decode()
 
@@ -163,17 +167,12 @@ def test_segment_times_include_offset_and_only_grow():
         async def send_json(self, data):
             sent.append(data)
 
-    conn = meeting._Connection(FakeWs(), MeetingState(key="t:m1"), 60000, Params(min_segment_ms=10**9))
+    conn = meeting._Connection(FakeWs(), MeetingState(key="t:m1"), 60000, P)
     texts = iter(["내일 회의는 열시입니다.", "네 좋습니다.", "", "그럼 마치죠"])
-
-    async def fake_transcribe(start, end):
-        return next(texts)
-
-    conn._transcribe = fake_transcribe
 
     async def go():
         for start, end in [(0.2, 1.9), (4.0, 5.2), (6.0, 6.4), (7.0, 9.8)]:
-            await conn._emit(start, end)
+            await conn._emit(closed(start, end), next(texts))
 
     asyncio.run(go())
     assert [s["text"] for s in sent] == ["내일 회의는 열시입니다.", "네 좋습니다.", "그럼 마치죠"]
@@ -202,7 +201,23 @@ def test_lane_runs_one_at_a_time():
     spans.sort()
     assert len(spans) == 5
     assert all(spans[i][1] <= spans[i + 1][0] for i in range(4))
-    assert lane.LANE._max_workers == 1 and lane.BATCH is not lane.LANE
+    assert lane.LANE._max_workers == lane.VOICE._max_workers == 1
+    assert len({id(lane.LANE), id(lane.BATCH), id(lane.VOICE)}) == 3
+
+
+def test_voice_model_does_not_wait_for_transcription():
+    release = threading.Event()
+
+    async def go():
+        slow = asyncio.create_task(lane.run(release.wait, 5))
+        await asyncio.sleep(0.02)
+        result = await asyncio.wait_for(lane.run_voice(lambda: "voice"), timeout=1)
+        assert not slow.done()
+        release.set()
+        await slow
+        return result
+
+    assert asyncio.run(go()) == "voice"
 
 
 # TC-MTG-016
@@ -232,18 +247,17 @@ def test_audio_is_cut_into_fixed_chunks_and_rest_is_left_for_finish():
         fed.append(len(raw))
 
     conn._feed = feed
-    asyncio.run(conn._decode_loop())
+    asyncio.run(conn._listen_loop())
     assert fed == [n, n]
     assert len(conn.pcm) == 4096 - 100 + 300
 
 
-def test_interim_text_is_skipped_while_audio_is_behind():
-    n = meeting.BYTES_PER_CHUNK
+def test_interim_text_is_skipped_while_transcription_is_waiting(monkeypatch):
     conn = _connection_with([])
     calls = []
 
-    async def transcribe(start, end):
-        calls.append((start, end))
+    async def transcribe(clip):
+        calls.append(len(clip))
         return ""
 
     async def send(text):
@@ -251,27 +265,14 @@ def test_interim_text_is_skipped_while_audio_is_behind():
 
     conn._transcribe = transcribe
     conn._send_buffer = send
+    conn.timeline.append(np.ones(3 * speaker.SAMPLE_RATE, dtype=np.int16))
     conn.timeline.add_speech([(0.0, 3.0)])
-    conn.pcm = bytearray(n)
+    monkeypatch.setattr(lane, "waiting", lambda: 1)
     asyncio.run(conn._update_buffer())
     assert calls == []
-    conn.pcm = bytearray(n - 2)
+    monkeypatch.setattr(lane, "waiting", lambda: 0)
     asyncio.run(conn._update_buffer())
-    assert calls == [(0.0, 3.0)]
-
-
-def test_audio_keeps_arriving_while_inference_is_slow():
-    n = meeting.BYTES_PER_CHUNK
-    conn = _connection_with([n, n, n, n])
-    behind = []
-
-    async def feed(raw, final=False):
-        await asyncio.sleep(0.02)
-        behind.append(conn._behind())
-
-    conn._feed = feed
-    asyncio.run(conn._decode_loop())
-    assert behind == [True, True, True, False]
+    assert calls == [3 * speaker.SAMPLE_RATE]
 
 
 def test_model_is_warmed_up_only_after_idle(monkeypatch):
@@ -281,6 +282,188 @@ def test_model_is_warmed_up_only_after_idle(monkeypatch):
     monkeypatch.setattr(speaker, "embed", lambda pcm: ran.append("embed"))
     monkeypatch.setattr(lane, "_last_used", time.monotonic() - meeting.WARM_UP_IDLE_SEC - 1)
     asyncio.run(conn._warm_up())
-    assert ran == ["asr", "embed"]
+    assert sorted(ran) == ["asr", "embed"]
     asyncio.run(conn._warm_up())
-    assert ran == ["asr", "embed"]
+    assert len(ran) == 2
+
+
+# TC-MTG-017
+def test_guess_tells_what_assign_would_give_without_changing_state():
+    state = MeetingState(key="t:m1")
+    state.set_voices({"emp-1": A, "emp-2": B})
+    state.assign(A, P)
+    totals = [sp.total.copy() for sp in state.speakers]
+
+    assert state.guess(A2, P, allow_new=False) == ("S1", "emp-1")
+    assert state.guess(B, P, allow_new=False) is None
+    assert state.guess(B, P, allow_new=True) == ("S2", "emp-2")
+
+    assert [sp.key for sp in state.speakers] == ["S1"]
+    assert all(np.array_equal(sp.total, t) for sp, t in zip(state.speakers, totals))
+    confirmed = state.assign(B, P)
+    assert (confirmed.key, confirmed.person_id) == ("S2", "emp-2")
+
+
+def test_guess_uses_number_given_to_short_first_segment():
+    state = MeetingState(key="t:m1")
+    state.assign(None, P)
+    assert state.guess(A, P, allow_new=True) == ("S1", None)
+    assert state.assign(A, P).key == "S1"
+
+
+class _Talk:
+    """소리 값을 목소리로 보는 회의 흉내. 조각 하나는 1초이고 0 은 소리 없음이다."""
+
+    VOICES = {1000: A, 2000: B}
+
+    def __init__(self, monkeypatch):
+        self.sent = []
+        self.embedded = []
+        self.clips = []
+        self.loop = asyncio.new_event_loop()
+        self.conn = meeting._Connection(self, MeetingState(key="t:m1"), 0, P)
+        self.text_allowed = asyncio.Event()
+        self.text_allowed.set()
+
+        async def transcribe(clip):
+            self.clips.append(round(len(clip) / speaker.SAMPLE_RATE, 1))
+            await self.text_allowed.wait()
+            return "글"
+
+        def spans(pcm):
+            on = np.flatnonzero(pcm)
+            return [(int(on[0]), int(on[-1]) + 1)] if len(on) else []
+
+        def embed(pcm):
+            self.embedded.append(round(len(pcm) / speaker.SAMPLE_RATE, 1))
+            level = int(round(float(np.median(pcm[pcm != 0])) * 32768))
+            return self.VOICES[level]
+
+        self.conn._transcribe = transcribe
+        monkeypatch.setattr(speaker, "speech_spans", spans)
+        monkeypatch.setattr(speaker, "embed", embed)
+
+    async def send_json(self, data):
+        self.sent.append(data)
+
+    def lives(self):
+        return [m["speaker"] for m in self.sent if m["type"] == "speaker"]
+
+    def segments(self):
+        return [m["speaker"] for m in self.sent if m["type"] == "segment"]
+
+    @staticmethod
+    def sound(level, seconds=1.0):
+        return np.full(int(speaker.SAMPLE_RATE * seconds), level, dtype=np.int16).tobytes()
+
+    def run(self, work):
+        return self.loop.run_until_complete(work)
+
+    async def settle(self):
+        """받아쓰기가 막혀 있지 않으면 쌓인 일을 다 끝낼 때까지 기다린다."""
+        for _ in range(200):
+            await asyncio.sleep(0.001)
+            if not self.conn.closed and not self.conn.heard.is_set():
+                break
+
+    def feed(self, *levels):
+        async def go():
+            writer = asyncio.create_task(self.conn._write_loop())
+            for level in levels:
+                await self.conn._feed(self.sound(level))
+                await self.settle()
+            writer.cancel()
+
+        self.run(go())
+
+
+# TC-MTG-018
+def test_live_speaker_is_judged_as_speech_doubles_and_sent_only_on_change(monkeypatch):
+    talk = _Talk(monkeypatch)
+    talk.conn.state.assign(A, P)
+    talk.feed(*[1000] * 16)
+    assert talk.embedded == [1.0, 2.0, 4.0, 8.0, 16.0]
+    assert talk.lives() == ["S1"]
+    talk.feed(0)
+    assert talk.lives() == ["S1", None]
+    talk.feed(2000, 2000)
+    assert talk.lives() == ["S1", None, "S2"]
+    talk.feed(0)
+    assert talk.segments() == ["S1", "S2"]
+
+
+def test_resumed_connection_sends_live_speaker_again(monkeypatch):
+    first = _Talk(monkeypatch)
+    first.feed(1000, 1000)
+    again = _Talk(monkeypatch)
+    again.conn.state = first.conn.state
+    again.feed(1000, 1000)
+    assert first.lives() == again.lives() == ["S1"]
+
+
+# TC-MTG-019
+def test_new_number_counts_earlier_speech_waiting_for_confirmation(monkeypatch):
+    talk = _Talk(monkeypatch)
+    talk.conn.timeline.append(np.frombuffer(talk.sound(2000, 2.0), dtype=np.int16))
+    talk.conn.timeline.add_speech([(0.0, 2.0)])
+    talk.conn.closed.append(closed(0.0, 1.0, A))
+    talk.run(talk.conn._update_speaker())
+    assert talk.lives() == ["S2"] and talk.conn.state.speakers == []
+
+    talk.run(talk.conn._emit(talk.conn.closed.popleft(), ""))
+    talk.run(talk.conn._update_speaker())
+    assert talk.lives() == ["S2", "S1"]
+
+
+# TC-MTG-020
+def test_sound_short_of_a_chunk_is_judged_without_waiting_for_the_next_one(monkeypatch):
+    talk = _Talk(monkeypatch)
+    sounds = [talk.sound(1000, 0.97), talk.sound(1000, 0.97)]
+
+    class Stdout:
+        async def read(self, _):
+            if sounds:
+                return sounds.pop(0)
+            await asyncio.sleep(meeting.LIVE_SETTLE_SEC * 3)
+            talk.before_end = talk.lives()
+            return b""
+
+    talk.conn.ffmpeg = type("F", (), {"stdout": Stdout()})()
+    talk.run(talk.conn._listen_loop())
+    assert talk.before_end == ["S1"]
+    assert len(talk.conn.pcm) == len(talk.sound(1000, 0.94))
+
+
+def test_failed_judgement_does_not_stop_text(monkeypatch):
+    talk = _Talk(monkeypatch)
+
+    def broken(pcm):
+        raise RuntimeError
+
+    monkeypatch.setattr(speaker, "embed", broken)
+    talk.feed(1000, 1000, 1000, 0)
+    assert {m["type"] for m in talk.sent} == {"buffer", "segment"}
+
+
+# TC-MTG-021
+def test_speaker_is_told_while_transcription_is_stuck_and_no_segment_is_lost(monkeypatch):
+    talk = _Talk(monkeypatch)
+    talk.feed(1000, 1000)
+
+    async def stuck_then_end():
+        writer = asyncio.create_task(talk.conn._write_loop())
+        talk.text_allowed.clear()
+        for level in (0, 2000, 2000, 0, 1000, 1000, 1000):
+            await talk.conn._feed(talk.sound(level))
+        while_stuck = talk.lives(), talk.segments()
+        await talk.conn._finish()
+        talk.text_allowed.set()
+        await asyncio.wait_for(writer, timeout=5)
+        return while_stuck
+
+    lives, segments = talk.run(stuck_then_end())
+    assert lives == ["S1", None, "S2", None, "S1"] and segments == []
+    assert talk.segments() == ["S1", "S2", "S1"]
+    ends = [(m["start_ms"], m["end_ms"]) for m in talk.sent if m["type"] == "segment"]
+    assert ends == [(0, 2000), (3000, 5000), (6000, 9000)]
+    assert talk.clips[-3:] == [2.1, 2.3, 3.1]

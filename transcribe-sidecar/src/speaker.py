@@ -5,7 +5,7 @@ CR-247: 목소리 특징값(말한 사람 나누기와 등록 목소리 대조).
 CPU 에서 10초 소리 한 마디가 약 0.12초라 MLX 와 GPU 를 다투지 않는다(2026-12-15 실측).
 특징값은 길이 1로 맞춰 내보내고 견줄 때는 코사인 가까움을 쓴다.
 
-추론 함수(embed, speech_spans, enroll)는 lane.LANE 안에서만 부른다.
+추론 함수(embed, speech_spans, enroll)는 lane.VOICE 안에서만 부른다.
 """
 
 import base64
@@ -46,7 +46,7 @@ class EnrollError(Exception):
 
 
 def load():
-    """ECAPA 와 소리 구간 검출 모델을 올린다. LANE 안에서 부른다."""
+    """ECAPA 와 소리 구간 검출 모델을 올린다. VOICE 안에서 부른다."""
     global _encoder, _vad, _speech_timestamps
     if _encoder is None:
         from speechbrain.inference.speaker import EncoderClassifier
@@ -136,7 +136,7 @@ def group(vectors: list[np.ndarray], threshold: float) -> list[list[int]]:
 
 
 def enroll(pcm: np.ndarray, min_seconds: float, same_threshold: float) -> dict:
-    """등록 녹음 하나에서 특징값을 만든다(BIZ-366). LANE 안에서 부른다."""
+    """등록 녹음 하나에서 특징값을 만든다(BIZ-366). VOICE 안에서 부른다."""
     spans = speech_spans(pcm)
     speech = np.concatenate([pcm[s:e] for s, e in spans]) if spans else np.zeros(0, dtype=np.float32)
     speech_seconds = len(speech) / SAMPLE_RATE

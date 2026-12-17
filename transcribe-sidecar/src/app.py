@@ -97,7 +97,7 @@ async def _speaker_model():
 
     async with _speaker_lock:
         if not speaker.ready():
-            await lane.run(speaker.load)
+            await lane.run_voice(speaker.load)
     return speaker
 
 
@@ -346,7 +346,7 @@ async def speaker_embedding(
     if pcm is None or len(pcm) == 0:
         return _error(400, "voice_invalid_audio")
     try:
-        result = await lane.run(speaker.enroll, pcm, min_speech_seconds, same_threshold)
+        result = await lane.run_voice(speaker.enroll, pcm, min_speech_seconds, same_threshold)
     except speaker.EnrollError as e:
         return _error(400, e.code)
     log.info("[CR-247] 목소리 특징값 만듦: %.1fs 말소리", result["speech_seconds"])
