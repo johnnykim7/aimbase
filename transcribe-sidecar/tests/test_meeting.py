@@ -256,7 +256,7 @@ def test_interim_text_is_skipped_while_transcription_is_waiting(monkeypatch):
     conn = _connection_with([])
     calls = []
 
-    async def transcribe(clip):
+    async def transcribe(clip, draft=False):
         calls.append(len(clip))
         return ""
 
@@ -325,7 +325,7 @@ class _Talk:
         self.text_allowed = asyncio.Event()
         self.text_allowed.set()
 
-        async def transcribe(clip):
+        async def transcribe(clip, draft=False):
             self.clips.append(round(len(clip) / speaker.SAMPLE_RATE, 1))
             await self.text_allowed.wait()
             return "글"
@@ -467,3 +467,43 @@ def test_speaker_is_told_while_transcription_is_stuck_and_no_segment_is_lost(mon
     ends = [(m["start_ms"], m["end_ms"]) for m in talk.sent if m["type"] == "segment"]
     assert ends == [(0, 2000), (3000, 5000), (6000, 9000)]
     assert talk.clips[-3:] == [2.1, 2.3, 3.1]
+
+
+class _Asr:
+    def __init__(self, **segment):
+        self.segment = segment
+        self.options = []
+
+    def transcribe(self, clip, init_prompt="", **options):
+        self.options.append(options)
+        return [self.segment]
+
+
+@pytest.mark.parametrize("segment, draft, final", [
+    ({"text": "다음 달 인력입니다.", "compression_ratio": 1.1, "avg_logprob": -0.2}, "다음 달 인력입니다.", "다음 달 인력입니다."),
+    ({"text": "이 상황에서는 이 상황에서는", "compression_ratio": 2.5, "avg_logprob": -0.2}, None, "이 상황에서는 이 상황에서는"),
+    ({"text": "알 수 없는 글", "compression_ratio": 1.1, "avg_logprob": -1.2}, None, "알 수 없는 글"),
+    ({"text": "정리 정리 정리 정리 정리", "compression_ratio": 1.5, "avg_logprob": -0.2}, None, ""),
+])
+def test_draft_is_transcribed_once_and_untrusted_text_is_held(segment, draft, final):
+    conn = meeting._Connection(None, MeetingState(key="t:m1"), 0, P)
+    conn.asr = _Asr(**segment)
+    clip = np.zeros(speaker.SAMPLE_RATE, dtype=np.float32)
+
+    async def both():
+        return await conn._transcribe(clip, draft=True), await conn._transcribe(clip)
+
+    assert asyncio.new_event_loop().run_until_complete(both()) == (draft, final)
+    assert conn.asr.options == [{"temperature": 0.0}, {}]
+
+
+def test_untrusted_draft_keeps_the_text_already_shown(monkeypatch):
+    talk = _Talk(monkeypatch)
+    texts = iter(["다음 달", None, "다음 달 인력을 늘립니다."])
+
+    async def transcribe(clip, draft=False):
+        return next(texts) if draft else "글"
+
+    talk.conn._transcribe = transcribe
+    talk.feed(1000, 1000, 1000, 1000, 1000, 1000)
+    assert [m["text"] for m in talk.sent if m["type"] == "buffer"] == ["다음 달", "다음 달 인력을 늘립니다."]
