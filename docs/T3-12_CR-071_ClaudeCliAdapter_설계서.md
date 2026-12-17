@@ -637,3 +637,12 @@ aimbase-agent가 시작 시 Aimbase 서버에 등록 (CR-041 `AgentRegistryServi
 - api 는 한도, 토큰과 같은 자리(`ClaudeCliAdapter.chat`, `chatStream`)에서 `CliAccountDisabledException` 으로 올리고 `cli_runner_unreachable` 로 감싸지 않는다. 비실시간은 503 에 머리 그대로, 실시간은 SSE error
 - 연결 묶음은 `ACCOUNT_DISABLED` 로 분류해 그 멤버를 5분 OPEN 하고 다음 멤버로 넘긴다(BIZ-128). 토큰 실패와 같이 사람이 풀어야 하는 상태라 정해진 시각이 없다
 - 떠 있는 워커는 닫지 않는다. 묶음이 5분 뒤 다시 보고, 조직 설정이 풀리면 같은 프로세스의 다음 턴이 성공한다
+
+## 17. API 키 거절 [CR-254]
+
+설계 상세: [CR-254_맥_음성_서버_자동_시작_회사_목록의_비밀번호_해시_제거_API_키_거절.md](CR-254_맥_음성_서버_자동_시작_회사_목록의_비밀번호_해시_제거_API_키_거절.md) 3절.
+
+- 계정 폴더의 API 키(CR-237)를 Claude 가 거절하면 CLI 는 `is_error=true` 결과 글에 「Invalid API key」 를 담는다. 실행기는 16절과 같은 자리에서 이를 보고 `cli_account_key_rejected:<계정 폴더>: <지금 실패 글>` 로 돌려준다(BIZ-371)
+- api 는 같은 자리(`ClaudeCliAdapter.chat`, `chatStream`)에서 `ApiKeyRejectedException` 으로 올린다. 메시지는 머리와 정해 둔 글 `Invalid API key` 이고 CLI 글은 cause 에 남는다
+- Claude API 연결(`AnthropicAdapter.chat`)의 401 도 같은 예외다. 메시지는 `llm_api_key_rejected:anthropic: Invalid API key`
+- 연결 묶음은 1년 토큰 실패와 같이 그 멤버를 5분 OPEN 하고 다음 멤버로 넘긴다(BIZ-128)

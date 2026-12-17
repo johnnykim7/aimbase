@@ -1,6 +1,6 @@
 # T3-2. API 설계서
 
-> 설계 버전: 7.53 | 최종 수정: 2026-12-17 | 관련 CR: CR-009, CR-010, CR-011, CR-012, CR-014, CR-015, CR-016, CR-017, CR-018, CR-019, CR-021, CR-025, CR-029, CR-031, CR-032, CR-033, CR-035, CR-036, CR-038, CR-147, CR-149, CR-150, CR-154, CR-156, CR-161, CR-164, CR-165, CR-166, CR-167, CR-168, CR-169, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-194, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192, CR-210, CR-212, CR-213, CR-215, CR-217, CR-218, CR-220, CR-219, CR-199, CR-230, CR-233, CR-237, CR-241, CR-245, CR-247, CR-248, CR-250, CR-253
+> 설계 버전: 7.54 | 최종 수정: 2026-12-18 | 관련 CR: CR-009, CR-010, CR-011, CR-012, CR-014, CR-015, CR-016, CR-017, CR-018, CR-019, CR-021, CR-025, CR-029, CR-031, CR-032, CR-033, CR-035, CR-036, CR-038, CR-147, CR-149, CR-150, CR-154, CR-156, CR-161, CR-164, CR-165, CR-166, CR-167, CR-168, CR-169, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-194, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192, CR-210, CR-212, CR-213, CR-215, CR-217, CR-218, CR-220, CR-219, CR-199, CR-230, CR-233, CR-237, CR-241, CR-245, CR-247, CR-248, CR-250, CR-253, CR-254
 > DEF-001 반영: 모든 POST/PUT 엔드포인트에 요청 스키마(필수/선택 필드, 타입, 예시) 명시
 
 > **프로젝트**: Aimbase
@@ -382,6 +382,9 @@ CLI 연결(Claude CLI, Codex CLI)이면 실행기 요청에 `data_session_id`(ru
 | 3 | `cli_account_token_missing:<계정 폴더>` | CLI 계정에 1년 토큰이 없다. 그룹 안에서는 그 멤버를 5분 빼고 다음 멤버로 넘기고, 단일 커넥션 요청이면 그대로 돌려준다. 담당자가 토큰을 넣어야 풀린다 (CR-196) | 503 |
 | 4 | `cli_account_token_expired:<계정 폴더>:expires_at=<ISO-8601>` | CLI 계정의 1년 토큰 기한이 지났다. 나머지는 3 과 같다 (CR-196) | 503 |
 | 5 | `cli_account_auth_conflict:<계정 폴더>` | 계정 폴더에 1년 토큰과 API 키가 함께 있다. 나머지는 3 과 같다. 담당자가 한쪽 파일을 지워야 풀린다 (CR-237) | 503 |
+| 6 | `cli_account_disabled:<계정 폴더>:` | CLI 계정의 조직이 Claude Code 사용을 막았다. 나머지는 3 과 같다. 계정의 관리자가 풀어야 한다 (CR-213) | 503 |
+| 7 | `cli_account_key_rejected:<계정 폴더>: Invalid API key` | CLI 계정 폴더의 API 키를 Claude 가 거절했다. 나머지는 3 과 같다. 담당자가 키를 바꿔야 풀린다 (CR-254, BIZ-371) | 503 |
+| 8 | `llm_api_key_rejected:anthropic: Invalid API key` | Claude API 연결의 키를 Claude 가 거절했다. 단일 커넥션 요청이면 그대로 돌려준다. 그룹의 API 멤버는 모든 실패에서 다음 멤버로 넘긴다 (CR-254, BIZ-371) | 503 |
 
 실시간은 기존처럼 SSE 오류로 끝난다.
 
@@ -1447,6 +1450,8 @@ file: (binary) — PDF, DOCX, XLSX, PPTX, CSV, TXT, MD, HTML (최대 50MB)
 | PUT | `/platform/subscriptions/{tenantId}` | 구독 수정 (쿼터 변경) | 🔒 Super Admin |
 | GET | `/platform/plans` | 플랜 목록과 플랜별 분당 요청 한도, 채팅 분당 요청 한도 [CR-191, CR-205] | 🔒 Super Admin |
 | GET | `/platform/usage` | 플랫폼 사용량 대시보드 | 🔒 Super Admin |
+
+- [v7.54, CR-254] 테넌트와 App 을 싣는 응답(이 절, App 관리, App Admin 셀프서비스)에는 `dbUsername`, `dbPasswordEncrypted` 가 없다(BIZ-372). `id`, `name`, `status`, `dbHost`, `dbPort`, `dbName`, `appId`, `domainApp`, `adminEmail`, `createdAt`, `updatedAt` 은 그대로다
 
 #### 테넌트 생성 요청 스키마
 
