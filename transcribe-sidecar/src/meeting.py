@@ -54,6 +54,8 @@ PROMPT_CHARS = 200
 # Whisper 가 말소리가 아니라고 본 구간을 버리는 기준(Whisper 기본 판정과 같다).
 NO_SPEECH_PROB = 0.6
 LOW_LOGPROB = -1.0
+# 같은 말을 되풀이한 글로 보는 압축률. mlx_whisper 가 다시 풀지 정하는 값과 같다
+LOOP_COMPRESSION = 2.4
 # 마디 소리를 자를 수 있게 최근 소리를 이만큼 둔다.
 RING_SEC = 120
 START_TIMEOUT_SEC = 30
@@ -588,24 +590,36 @@ class _Connection:
         await self._feed(rest, final=True)
         self.finishing = True
 
-    async def _transcribe(self, clip: np.ndarray) -> str:
+    async def _transcribe(self, clip: np.ndarray, draft: bool = False) -> str | None:
+        """
+        받아쓴 글. 미확정 글(draft)은 되풀이해 풀려도 다시 풀지 않고 None 을 준다.
+        다시 풀면 몇 초가 걸려 뒤에 올 확정 글까지 늦어진다.
+        """
         if len(clip) < SAMPLE_RATE // 4:
             return ""
         asr, prompt = self.asr, self.prompt
+        options = {"temperature": 0.0} if draft else {}
 
         def run():
-            return asr.transcribe(clip, init_prompt=prompt)
+            return asr.transcribe(clip, init_prompt=prompt, **options)
 
         started = time.monotonic()
         segments = await lane.run(run)
         self.infer_count += 1
         self.infer_seconds += time.monotonic() - started
+        if draft and any(
+            seg.get("compression_ratio", 0) > LOOP_COMPRESSION or seg.get("avg_logprob", 0) < LOW_LOGPROB
+            for seg in segments
+        ):
+            return None
         text = " ".join(
             str(seg.get("text", "")).strip()
             for seg in segments
             if not (seg.get("no_speech_prob", 0) > NO_SPEECH_PROB and seg.get("avg_logprob", 0) < LOW_LOGPROB)
         ).strip()
-        return "" if _looks_hallucinated(text) else text
+        if _looks_hallucinated(text):
+            return None if draft else ""
+        return text
 
     async def _update_speaker(self):
         """말하는 중인 사람을 알린다(BIZ-370). 판정이 실패해도 확정 글과 미확정 글은 이어 간다."""
@@ -663,9 +677,11 @@ class _Connection:
             return
         self.buffered_until = end
         try:
-            text = await self._transcribe(self.timeline.padded(start, end))
+            text = await self._transcribe(self.timeline.padded(start, end), draft=True)
         except Exception as e:
             log.warning("[CR-247] 미확정 글 받아쓰기 실패: %s", type(e).__name__)
+            return
+        if text is None:
             return
         await self._send_buffer(text)
 
