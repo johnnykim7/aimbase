@@ -9,7 +9,6 @@ SRC="$(cd "$(dirname "$0")/.." && pwd)"
 TARGET="${TTS_HOME:-$HOME/Server/tts-mac-sidecar}"
 PYTHON="${TTS_PYTHON:-/Library/Frameworks/Python.framework/Versions/3.10/bin/python3}"
 LABEL=com.aimbase.tts
-PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 
 mkdir -p "$TARGET/logs"
 rsync -a --delete --exclude __pycache__ "$SRC/src/" "$TARGET/src/"
@@ -39,12 +38,22 @@ if [ ! -f "$TARGET/certs/cert.pem" ]; then
 fi
 echo "tls_cert_sha256: $(openssl x509 -in "$TARGET/certs/cert.pem" -noout -fingerprint -sha256 | cut -d= -f2 | tr -d : | tr A-F a-f)"
 
-sed "s|__TARGET__|$TARGET|g" "$SRC/deploy/$LABEL.plist" > "$PLIST"
-launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
-# bootout 은 앞 프로세스가 끝나기를 기다리지 않는다. 남아 있는 동안 bootstrap 하면 "Input/output error" 로 실패한다
-for _ in $(seq 1 60); do
-  launchctl print "gui/$(id -u)/$LABEL" >/dev/null 2>&1 || break
-  sleep 1
+# 등록은 deploy/mac-voice-servers/install.sh 가 관리자 권한으로 한 번 한다(CR-254). 여기서는 새 파일로 다시 켜기만 한다.
+# 서버가 이 사용자 계정으로 실행되므로 종료할 수 있고, 종료하면 launchd 가 다시 켠다.
+for domain in system "gui/$(id -u)"; do
+  pid=$(launchctl print "$domain/$LABEL" 2>/dev/null | awk '$1 == "pid" {print $3; exit}') || true
+  [ -z "$pid" ] || break
 done
-launchctl bootstrap "gui/$(id -u)" "$PLIST"
+if [ -z "$pid" ]; then
+  echo "설치했지만 실행되고 있지 않다: $TARGET"
+  echo "자동 시작 등록: sudo bash deploy/mac-voice-servers/install.sh"
+  exit 0
+fi
+kill "$pid"
+# 열린 연결이 있으면 스스로 끝나지 않을 수 있어 launchd 가 종료할 때처럼 잠시 뒤 강제로 끝낸다.
+for _ in $(seq 1 20); do
+  kill -0 "$pid" 2>/dev/null || break
+  sleep 0.5
+done
+kill -9 "$pid" 2>/dev/null || true
 echo "installed: $TARGET (log: $TARGET/logs/sidecar.log)"
