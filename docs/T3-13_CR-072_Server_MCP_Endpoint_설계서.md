@@ -345,7 +345,26 @@ AIMBASE 모드는 CLI 의 Read 를 봉인하므로(CR-126) 파일로 돌린 결�
 - `getToolsForMcpExposure(CLI, ctx)` 만 노출 → **NONE 도구는 tools/list 에 안 나타남**
 - 모델이 NONE 도구 이름을 알아도 **tools/call 시 ServerMcpToolAdapter 가 거부** (이중 방어)
 
-### 6.3 Rate Limit
+### 6.3 파일 도구의 회사 폴더 검사 (CR-255, BIZ-376)
+
+`/mcp` 로 온 호출은 도구를 바로 실행해, API 대화 경로가 거치는 입력 검사(`validateInput`)를 거치지 않았다. 폴더를 검사하지 않는 도구도 있었다.
+
+| 순번 | 자리 | 하는 일 |
+|---|---|---|
+| 1 | `TenantWorkspaceResolver` | 서버의 파일 도구가 경로를 풀 때 쓰는 하나뿐인 자리다. 작업 폴더와 요청한 경로가 그 회사 폴더 안이 아니면 예외를 던진다. 문맥에 테넌트가 없으면 지금 요청의 테넌트를 쓴다 |
+| 2 | `WorkspaceProperties.isInsideTenantFolder` | 회사 폴더 규칙 한 곳. 1번과 대화 작업 폴더, 산출물 목록, 문서 분석 단계, 파일 만들기, 스크립트 실행이 같이 쓴다 |
+| 3 | `ServerMcpToolDispatcher` | 실행 전에 `validateInput` 을 부른다 |
+| 4 | `ToolRegistry` | 문맥 없이 부르는 실행도 지금 요청의 테넌트를 싣고 `validateInput` 을 부른다 |
+
+경로를 스스로 풀던 도구(`notebook_edit`, `lsp`, `temp_cleanup`, `zip_extract`, `parse_document`)도 1번을 쓰게 바꾼다. `zip_extract` 는 압축을 컨테이너 공용 임시 폴더가 아니라 그 호출의 작업 폴더 아래에 푼다. 폴더를 훑는 도구는 바로 가기 파일을 열지 않는다.
+
+`X-Aimbase-Workspace-Path` 는 부르는 쪽이 적는 값이므로 그대로 믿지 않고 1번에서 검사한다.
+
+### 6.4 서버 셸 (CR-255, BIZ-377)
+
+`bash` 를 서버 도구에서 뺀다. 이름으로 부르면 「서버는 셸을 실행하지 않습니다」 로 실패한다. 실행기와 소비앱이 쓰는 도구 모음(`SdkToolKit`)에는 그대로 있다.
+
+### 6.5 Rate Limit
 
 - Redis 기반 sliding window
 - 키: `mcp-rate:{tenant_id}:{agent_id}`
