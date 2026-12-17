@@ -1,6 +1,6 @@
 # Aimbase 운용 가이드
 
-> **v3.63.1** | 2026-12-17 | Aimbase v8.18.0 기준
+> **v3.64.0** | 2026-12-18 | Aimbase v8.18.0 기준
 
 Aimbase 플랫폼을 운영하기 위한 관리자 가이드입니다.
 소비앱 연동은 [aimbase-api-guide.md](aimbase-api-guide.md)를 참조하세요.
@@ -625,7 +625,7 @@ ssh -t therecommerce@59.8.160.12 'cd /home/therecommerce/aimbase && bash build/c
    - `bootstrap workflow bp-office < <정의 JSON>`: 작업 정의 하나를 넣거나 고친다
 8. `bootstrap smoke bp-office`: 실행기에서 `postgres:5432` 가 닿는지(비밀번호 없이 포트만), 소비앱 키로 워크플로우와 지식 소스 목록이 200 인지, 두 묶음이 대화에 답하는지
 
-**API 키만 있는 설치 [CR-237]**: Claude 구독 계정 로그인 없이 Claude API 키만 있는 설치(bp-office 설치 묶음 등)는 5 의 1년 토큰 대신 API 키를 실행기 계정 폴더에 넣는다. 실행기는 계정 폴더의 `api-key.json` 을 읽어 CLI 를 그 키로 띄우므로 연결, 묶음, 도구 방식, 서버 도구 통로, 회사 시스템 읽기가 1년 토큰 계정과 같다. 한 계정 폴더에 `oauth-token.json` 과 `api-key.json` 을 함께 두면 실행기가 `cli_account_auth_conflict` 로 거절한다.
+**API 키만 있는 설치 [CR-237]**: Claude 구독 계정 로그인 없이 Claude API 키만 있는 설치(bp-office 설치 묶음 등)는 5 의 1년 토큰 대신 API 키를 실행기 계정 폴더에 넣는다. 실행기는 계정 폴더의 `api-key.json` 을 읽어 CLI 를 그 키로 띄우므로 연결, 묶음, 도구 방식, 서버 도구 통로, 회사 시스템 읽기가 1년 토큰 계정과 같다. 한 계정 폴더에 `oauth-token.json` 과 `api-key.json` 을 함께 두면 실행기가 `cli_account_auth_conflict` 로 거절한다. Anthropic 이 그 키를 거절하면 대화는 503 과 `cli_account_key_rejected:<계정 폴더>: Invalid API key` 로 끝나고, 연결 묶음이면 그 연결을 5분 빼고 다음으로 넘어간다. 키를 새로 넣으면 풀린다. `anthropic` 연결의 키를 거절하면 `llm_api_key_rejected:anthropic: Invalid API key` 다 [CR-254].
 
 1. 설치 설정 파일의 `CLAUDE_API_KEY` 를 환경으로 읽어 `bootstrap api-key bp-office` 를 친다(예: `set -a; . <설치 설정 파일>; set +a; bash build/chaws-bootstrap.sh api-key bp-office`). 값을 명령 인자에 쓰지 않는다. 계정 폴더 이름은 `API_KEY_ACCOUNT`(기본 `api`)
 2. `bootstrap connections bp-office`: 계정 `api` 로 `cli-runner-bp-office-api`, `-001`, 묶음 `-rr` 이 생긴다. 1년 토큰 계정도 있으면 모두 묶음에 들고 번갈아 쓴다. 한쪽만 쓰려면 `ACCOUNTS` 로 준다
@@ -682,7 +682,7 @@ bp-office 가 법무 지식 자료를 넣고 찾을 수 있게 운영 chaws 에 
 **맥 엔진 설치** (저장소 `tts-mac-sidecar/`):
 
 1. `tts-mac-sidecar/.env` 에 `TTS_API_KEY=<키>` 한 줄을 둔다. 키가 비면 엔진이 기동하지 않는다
-2. `tts-mac-sidecar/deploy/install-mac.sh` 를 돌린다. 실행본을 `~/Server/tts-mac-sidecar` 에 두고 launchd `com.aimbase.tts` 로 상주시킨다. 소스나 목소리를 고치면 다시 돌린다
+2. `tts-mac-sidecar/deploy/install-mac.sh` 를 돌려 실행본을 `~/Server/tts-mac-sidecar` 에 둔다. 처음 설치하는 맥은 이어서 § 2-27 「맥이 켜질 때 자동으로 시작」 대로 등록한다. 소스나 목소리를 고치면 `install-mac.sh` 만 다시 돌린다. 떠 있는 서버가 종료되고 새 파일로 다시 켜진다
 3. 처음 기동 때 모델(약 4GB)을 받는다. `curl http://127.0.0.1:8391/health` 의 `loaded` 가 `true` 면 준비가 끝났다
 4. 개발기, 운영 서버가 부르려면 공유기 포트 전달 8392(암호화 포트)를 맥으로 둔다(받아쓰기 엔진은 8292). 인증서 지문과 접속을 허용할 주소는 § 2-27 「맥 구간 암호화」 를 따른다. 허용한 서버에서 `nc -z -w 5 <공인 주소> 8392` 가 성공하면 된 것이다. 8292 는 열리는데 8392 만 응답 없이 끝나면 공유기 규칙이 적용되지 않은 것이다. 평문 포트 8391, 8291 은 전달하지 않는다
 
@@ -729,7 +729,7 @@ SELECT config_key, config_value FROM global_config WHERE config_key LIKE 'tts.%'
 **장애 대응**:
 
 - **응답 머리글 `X-Aimbase-TTS-Engine: openai` 가 계속 온다**: 맥 엔진에 닿지 못하고 있다. api 로그의 `맥 음성 엔진 실패(...)` 줄에서 이유를 본다. `PROVIDER_UNAVAILABLE` 은 연결이나 키가 없는 것, `TIMEOUT` 은 앞 요청이 길거나 맥이 잠든 것, 또는 공유기 규칙이 없어 연결에 응답이 없는 것(연결 15초를 기다린 뒤 전환하므로 요청마다 15초 늦어진다), `UPSTREAM_ERROR` 는 엔진이 오류를 돌려준 것이다(404 는 엔진에 없는 목소리 id)
-- **엔진이 기동하지 않는다**: `sidecar.log` 에 `TTS_API_KEY 가 비어 있다` 가 있으면 `.env` 를 본다. launchd 상태는 `launchctl print gui/$(id -u)/com.aimbase.tts`
+- **엔진이 기동하지 않는다**: `sidecar.log` 에 `TTS_API_KEY 가 비어 있다` 가 있으면 `.env` 를 본다. 등록 상태는 `launchctl print system/com.aimbase.tts`(로그인할 때 켜지는 등록으로 되돌린 맥은 `launchctl print gui/$(id -u)/com.aimbase.tts`)
 - **OpenAI 로 전환됐는데 503**: 테넌트에 쓸 수 있는 OpenAI 연결이 없다(§ 3-1)
 
 ### 2-12. 같은 목소리 음성 생성기 운영 [CR-166]
@@ -1317,6 +1317,15 @@ AXOPM 상용 서버(13.125.153.225, `/opt/axopm/aimbase`)의 Aimbase 입니다. 
 5. 접속할 수 있는 주소를 맥 방화벽으로 제한합니다. `deploy/mac-voice-firewall/` 의 파일을 맥에 두고 `sudo bash install.sh` 를 실행합니다. 허용 주소는 `rules.pf` 의 `allowed` 에 있고, Aimbase 서버가 늘거나 주소가 바뀌면 여기에 더한 뒤 `install.sh` 를 다시 실행합니다. 해제는 `sudo bash uninstall.sh` 입니다. 지금 맥은 개발기, 운영(chaws), 내부망만 허용합니다(`~/Server/voice-firewall/`).
 
 인증서를 다시 만들면 지문이 바뀌므로 그 맥 서버를 쓰는 모든 연결의 `tls_cert_sha256` 을 같이 바꿉니다.
+
+**맥이 켜질 때 자동으로 시작.** [CR-254] 받아쓰기 서버와 음성 엔진을 시스템 서비스로 등록하면 맥이 꺼졌다 켜졌을 때 로그인하지 않아도 8292, 8392 가 응답합니다. 두 서버는 사용자 계정으로 실행됩니다.
+
+1. `deploy/mac-voice-servers/` 를 맥의 `~/Server/voice-autostart/` 에 두고 회의가 없는 때에 `sudo bash ~/Server/voice-autostart/install.sh` 를 실행합니다. 서버마다 잠깐 멈추고, 끝나면 멈춘 시간을 보여 줍니다. 열린 연결이 있으면 바꾸지 않고 끝나며, 확인에 실패하면 스스로 되돌립니다.
+2. 마지막에 정전 뒤 전기가 들어오면 맥을 스스로 켤지 묻습니다. 답하지 않으면 그대로 둡니다.
+3. 맥을 다시 켜 확인할 때는 로그인 화면에서 3분쯤 둔 뒤 로그인해 `bash ~/Server/voice-autostart/check.sh` 를 실행합니다. 두 서버가 로그인 전에 준비됐는지 알려 줍니다.
+4. 로그인할 때 켜지는 등록으로 되돌리려면 `sudo bash ~/Server/voice-autostart/uninstall.sh` 를 실행합니다.
+
+디스크 암호화(FileVault)를 켠 맥은 로그인 전에 사용자 폴더를 열 수 없어 로그인해야 켜집니다.
 
 **앞단 nginx.** 앱 서버가 앞단 nginx 를 거쳐 붙으면 회의 경로도 웹소켓 전환을 엽니다. 같은 도커 망 안에서 api 로 바로 붙으면 필요 없습니다.
 
@@ -2683,6 +2692,7 @@ psql -U platform -h localhost -p 5432 aimbase_master \
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.64.0 | 2026-12-18 | **CR-254 맥 음성 서버 자동 시작과 API 키 거절** (§ 2-10, § 2-11, § 2-27). 맥이 켜지면 로그인하지 않아도 8292, 8392 가 켜지게 등록하는 방법, 확인과 되돌리기. Claude 가 API 키를 거절했을 때의 사유 |
 | v3.63.1 | 2026-12-17 | **CR-251 맥 음성 포트 접속 제한** (§ 2-11, § 2-27). 맥 방화벽으로 8292, 8392 에 접속할 주소를 제한하는 방법, 평문 포트 전달 안내를 암호화 포트로 바꿈 |
 | v3.63.0 | 2026-12-16 | **CR-251 bp-office 회의, 음성, 새 회사 준비 설치 단계** (§ 2-10). `chaws-bootstrap.sh` 단계 `conference`, `voice`, `prepare`. bp-office 실행기의 Claude 프로세스 상한 3 을 6 으로 |
 | v3.62.5 | 2026-12-16 | **CR-250 테넌트 재활성화** (§ 테넌트 관리, 시나리오 E). 실패하면 정지 그대로이고, 연결이 없는 `active` 테넌트는 같은 요청으로 다시 연결 |

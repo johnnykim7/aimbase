@@ -1,6 +1,6 @@
 # Aimbase REST API 통합 가이드
 
-> **v3.58.0** | 2026-12-17 | Aimbase v8.18.0 기준
+> **v3.58.1** | 2026-12-18 | Aimbase v8.18.0 기준
 
 Swagger만으로는 알 수 없는 시나리오별 흐름, 파라미터 조합, 주의사항을 다룹니다.
 
@@ -780,6 +780,7 @@ DELETE /api/v1/workflows/{id}
 | 503 | `cli_account_token_missing:`, `cli_account_token_expired:` 단일 CLI 커넥션의 계정에 1년 토큰이 없거나 기한이 지남 (CR-196) | 다시 보내도 같다. Aimbase 담당에게 알린다. 연결 묶음을 쓰면 다른 계정으로 넘어간다 (§ 25-3) |
 | 503 | `cli_account_auth_conflict:` 단일 CLI 커넥션의 계정 폴더에 1년 토큰과 API 키가 함께 있음 (CR-237) | 다시 보내도 같다. Aimbase 담당에게 알린다. 연결 묶음이면 그 커넥션을 빼고 다음으로 넘긴다 |
 | 503 | `cli_account_disabled:` 단일 CLI 커넥션의 계정이 조직 설정으로 Claude Code 를 쓸 수 없음 (CR-213) | 다시 보내도 같다. Aimbase 담당에게 알린다. 연결 묶음을 쓰면 다른 계정으로 넘어간다 (§ 25-3) |
+| 503 | `llm_api_key_rejected:<공급자>: Invalid API key` Claude API 연결의 키를 Anthropic 이 거절함. `cli_account_key_rejected:<계정 폴더>: Invalid API key` CLI 연결의 계정 폴더 API 키를 거절함 (CR-254) | 다시 보내도 같다. Aimbase 담당에게 알려 키를 바꾼다. 연결 묶음을 쓰면 다른 연결로 넘어간다 (§ 25-3) |
 
 ---
 
@@ -2518,7 +2519,9 @@ LLM_CALL, AGENT_CALL 단계 config 에 `skills` 를 적습니다. 워크플로�
 | 3 | `cli_account_token_missing:<계정 폴더>` | CLI 계정에 1년 토큰이 없다. 그룹은 그 커넥션을 5분 빼고 다음으로 넘기고, 단일 커넥션 요청이면 그대로 돌려준다. 다시 보내도 같고 Aimbase 담당이 토큰을 넣어야 풀린다 (CR-196) | 503 |
 | 4 | `cli_account_token_expired:<계정 폴더>:expires_at=<ISO-8601>` | CLI 계정의 1년 토큰 기한이 지났다. 나머지는 3 과 같다 (CR-196) | 503 |
 | 5 | `cli_account_auth_conflict:<계정 폴더>` | CLI 계정 폴더에 1년 토큰과 API 키가 함께 있다. 나머지는 3 과 같다 (CR-237) | 503 |
-| 5 | `cli_account_disabled:<계정 폴더>: <CLI 안내>` | CLI 계정의 조직이 Claude Code 구독 사용을 막았다. 그룹은 그 커넥션을 5분 빼고 다음으로 넘기고, 단일 커넥션 요청이면 그대로 돌려준다. 다시 보내도 같고 그 계정의 관리자가 조직 설정이나 구독을 고쳐야 풀린다 (CR-213) | 503 |
+| 6 | `cli_account_disabled:<계정 폴더>: <CLI 안내>` | CLI 계정의 조직이 Claude Code 구독 사용을 막았다. 그룹은 그 커넥션을 5분 빼고 다음으로 넘기고, 단일 커넥션 요청이면 그대로 돌려준다. 다시 보내도 같고 그 계정의 관리자가 조직 설정이나 구독을 고쳐야 풀린다 (CR-213) | 503 |
+| 7 | `cli_account_key_rejected:<계정 폴더>: Invalid API key` | CLI 계정 폴더의 API 키를 Anthropic 이 거절했다. 나머지는 3 과 같고 Aimbase 담당이 키를 바꿔야 풀린다. 키 값은 싣지 않는다 (CR-254) | 503 |
+| 8 | `llm_api_key_rejected:<공급자>: Invalid API key` | Claude API 연결(`anthropic`)의 키를 Anthropic 이 거절했다. 단일 커넥션 요청이면 그대로 돌려주고, 그룹은 다음으로 넘긴다. 키 값은 싣지 않는다 (CR-254) | 503 |
 
 실시간은 SSE `error` 이벤트로 끝납니다. 워크플로우 단계는 단계 실패로 남고 메시지는 위와 같습니다.
 
@@ -4086,6 +4089,7 @@ curl -X POST $AIMBASE/api/v1/speech/speaker-embeddings \
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.58.1 | 2026-12-18 | **CR-254 API 키 거절과 테넌트 응답** (§ 5, § 25-3). Claude 가 API 키를 거절하면 비실시간 대화가 500 대신 503 과 `cli_account_key_rejected:`, `llm_api_key_rejected:` 사유로 답함. 테넌트와 App 응답에서 `dbUsername`, `dbPasswordEncrypted` 를 뺌 |
 | v3.58.0 | 2026-12-17 | **CR-253 말하는 중인 사람** (§ 45-1). 회의 듣기가 확정 글 전에도 말하는 중인 사람을 새 종류의 글 `speaker` 로 알림. `segment`, `buffer` 는 그대로임 |
 | v3.57.2 | 2026-12-16 | **CR-250 회사 다시 켜기** (§ 43-2). 켜지 못하면 500 이고 회사는 정지 그대로임. 이미 켜진 회사도 DB 연결이 없으면 같은 요청으로 다시 연결함 |
 | v3.57.1 | 2026-12-15 | **CR-248 글 넣기 응답 약속** (§ 2-2, § 5). `ingest-text` 가 바쁨과 다시 연결 중은 503, 시간 초과는 504 로 답하고 `Retry-After` 를 실음. 같은 문서 번호는 새 조각을 다 만든 뒤 한 번에 바꿈. 없는 문서 삭제는 200 과 0 |
