@@ -145,7 +145,6 @@ FlowGuard AIMBASE 에 새로 저장했다. 판정은 돌리지 않았다.
 |---|---|---|
 | 1 | 맥 | CR-253 의 받아쓰기 서버 수정이 끝난 뒤 사용자가 `sudo bash ~/Server/voice-autostart/install.sh` 를 실행한다. 시스템 영역의 GPU 계산은 이때 처음 확인된다 |
 | 2 | 맥 | 다시 켠 뒤 `bash ~/Server/voice-autostart/check.sh`. 시각은 사용자가 정한다 |
-| 3 | 운영 chaws | 사용자가 시각을 정한다 |
 
 ## 7. 운영(chaws) 반영안
 
@@ -165,3 +164,16 @@ FlowGuard AIMBASE 에 새로 저장했다. 판정은 돌리지 않았다.
 1안을 권한다. CR-254 와 상관없는 CR 여섯 건과 마이그레이션을 이 건에 묶지 않는다.
 
 맥 설치 스크립트는 두 안 모두 main 에 들어가지만 운영 서버에서는 쓰지 않는다.
+
+### 7-1. 반영 결과 (2026-12-18 06:15 ~ 06:21)
+
+사용자 승인 2026-12-18 06:13(1안). main 병합 fd349594(PR #36), `CHAWS_COMMIT=origin/main ./deploy.sh chaws-be`.
+
+| 순번 | 확인 | 결과 |
+|---|---|---|
+| 1 | 올리기 직전 | 회의 0건. bp-wms AI 일괄 작업이 06:15:25 까지 돌아 3분 넘게 멎은 뒤 06:18:44 에 시작했다 |
+| 2 | 상태 | api 기동 17.7초, healthy. 실행기 5개 `ACTIVE`. 오류 기록 0 |
+| 3 | 테넌트와 App 조회 3곳 | 200. 두 칸과 해시 모양의 값이 없다. 운영에는 App 이 없다 |
+| 4 | 지어낸 키를 넣은 `anthropic` 연결의 비실시간 대화 | 503 `llm_api_key_rejected:anthropic: Invalid API key`. 응답과 기록에 키 값이 없다. 확인용 연결은 지웠다 |
+| 5 | bp-office 대화 1건(`bp-office-ai-assistant`) | 200 |
+| 6 | 되돌리기 | 커밋 1a683125, 이미지 `aimbase-api:pre-api-20261218-061844` |
