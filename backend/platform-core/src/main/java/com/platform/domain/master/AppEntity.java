@@ -1,5 +1,6 @@
 package com.platform.domain.master;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 
 import java.time.OffsetDateTime;
@@ -30,9 +31,12 @@ public class AppEntity {
     @Column(name = "db_name", length = 100, nullable = false)
     private String dbName;
 
+    /** DB 계정은 응답에 싣지 않는다(BIZ-372). */
+    @JsonIgnore
     @Column(name = "db_username", length = 100, nullable = false)
     private String dbUsername;
 
+    @JsonIgnore
     @Column(name = "db_password_encrypted", nullable = false, columnDefinition = "TEXT")
     private String dbPasswordEncrypted;
 

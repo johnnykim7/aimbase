@@ -210,6 +210,8 @@ public class ClaudeCliAdapter implements LLMAdapter {
                 if (token != null) throw token; // CR-196
                 CliAccountDisabledException disabled = CliAccountDisabledException.from(re);
                 if (disabled != null) throw disabled; // CR-213
+                ApiKeyRejectedException rejected = ApiKeyRejectedException.from(re);
+                if (rejected != null) throw rejected; // CR-254
                 // CR-082: runner 호출 자체 실패 — 사유를 식별 가능한 prefix 로 감싸 RuntimeException 전파.
                 // ResponseStatusException 을 던지면 Spring 이 ASYNC dispatch 를 통해 SecurityContext 재검사를 일으켜
                 // 위젯에 "network error" 로 보이는 부수효과 발생 (운영 검증). 따라서 단순 RuntimeException 으로.
@@ -243,6 +245,8 @@ public class ClaudeCliAdapter implements LLMAdapter {
             if (token != null) throw token; // CR-196
             CliAccountDisabledException disabled = CliAccountDisabledException.from(re);
             if (disabled != null) throw disabled; // CR-213
+            ApiKeyRejectedException rejected = ApiKeyRejectedException.from(re);
+            if (rejected != null) throw rejected; // CR-254
             // CR-082: stream 경로도 동일 — RuntimeException 으로 일관.
             String classified = classifyRunnerFailure(re);
             log.warn("CLI runner unreachable (stream): {} ({})", classified, re.getMessage());

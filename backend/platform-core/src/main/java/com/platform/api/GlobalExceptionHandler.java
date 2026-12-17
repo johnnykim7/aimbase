@@ -2,6 +2,7 @@ package com.platform.api;
 
 import com.platform.document.DocumentRenderException;
 import com.platform.session.ChatRejectedException;
+import com.platform.llm.adapter.ApiKeyRejectedException;
 import com.platform.llm.adapter.CliAccountDisabledException;
 import com.platform.llm.adapter.CliAccountLimitedException;
 import com.platform.llm.adapter.CliAccountTokenException;
@@ -109,6 +110,14 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(CliAccountDisabledException.class)
     public ResponseEntity<ApiResponse<Void>> handleCliAccountDisabled(CliAccountDisabledException ex) {
         log.warn("CLI account disabled: {}", ex.getMessage());
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .body(ApiResponse.error(ex.getMessage()));
+    }
+
+    /** CR-254: 단일 커넥션의 API 키를 Claude 가 거절했다. 다른 계정 문제와 같이 503 이다. */
+    @ExceptionHandler(ApiKeyRejectedException.class)
+    public ResponseEntity<ApiResponse<Void>> handleApiKeyRejected(ApiKeyRejectedException ex) {
+        log.warn("API key rejected: {}", ex.getMessage());
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
                 .body(ApiResponse.error(ex.getMessage()));
     }

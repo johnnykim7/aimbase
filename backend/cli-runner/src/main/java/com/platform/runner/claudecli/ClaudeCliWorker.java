@@ -71,6 +71,13 @@ public class ClaudeCliWorker implements AutoCloseable {
     public static final String ACCOUNT_DISABLED_PREFIX = "cli_account_disabled:";
     /** CLI 는 이 실패를 is_error 결과의 안내 글로만 알리므로 글에서 본다. CLI 판이 바뀌어 글이 달라지면 여기를 고친다. */
     static final String ACCOUNT_DISABLED_MARKER = "has disabled claude subscription access";
+    /**
+     * CR-254 BIZ-371: Claude 가 계정 폴더의 API 키를 거절한 실패의 머리. platform-core
+     * {@code ConnectionGroupSelector.ACCOUNT_KEY_REJECTED_PREFIX} 와 같은 값이다.
+     */
+    public static final String ACCOUNT_KEY_REJECTED_PREFIX = "cli_account_key_rejected:";
+    /** {@link #ACCOUNT_DISABLED_MARKER} 처럼 CLI 안내 글에서만 알 수 있다. */
+    static final String ACCOUNT_KEY_REJECTED_MARKER = "invalid api key";
 
     /** stdout 파싱 스레드가 라인별로 적재하는 이벤트 큐. consumer 측은 {@code type=result} 이벤트까지 polling. */
     private final BlockingQueue<StreamEvent> eventQueue = new LinkedBlockingQueue<>();
@@ -1184,8 +1191,13 @@ public class ClaudeCliWorker implements AutoCloseable {
                             throw new ClaudeCliException(ACCOUNT_LIMITED_PREFIX + "resets_at=" + rejection.resetsAt()
                                     + ":type=" + rejection.type() + ":" + failure);
                         }
-                        if (errText.toLowerCase(Locale.ROOT).contains(ACCOUNT_DISABLED_MARKER)) {
+                        String notice = errText.toLowerCase(Locale.ROOT);
+                        if (notice.contains(ACCOUNT_DISABLED_MARKER)) {
                             throw new ClaudeCliException(ACCOUNT_DISABLED_PREFIX
+                                    + ClaudeAccountToken.accountDir(configDir) + ": " + failure);
+                        }
+                        if (notice.contains(ACCOUNT_KEY_REJECTED_MARKER)) {
+                            throw new ClaudeCliException(ACCOUNT_KEY_REJECTED_PREFIX
                                     + ClaudeAccountToken.accountDir(configDir) + ": " + failure);
                         }
                         throw new ClaudeCliException(failure);

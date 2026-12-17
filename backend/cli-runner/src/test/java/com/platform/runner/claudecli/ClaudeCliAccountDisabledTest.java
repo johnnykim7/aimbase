@@ -61,6 +61,18 @@ class ClaudeCliAccountDisabledTest {
                 .hasMessageStartingWith("CLI result reported is_error=true");
     }
 
+    /** CR-254 TC-CG-128 */
+    @Test
+    void tc_cg_128_rejectedApiKeyBecomesKeyRejectedHead() throws IOException {
+        worker = start("/accounts/api", RESULT_ERROR.formatted("Invalid API key · Fix external API key"));
+
+        assertThatThrownBy(() -> worker.turnStream(user("hi"), true, d -> {}))
+                .isInstanceOf(ClaudeCliException.class)
+                .hasMessageStartingWith(ClaudeCliWorker.ACCOUNT_KEY_REJECTED_PREFIX
+                        + "/accounts/api: CLI result reported is_error=true (subtype=success)")
+                .hasMessageContaining("Invalid API key");
+    }
+
     private ClaudeCliWorker start(String configDir, String... turnLines) throws IOException {
         ClaudeCliWorker w = new ClaudeCliWorker(stub(turnLines).toString(), null, null, false, configDir, Duration.ofSeconds(10));
         w.start();
