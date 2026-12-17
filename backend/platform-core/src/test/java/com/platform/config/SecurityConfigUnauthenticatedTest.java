@@ -18,6 +18,7 @@ import org.springframework.test.context.junit.jupiter.web.SpringJUnitWebConfig;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.context.WebApplicationContext;
 import org.springframework.web.cors.CorsConfigurationSource;
@@ -27,6 +28,7 @@ import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -78,6 +80,24 @@ class SecurityConfigUnauthenticatedTest {
                 .andExpect(status().isForbidden());
     }
 
+    /** CR-255 BIZ-375: 키 없이 도구를 실행하던 주소가 다시 열리지 않는다. */
+    @Test
+    void appPathUnderActuator_isClosed() throws Exception {
+        mvc.perform(post("/actuator/tool-test/bash").contentType("application/json").content("{}"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get("/actuator/tool-test/list")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/actuator/tool-test/list").header("Authorization", "Bearer " + LIVE_TOKEN))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void healthAndMetrics_stayOpen() throws Exception {
+        for (String path : new String[]{"/actuator/health", "/actuator/health/liveness", "/actuator/info",
+                "/actuator/metrics", "/actuator/prometheus"}) {
+            mvc.perform(get(path)).andExpect(status().isOk());
+        }
+    }
+
     @Configuration
     @EnableWebMvc
     static class Beans {
@@ -96,5 +116,12 @@ class SecurityConfigUnauthenticatedTest {
     static class Probe {
         @GetMapping({"/api/v1/connections", "/api/v1/platform/tenants"})
         String ok() { return "ok"; }
+
+        @GetMapping({"/actuator/health", "/actuator/health/liveness", "/actuator/info", "/actuator/metrics",
+                "/actuator/prometheus", "/actuator/tool-test/list"})
+        String actuator() { return "ok"; }
+
+        @PostMapping("/actuator/tool-test/{toolName}")
+        String toolTest() { return "ran"; }
     }
 }
