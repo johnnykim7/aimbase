@@ -89,7 +89,11 @@ public class SecurityConfig {
                 // VT 종료 시점의 SecurityContextHolder 가 비어 있어 AuthorizationFilter 가 거부 → 403 으로 응답하는
                 // race 가 위젯에 "network error" 로 노출되는 문제를 차단한다.
                 .dispatcherTypeMatchers(DispatcherType.ASYNC, DispatcherType.ERROR).permitAll()
-                .requestMatchers("/actuator/**", "/swagger-ui/**", "/api-docs/**", "/ws/**").permitAll()
+                // CR-255 (BIZ-375): 상태 확인과 지표만 로그인 없이 연다. /actuator 아래 나머지는 앱이 만든 주소까지 막는다.
+                .requestMatchers("/actuator", "/actuator/health", "/actuator/health/**", "/actuator/info",
+                        "/actuator/metrics", "/actuator/metrics/**", "/actuator/prometheus").permitAll()
+                .requestMatchers("/actuator/**").denyAll()
+                .requestMatchers("/swagger-ui/**", "/api-docs/**", "/ws/**").permitAll()
                 // CR-058: 위젯 번들·가이드 정적 리소스 — 인증 없이 공개 (소비앱이 CDN 처럼 소비)
                 .requestMatchers("/widget/**").permitAll()
                 // CR-182: 공유 링크는 받는 사람이 로그인 없이 연다. 링크 비밀값과 기한으로 막는다.
