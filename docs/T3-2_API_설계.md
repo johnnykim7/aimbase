@@ -1,6 +1,6 @@
 # T3-2. API 설계서
 
-> 설계 버전: 7.52 | 최종 수정: 2026-12-16 | 관련 CR: CR-009, CR-010, CR-011, CR-012, CR-014, CR-015, CR-016, CR-017, CR-018, CR-019, CR-021, CR-025, CR-029, CR-031, CR-032, CR-033, CR-035, CR-036, CR-038, CR-147, CR-149, CR-150, CR-154, CR-156, CR-161, CR-164, CR-165, CR-166, CR-167, CR-168, CR-169, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-194, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192, CR-210, CR-212, CR-213, CR-215, CR-217, CR-218, CR-220, CR-219, CR-199, CR-230, CR-233, CR-237, CR-241, CR-245, CR-247, CR-248, CR-250
+> 설계 버전: 7.53 | 최종 수정: 2026-12-17 | 관련 CR: CR-009, CR-010, CR-011, CR-012, CR-014, CR-015, CR-016, CR-017, CR-018, CR-019, CR-021, CR-025, CR-029, CR-031, CR-032, CR-033, CR-035, CR-036, CR-038, CR-147, CR-149, CR-150, CR-154, CR-156, CR-161, CR-164, CR-165, CR-166, CR-167, CR-168, CR-169, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-194, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192, CR-210, CR-212, CR-213, CR-215, CR-217, CR-218, CR-220, CR-219, CR-199, CR-230, CR-233, CR-237, CR-241, CR-245, CR-247, CR-248, CR-250, CR-253
 > DEF-001 반영: 모든 POST/PUT 엔드포인트에 요청 스키마(필수/선택 필드, 타입, 예시) 명시
 
 > **프로젝트**: Aimbase
@@ -4613,7 +4613,8 @@ api(ADMIN, SUPER_ADMIN, 테넌트 키):
 
 - `meeting_id`: `[A-Za-z0-9_-]{1,64}`. 회사와 함께 회의를 가른다(BIZ-361)
 - 연결마다 처음에 글 `{"type":"start","language":"ko","offset_ms":0,"voices":[{"person_id":"emp-102","method":"ecapa-voxceleb-192-v1","embedding":"<base64>"}]}`. 그다음 바이너리 WebM(Opus) 조각, 끝에 `{"type":"end"}`
-- 서버가 보내는 글: `ready`(resumed, ignored_voices), `segment`(seq, start_ms, end_ms, text, speaker, person_id), `buffer`(text), `final`
+- 서버가 보내는 글: `ready`(resumed, ignored_voices), `segment`(seq, start_ms, end_ms, text, speaker, person_id), `buffer`(text), `speaker`(speaker, person_id), `final`. 앱은 모르는 `type` 을 버린다
+- `speaker` 는 말하는 중인 사람이다(CR-253, BIZ-370): `{"type":"speaker","speaker":"S2","person_id":"102"}`. 정해지거나 바뀔 때만 보내고, 아직 모르거나 말이 멈추면 두 칸 모두 null 이다. 확정은 `segment` 가 정한다. 다시 이은 연결에서는 앞 연결에서 보낸 값과 상관없이 처음부터 보낸다
 - 시각은 `offset_ms` 에 이 연결에서 받은 소리의 위치를 더한 밀리초다
 - 받아쓰기 서버에는 연결의 `base_url` 을 ws, wss 로 바꾸고 `/meeting` 에 머리값 `X-Api-Key` 로 붙는다. 주소에 키를 싣지 않는다
 
