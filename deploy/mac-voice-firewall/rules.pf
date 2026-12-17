@@ -1,0 +1,11 @@
+# 맥 음성 서버의 암호화 포트(받아쓰기 8292, 음성 합성 8392)에 접속할 수 있는 곳.
+# 공유기에 바깥 주소를 제한하는 칸이 없어 맥에서 제한한다(CR-251).
+voice_ports = "{ 8292, 8392 }"
+
+# 개발기, 운영, 내부망
+allowed = "{ 59.8.160.12, 3.39.94.112, 192.168.0.0/24 }"
+
+# 상태를 기록하지 않는다. 적용하는 때에 이미 이어져 있던 받아쓰기가 끊기지 않게 하기 위해서다.
+pass in quick on lo0 proto tcp from any to any port $voice_ports no state
+pass in quick inet proto tcp from $allowed to any port $voice_ports no state
+block drop in quick proto tcp from any to any port $voice_ports
