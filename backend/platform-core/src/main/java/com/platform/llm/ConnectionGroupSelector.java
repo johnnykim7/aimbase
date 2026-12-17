@@ -52,6 +52,11 @@ public class ConnectionGroupSelector {
      * 와 같은 값. 계정의 관리자가 풀어야 하므로 토큰 실패와 같은 간격으로 다시 본다.
      */
     public static final String ACCOUNT_DISABLED_PREFIX = "cli_account_disabled:";
+    /**
+     * CR-254 BIZ-371: Claude 가 계정 폴더의 API 키를 거절했다. cli-runner ClaudeCliWorker.ACCOUNT_KEY_REJECTED_PREFIX 와 같은 값.
+     * 담당자가 키를 바꿔야 하므로 토큰 실패와 같은 간격으로 다시 본다.
+     */
+    public static final String ACCOUNT_KEY_REJECTED_PREFIX = "cli_account_key_rejected:";
 
     private static final Pattern RESETS_AT = Pattern.compile("cli_account_limited:resets_at=(\\d+)");
     /** 실행기에 닿지 못한 실패. 요청이 간 뒤 끊긴 것(AGENT_TIMEOUT, TURN_BROKEN_PIPE)은 다른 계정에서 같은 일을 또 하게 되므로 넘기지 않는다. */
@@ -75,7 +80,7 @@ public class ConnectionGroupSelector {
     private final ConcurrentHashMap<String, Pin> pins = new ConcurrentHashMap<>();
     private volatile long lastPinSweepAt;
 
-    private enum Failure { ACCOUNT_LIMITED, ACCOUNT_TOKEN, ACCOUNT_DISABLED, UNREACHED, OTHER }
+    private enum Failure { ACCOUNT_LIMITED, ACCOUNT_TOKEN, ACCOUNT_DISABLED, ACCOUNT_KEY_REJECTED, UNREACHED, OTHER }
 
     private static final class Pin {
         final String connectionId;
@@ -151,8 +156,9 @@ public class ConnectionGroupSelector {
                 if (failure == Failure.ACCOUNT_LIMITED) {
                     Instant until = parseResetsAt(e);
                     cb.openUntil(until != null ? until : clock.instant().plusMillis(CB_OPEN_DURATION_MS));
-                } else if (failure == Failure.ACCOUNT_TOKEN || failure == Failure.ACCOUNT_DISABLED) {
-                    // 토큰을 넣거나 조직 설정을 고치면 풀리므로 정해진 시각이 없다. 한도 시각을 모를 때와 같은 간격으로 다시 본다.
+                } else if (failure == Failure.ACCOUNT_TOKEN || failure == Failure.ACCOUNT_DISABLED
+                        || failure == Failure.ACCOUNT_KEY_REJECTED) {
+                    // 토큰이나 키를 넣거나 조직 설정을 고치면 풀리므로 정해진 시각이 없다. 한도 시각을 모를 때와 같은 간격으로 다시 본다.
                     cb.openUntil(clock.instant().plusMillis(CB_OPEN_DURATION_MS));
                 } else {
                     cb.recordFailure();
@@ -213,6 +219,7 @@ public class ConnectionGroupSelector {
             if (chain.contains(prefix)) return Failure.ACCOUNT_TOKEN;
         }
         if (chain.contains(ACCOUNT_DISABLED_PREFIX)) return Failure.ACCOUNT_DISABLED;
+        if (chain.contains(ACCOUNT_KEY_REJECTED_PREFIX)) return Failure.ACCOUNT_KEY_REJECTED;
         if (!adapterFactory.isCliConnection(connectionId)) return Failure.UNREACHED; // CR-015: API 멤버는 모든 실패에서 넘긴다
         for (String marker : CLI_UNREACHED_MARKERS) {
             if (chain.contains(marker)) return Failure.UNREACHED;

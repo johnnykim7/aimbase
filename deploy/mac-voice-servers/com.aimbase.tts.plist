@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- 직접 복사하지 않고 install.sh 로 등록한다. __USER__, __HOME__ 을 실행할 사용자 계정으로 바꾼다. -->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.aimbase.tts</string>
+	<!-- 시스템 서비스지만 관리자 권한이 아니라 사용자 계정으로 실행한다. -->
+	<key>UserName</key>
+	<string>__USER__</string>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>HOME</key>
+		<string>__HOME__</string>
+	</dict>
+	<key>ProgramArguments</key>
+	<array>
+		<string>__HOME__/Server/tts-mac-sidecar/run.sh</string>
+	</array>
+	<key>WorkingDirectory</key>
+	<string>__HOME__/Server/tts-mac-sidecar</string>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<key>StandardOutPath</key>
+	<string>__HOME__/Server/tts-mac-sidecar/logs/sidecar.log</string>
+	<key>StandardErrorPath</key>
+	<string>__HOME__/Server/tts-mac-sidecar/logs/sidecar.log</string>
+</dict>
+</plist>

@@ -34,7 +34,6 @@ export interface Tenant {
   dbHost?: string;
   dbPort?: number;
   dbName?: string;
-  dbUsername?: string;
   adminEmail?: string;
   status: "active" | "suspended" | "terminated";
   createdAt?: string;
