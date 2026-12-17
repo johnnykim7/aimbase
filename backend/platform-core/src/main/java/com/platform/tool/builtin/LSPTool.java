@@ -3,6 +3,7 @@ package com.platform.tool.builtin;
 import com.platform.tool.model.UnifiedToolDef;
 import com.platform.tool.*;
 import com.platform.tool.lsp.LSPClientManager;
+import com.platform.tool.workspace.WorkspaceResolver;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
@@ -19,9 +20,11 @@ import java.util.Map;
 public class LSPTool implements EnhancedToolExecutor {
 
     private final LSPClientManager lspClientManager;
+    private final WorkspaceResolver workspaceResolver;
 
-    public LSPTool(LSPClientManager lspClientManager) {
+    public LSPTool(LSPClientManager lspClientManager, WorkspaceResolver workspaceResolver) {
         this.lspClientManager = lspClientManager;
+        this.workspaceResolver = workspaceResolver;
     }
 
     @Override
@@ -93,7 +96,7 @@ public class LSPTool implements EnhancedToolExecutor {
         }
 
         String language = (String) input.get("language");
-        String filePath = (String) input.get("file_path");
+        String filePath = workspaceResolver.resolve(ctx, (String) input.get("file_path")).toString();
         int line = toInt(input.get("line"));
         int character = toInt(input.get("character"));
 

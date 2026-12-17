@@ -4,6 +4,7 @@ import com.platform.domain.AgentRegistryEntity;
 import com.platform.service.AgentRegistryService;
 import com.platform.tenant.TenantContext;
 import com.platform.tenant.TenantDataSourceManager;
+import com.platform.tool.SdkToolKit;
 import com.platform.tool.ToolExecutor;
 import com.platform.tool.ToolRegistry;
 import com.platform.tool.model.UnifiedToolDef;
@@ -24,6 +25,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
 
 /**
  * CR-041: BIZ-080 — 30초 주기로 활성 에이전트의 도구를 ToolRegistry에 동기화.
@@ -38,6 +40,11 @@ import java.util.concurrent.ConcurrentHashMap;
 public class RemoteToolDiscovery {
 
     private static final Logger log = LoggerFactory.getLogger(RemoteToolDiscovery.class);
+
+    /** CR-255 (BIZ-377): 실행기가 저마다 올리는 기본 도구. 서버에 없는 이름(bash)이라도 원격 도구로 싣지 않는다. */
+    private static final Set<String> RUNNER_TOOLS = new SdkToolKit().getAllTools().stream()
+            .map(tool -> tool.getDefinition().name())
+            .collect(Collectors.toUnmodifiableSet());
 
     private static final Duration PROBE_CONNECT_TIMEOUT = Duration.ofSeconds(2);
     private static final Duration PROBE_RESPONSE_TIMEOUT = Duration.ofSeconds(3);
@@ -141,7 +148,7 @@ public class RemoteToolDiscovery {
 
     /** 내장 도구이거나 외부 MCP 서버 도구가 이미 쓰는 이름. 원격 도구는 이 이름을 가져가지 않는다. */
     private boolean isTakenByServer(String toolName) {
-        if (toolRegistry.isBuiltinName(toolName)) return true;
+        if (RUNNER_TOOLS.contains(toolName) || toolRegistry.isBuiltinName(toolName)) return true;
         ToolExecutor current = toolRegistry.getExecutor(toolName);
         return current != null && !(current instanceof RemoteAgentToolExecutor);
     }

@@ -1,6 +1,5 @@
 package com.platform.config;
 
-import com.platform.tool.builtin.BashTool;
 import com.platform.tool.builtin.CalculatorTool;
 import com.platform.tool.builtin.GetCurrentTimeTool;
 import com.platform.tool.builtin.ZipExtractTool;
@@ -22,7 +21,7 @@ public class SdkToolBeanConfig {
 
     @Bean
     public WorkspaceResolver workspaceResolver(WorkspaceProperties props) {
-        return new WorkspaceResolver(props.getBase(), props.whitelistPaths());
+        return new TenantWorkspaceResolver(props);
     }
 
     @Bean
@@ -89,11 +88,7 @@ public class SdkToolBeanConfig {
     }
 
     // ── Builtin Tools ──
-
-    @Bean
-    public BashTool bashTool(WorkspaceResolver wr) {
-        return new BashTool(wr);
-    }
+    // CR-255 (BIZ-377): BashTool 은 싣지 않는다. 서버의 셸은 서버 비밀값과 모든 회사 폴더에 닿는다.
 
     @Bean
     public CalculatorTool calculatorTool() {
@@ -106,7 +101,7 @@ public class SdkToolBeanConfig {
     }
 
     @Bean
-    public ZipExtractTool zipExtractTool() {
-        return new ZipExtractTool();
+    public ZipExtractTool zipExtractTool(WorkspaceResolver wr) {
+        return new ZipExtractTool(wr);
     }
 }

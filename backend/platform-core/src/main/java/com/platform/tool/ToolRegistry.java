@@ -4,6 +4,7 @@ import com.platform.orchestrator.approval.ToolApprovalGate;
 import com.platform.llm.model.ToolCall;
 import com.platform.tool.model.UnifiedToolDef;
 import com.platform.monitoring.PlatformMetrics;
+import com.platform.tenant.TenantContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -240,7 +241,7 @@ public class ToolRegistry {
         ToolExecutor executor = executors.get(call.name());
         if (executor == null) {
             log.error("No executor found for tool: {}", call.name());
-            return "오류: 알 수 없는 도구 '" + call.name() + "'";
+            return "오류: " + unknownTool(call.name());
         }
         String refusal = approvalRefusal(call, sessionId);
         if (refusal != null) {
@@ -248,7 +249,9 @@ public class ToolRegistry {
             return refusal;
         }
         try {
-            String result = executor.execute(call.input());
+            String result = executor instanceof EnhancedToolExecutor enhanced
+                    ? executeWithRequestTenant(enhanced, call, sessionId)
+                    : executor.execute(call.input());
             log.debug("Tool '{}' executed successfully", call.name());
             platformMetrics.recordToolExecution(call.name(), true);
             return result;
@@ -257,6 +260,24 @@ public class ToolRegistry {
             platformMetrics.recordToolExecution(call.name(), false);
             return "도구 실행 오류: " + e.getMessage();
         }
+    }
+
+    /** CR-255 (BIZ-376): 문맥 없이 불러도 지금 요청의 테넌트 폴더에서, 같은 입력 검사를 거쳐 실행한다. */
+    private static String executeWithRequestTenant(EnhancedToolExecutor tool, ToolCall call, String sessionId) {
+        ToolContext ctx = ToolContext.minimal(TenantContext.getTenantId(), sessionId);
+        ValidationResult validation = tool.validateInput(call.input(), ctx);
+        if (!validation.valid()) {
+            return "오류: 입력 검증 실패: " + validation.message();
+        }
+        return ToolResultRenderer.render(tool.execute(call.input(), ctx));
+    }
+
+    /** CR-255 (BIZ-377): 셸은 서버에 싣지 않으므로, 이름으로 부른 워크플로우가 무엇을 바꿔야 하는지 알려 준다. */
+    private static String unknownTool(String name) {
+        if ("bash".equals(name)) {
+            return "서버는 셸을 실행하지 않습니다. 실행기의 셸을 쓰는 연결(도구 방식 NATIVE, HYBRID)로 실행하세요: " + name;
+        }
+        return "알 수 없는 도구: " + name;
     }
 
     /**
@@ -268,7 +289,7 @@ public class ToolRegistry {
         ToolExecutor executor = executors.get(call.name());
         if (executor == null) {
             log.error("No executor found for tool: {}", call.name());
-            return ToolResult.error("알 수 없는 도구: " + call.name());
+            return ToolResult.error(unknownTool(call.name()));
         }
 
         long start = System.currentTimeMillis();

@@ -17,6 +17,7 @@ import com.platform.orchestrator.ChatRequest;
 import com.platform.orchestrator.ChatResponse;
 import com.platform.orchestrator.OrchestratorEngine;
 import com.platform.session.CancellationRegistry;
+import com.platform.tenant.TenantContext;
 import com.platform.tool.ToolFilterContext;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -191,7 +192,7 @@ public class ChatController {
         // CR-233: 위젯 토큰의 연결 고정, 위임 토큰의 요청 칸 막기와 도구 상한(BIZ-346, BIZ-350)
         ChatCompletionRequest request = lockWidgetRequest(incoming);
         // CR-045 L0: working_directory 화이트리스트 조기 차단 (400)
-        validateWorkingDirectory(request.workingDirectory());
+        validateWorkingDirectory(request.workingDirectory(), request.sessionId());
         // CR-194 BIZ-275: 들어갈 수 없는 대화는 응답을 시작하기 전에 거른다. 아직 없는 대화 번호(첫 질문)는 통과한다
         sessionAccess.requireIfExists(request.sessionId());
         // CR-233 BIZ-347: 들어갈 수 있는 대화임을 확인한 뒤 이번 질문의 조회 위임을 그 대화에 묶는다
@@ -830,10 +831,10 @@ public class ChatController {
 
     // ─── CR-045 L0: 화이트리스트 조기 차단 ───
 
-    private void validateWorkingDirectory(String workingDirectory) {
+    private void validateWorkingDirectory(String workingDirectory, String sessionId) {
         if (workingDirectory == null || workingDirectory.isBlank()) return;
         Path expanded = Path.of(expandHome(workingDirectory)).toAbsolutePath().normalize();
-        if (!workspaceProperties.isInsideWhitelist(expanded)) {
+        if (!workspaceProperties.isInsideTenantFolder(expanded, TenantContext.getTenantId(), sessionId)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "working_directory가 화이트리스트 외부: " + workingDirectory);
         }

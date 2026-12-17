@@ -77,6 +77,8 @@ public class StructuredSearchTool implements EnhancedToolExecutor {
                 @Override
                 public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
                     if (results.size() >= limit) return FileVisitResult.TERMINATE;
+                    // CR-255: 바로 가기 파일은 폴더 밖을 가리킬 수 있어 열지 않는다.
+                    if (!attrs.isRegularFile()) return FileVisitResult.CONTINUE;
 
                     Path relative = searchRoot.relativize(file);
                     if (fileMatcher != null && !fileMatcher.matches(relative)) {
