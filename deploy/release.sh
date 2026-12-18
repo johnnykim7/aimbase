@@ -21,6 +21,11 @@
 # 만들기 전에 그 서비스 컨테이너가 쓰는 이미지에 pre-<서비스>-<시각> 태그를 붙여 되돌리기 명령을 찍고, 그 서비스의 옛 태그를 지운다.
 # 이미지는 도커 디스크 여유를 보고 만든다(scripts/build-with-disk-check.sh). healthy 뒤 서비스별 커밋을 deploy-backup/deployed.log 에 남긴다.
 #
+# 서버 파일에 BUILD_HOST 가 있으면(CR-252, chaws) 운영 서버에서 이미지를 만들지 않는다. 재료를 조립 서버(59번)로 보내 거기서 조립하고
+# 보관소(REGISTRY)에 <보관소>/<compose 의 image 이름>:<커밋> 으로 올린다. 운영 서버는 그 태그로 받아 compose 이름을 붙이고 빌드 없이 교체한다.
+# 운영이 실행하는 이미지와 59번에 남은 이미지가 같은 지문이어서, 운영 서버가 멈추면 59번이 같은 이미지로 대신 띄울 수 있다(bp-infra CR-INFRA-015).
+# 배포가 healthy 로 끝나면 59번에는 이미지 이름마다 조립 시각이 최근인 BUILD_KEEP 개만 남긴다(scripts/prune-builder-images.sh).
+#
 # 새 서버는 deploy/servers/<서버>.sh 와 그 서버의 compose 파일을 main 에 더하면 ./deploy.sh <서버>-be 처럼 바로 쓸 수 있다.
 # 서버 파일에 적는 값은 deploy/servers/chaws.sh 를 본다. 이미지를 만든 뒤 컨테이너를 다시 만들기 전에 서버에서 할 일이
 # 있으면 서버 파일에 server_before_up <서비스> 를 둔다(예: deploy/servers/wjbid.sh).
@@ -77,7 +82,8 @@ release_match() {
 release_load() {
   local v
   LABEL= HOST= HOST_KEY= HOST_DIR= COMPOSE= GROUP= BASE_SERVICES= SEND_FILES= FE_DIR=
-  unset -f server_check server_init server_before_up
+  BUILD_HOST= BUILD_HOST_KEY= BUILD_DIR= BUILD_KEEP= REGISTRY= REGISTRY_USER= REGISTRY_SOURCE=
+  unset -f server_check server_init server_before_up server_registry_token
   . "$DEPLOY_ROOT/deploy/servers/$1.sh"
   for v in LABEL HOST HOST_KEY HOST_DIR COMPOSE GROUP; do
     if [ -z "${!v}" ]; then
@@ -85,14 +91,29 @@ release_load() {
       exit 1
     fi
   done
+  if [ -n "$BUILD_HOST" ]; then
+    for v in BUILD_HOST_KEY BUILD_DIR BUILD_KEEP REGISTRY REGISTRY_USER REGISTRY_SOURCE; do
+      if [ -z "${!v}" ]; then
+        echo "deploy/servers/$1.sh 에 BUILD_HOST 가 있으면 $v 도 있어야 합니다."
+        exit 1
+      fi
+    done
+    if ! declare -F server_registry_token >/dev/null; then
+      echo "deploy/servers/$1.sh 에 BUILD_HOST 가 있으면 server_registry_token 도 있어야 합니다."
+      exit 1
+    fi
+  fi
   SRV_WORKTREE="$HOME/.cache/aimbase-$1-build"
   SRV_COMMIT_VAR="$(printf '%s' "$1" | tr 'a-z-' 'A-Z_')_COMMIT"
   SRV_SHA=
   SRV_DONE=
+  SRV_TOKEN=
 }
 
 srv_run()  { ssh -i "$HOST_KEY" -o IdentitiesOnly=yes -o ConnectTimeout=10 "$HOST" "$@"; }
 srv_send() { scp -q -i "$HOST_KEY" -o IdentitiesOnly=yes "$@"; }
+bld_run()  { ssh -i "$BUILD_HOST_KEY" -o IdentitiesOnly=yes -o ConnectTimeout=10 "$BUILD_HOST" "$@"; }
+bld_send() { scp -q -i "$BUILD_HOST_KEY" -o IdentitiesOnly=yes "$@"; }
 
 # 서버 파일의 server_check 가 쓴다. $1 을 서버 폴더에서 돌려 실패하면 $2 를 찍고 멈춘다.
 srv_require() {
@@ -195,9 +216,10 @@ srv_build_jar() {
   SVC_JAR=$(find "$SRV_WORKTREE/backend/$1/build/libs" -name '*.jar' ! -name '*plain*')
 }
 
-# $1 서비스. 서버에서 이미지를 만들 재료를 build/ 로 보낸다.
+# $1 서비스, $2 명령 함수(srv_run, bld_run), $3 전송 함수(srv_send, bld_send), $4 접속, $5 폴더.
+# 이미지를 만들 서버의 <폴더>/build/ 로 재료를 보낸다. 조립 서버(bld_run)에는 그 커밋에 없는 옛 파일이 섞이지 않게 폴더를 비우고 푼다.
 srv_send_build() {
-  local module dir archive
+  local run=$2 send=$3 host=$4 root=$5 module dir archive
   case "$SVC_CONTEXT" in
     ./build/backend)
       case "$SVC_DOCKERFILE" in
@@ -205,16 +227,19 @@ srv_send_build() {
         *) echo "[$LABEL] $1 의 dockerfile 은 <모듈>/Dockerfile 이어야 합니다: $SVC_DOCKERFILE"; exit 1 ;;
       esac
       srv_build_jar "$module"
-      srv_run "mkdir -p $HOST_DIR/build/backend/$module/build/libs"
+      $run "mkdir -p $root/build/backend/$module/build/libs"
       # Dockerfile 이 libs 의 *.jar 를 모두 복사하므로 이름을 하나로 고정해 덮어쓴다.
-      srv_send "$SVC_JAR" "$HOST:$HOST_DIR/build/backend/$module/build/libs/$module.jar"
-      srv_send "$SRV_WORKTREE/backend/$module/Dockerfile" "$HOST:$HOST_DIR/build/backend/$module/Dockerfile"
+      $send "$SVC_JAR" "$host:$root/build/backend/$module/build/libs/$module.jar"
+      $send "$SRV_WORKTREE/backend/$module/Dockerfile" "$host:$root/build/backend/$module/Dockerfile"
       ;;
     ./build/*)
       dir=${SVC_CONTEXT#./build/}
       archive=$(mktemp)
       git -C "$SRV_WORKTREE" archive --format=tar -o "$archive" "$SRV_SHA" "$dir"
-      srv_run "mkdir -p $HOST_DIR/build && tar -xf - -C $HOST_DIR/build" < "$archive"
+      if [ "$run" = bld_run ]; then
+        $run "rm -rf $root/build/$dir"
+      fi
+      $run "mkdir -p $root/build && tar -xf - -C $root/build" < "$archive"
       rm -f "$archive"
       ;;
     *)
@@ -257,6 +282,64 @@ srv_build_image() {
   fi
 }
 
+# 보관소 토큰은 서버 파일의 server_registry_token 이 맥에서 꺼낸다. 화면과 명령줄에 쓰지 않고 ssh 표준입력의 첫 줄로만 넘긴다.
+srv_load_token() {
+  [ -z "$SRV_TOKEN" ] || return 0
+  SRV_TOKEN=$(server_registry_token 2>/dev/null) || SRV_TOKEN=
+  if [ -z "$SRV_TOKEN" ]; then
+    echo "[$LABEL] 보관소($REGISTRY) 토큰을 맥에서 찾지 못했습니다. 운용 가이드 § 2-23 대로 맥 키체인에 넣은 뒤 다시 실행하세요."
+    exit 1
+  fi
+}
+
+# $1 서비스. 조립 서버에서 이미지를 조립해 보관소에 올리고 보관소 이름을 SVC_REF, 보관소 지문을 SVC_DIGEST 에 둔다(CR-252).
+# 그 커밋을 이미 조립해 올렸으면 jar 를 만들거나 재료를 보내지 않는다. 지문은 조립 서버 스크립트의 마지막 줄(DIGEST ...)에서 읽는다.
+srv_assemble() {
+  local svc=$1 repo log rc
+  repo="$REGISTRY/${SVC_IMAGE%:*}"
+  SVC_REF="$repo:$SRV_SHA"
+  SVC_DIGEST=
+  if bld_run "docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' $SVC_REF 2>/dev/null | grep -q '^$repo@'"; then
+    echo "[$SRV_NAME $svc] $SVC_REF 는 이미 조립해 올렸습니다"
+  else
+    echo "[$SRV_NAME $svc] 빌드와 조립 서버 전송"
+    srv_send_build "$svc" bld_run bld_send "$BUILD_HOST" "$BUILD_DIR"
+  fi
+  log=$(mktemp)
+  { printf '%s\n' "$SRV_TOKEN"; cat "$DEPLOY_ROOT/scripts/build-and-push-image.sh"; } \
+    | bld_run "IFS= read -r REG_TOKEN && export REG_TOKEN && bash -s -- $BUILD_DIR/build ${SVC_CONTEXT#./build/} $SVC_DOCKERFILE $SVC_REF $SRV_SHA $REGISTRY_USER $REGISTRY_SOURCE" \
+    | tee "$log"
+  rc=${PIPESTATUS[1]}
+  SVC_DIGEST=$(awk '$1 == "DIGEST" { d = $2 } END { print d }' "$log")
+  rm -f "$log"
+  if [ "$rc" -ne 0 ] || [ -z "$SVC_DIGEST" ]; then
+    echo "[$SRV_NAME] $svc 이미지를 조립 서버에서 조립해 올리지 못해 배포를 멈춥니다. 운영 서버는 바꾸지 않았습니다."
+    exit 1
+  fi
+}
+
+# $1 서비스. 운영 서버가 보관소에서 SVC_REF 를 받아 compose 이름(SVC_IMAGE)을 붙인다. 받은 이미지 번호가 SVC_DIGEST 와 다르면 멈춘다.
+srv_pull_image() {
+  if ! { printf '%s\n' "$SRV_TOKEN"; cat "$DEPLOY_ROOT/scripts/pull-pushed-image.sh"; } \
+      | srv_run "IFS= read -r REG_TOKEN && export REG_TOKEN && bash -s -- $HOST_DIR $SVC_REF $SVC_DIGEST $SVC_IMAGE $REGISTRY_USER $BUILD_DISK_MAX_PCT $BUILD_DISK_IMAGE_TIMES"; then
+    echo "[$SRV_NAME] $1 이미지를 받지 못해 배포를 멈춥니다. 컨테이너는 바꾸지 않았습니다."
+    exit 1
+  fi
+}
+
+# 배포가 healthy 로 끝난 뒤 59번에 이 이미지 이름의 최근 BUILD_KEEP 개만 남긴다. 운영 서버 컨테이너가 쓰는 이미지는 개수와 상관없이 남긴다.
+# 정리는 배포의 일부가 아니다. 실패해도 배포는 끝난 것으로 둔다.
+srv_prune_builder() {
+  local used
+  used=$(srv_run "docker ps -aq | xargs -r docker inspect --format '{{.Image}}'" | sort -u | tr '\n' ' ')
+  if [ -z "${used// /}" ]; then
+    echo "[$SRV_NAME] 운영 서버 컨테이너의 이미지 번호를 읽지 못해 59번 정리를 건너뜁니다"
+    return 0
+  fi
+  bld_run "bash -s -- $BUILD_KEEP ${SVC_REF%:*} $used" < "$DEPLOY_ROOT/scripts/prune-builder-images.sh" \
+    || echo "[$SRV_NAME] 59번의 ${SVC_REF%:*} 옛 이미지를 정리하지 못했습니다. 배포는 끝났습니다"
+}
+
 # $1 서비스. tts-sidecar(4.3GB)와 rag-pipeline(2.3GB, CR-240)은 처음에 모델을 받으므로 compose 의 start_period 에 맞춰 오래 기다린다.
 # healthcheck 가 없는 서비스는 running 이면 된 것으로 본다.
 srv_wait_healthy() {
@@ -292,8 +375,13 @@ srv_deploy_service() {
   srv_check "$svc"
   srv_checkout
   srv_service_info "$svc"
-  echo "[$SRV_NAME $svc] 빌드와 전송"
-  srv_send_build "$svc"
+  if [ -n "$BUILD_HOST" ]; then
+    srv_load_token
+    srv_assemble "$svc"
+  else
+    echo "[$SRV_NAME $svc] 빌드와 전송"
+    srv_send_build "$svc" srv_run srv_send "$HOST" "$HOST_DIR"
+  fi
   if [ "$svc" = api ]; then
     srv_send_files
   fi
@@ -306,14 +394,23 @@ srv_deploy_service() {
     done
   fi
   srv_keep_image "$SVC_IMAGE" "$svc"
-  echo "[$SRV_NAME $svc] 이미지 빌드와 재시작"
-  srv_build_image "$svc" "$SVC_IMAGE"
+  if [ -n "$BUILD_HOST" ]; then
+    echo "[$SRV_NAME $svc] 이미지 받기와 재시작"
+    srv_pull_image "$svc"
+  else
+    echo "[$SRV_NAME $svc] 이미지 빌드와 재시작"
+    srv_build_image "$svc" "$SVC_IMAGE"
+  fi
   if declare -F server_before_up >/dev/null; then
     server_before_up "$svc"
   fi
-  srv_run "cd $HOST_DIR && docker compose up -d --no-deps --force-recreate $svc"
+  # --no-build: 조립 서버에서 받은 이미지가 없을 때 compose 가 운영 서버에서 조립하지 않게 한다.
+  srv_run "cd $HOST_DIR && docker compose up -d --no-deps --no-build --force-recreate $svc"
   srv_wait_healthy "$svc"
   srv_record "$svc"
+  if [ -n "$BUILD_HOST" ]; then
+    srv_prune_builder
+  fi
   SRV_DONE="$SRV_DONE $svc"
 }
 

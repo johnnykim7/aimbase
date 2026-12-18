@@ -1,6 +1,6 @@
 # Aimbase 운용 가이드
 
-> **v3.54.0** | 2026-12-05 | Aimbase v8.18.0 기준
+> **v3.55.0** | 2026-12-18 | Aimbase v8.18.0 기준
 
 Aimbase 플랫폼을 운영하기 위한 관리자 가이드입니다.
 소비앱 연동은 [aimbase-api-guide.md](aimbase-api-guide.md)를 참조하세요.
@@ -1109,6 +1109,31 @@ location = /api/v1/chat/voice/stream {
 6. 서버에서 이미지를 빌드하고, 서버 파일에 `server_before_up` 이 있으면 실행한 뒤 그 서비스만 다시 생성합니다(`--no-deps`).
 7. `healthy` 를 확인한 뒤 서비스와 커밋을 `deploy-backup/deployed.log` 에 기록하고, 이미지마다 최근 `PRE_IMAGE_KEEP`(기본 2)개의 `pre-` 태그만 보관합니다.
 
+**59번에서 조립하는 서버**(CR-252, 현재 `chaws`): 서버 파일에 `BUILD_HOST` 가 있으면 운영 서버에서 이미지를 빌드하지 않습니다. 운영 서버가 멈췄을 때 59번이 운영과 같은 이미지(같은 지문)로 Aimbase 를 대신 기동하기 위해서입니다(bp-infra CR-INFRA-015).
+
+| 순번 | 단계 | 서버 | 내용 |
+|---|---|---|---|
+| 1 | 재료 전송 | 59번 | 3 의 재료를 59번 `BUILD_DIR/build/` 로 보냅니다. 59번 개발기 폴더(`/home/therecommerce/aimbase`)는 쓰지 않습니다. 그 커밋을 이미 조립해 올렸으면 보내지 않습니다 |
+| 2 | 조립 | 59번 | `--provenance=false --sbom=false`, 조립 시각 표시 `org.opencontainers.image.created`(UTC). 이미지 이름은 `<REGISTRY>/<compose 의 image 이름>:<커밋>` 하나이며 개발기 이름(`aimbase-api:latest` 등)을 쓰지 않습니다 |
+| 3 | 올리기 | 59번 | 이 실행 전용 docker 설정 폴더로 로그인해 보관소에 올리고 설정 폴더째 삭제합니다 |
+| 4 | 받기 | 운영 서버 | 도커 디스크 여유를 확인하고 전용 설정 폴더로 로그인해 커밋 태그로 받습니다. 받은 이미지 번호가 59번이 올린 보관소 지문과 다르면 멈춥니다. 같으면 compose 이름을 붙이고 보관소 이름 태그는 뗍니다 |
+| 5 | 교체 | 운영 서버 | `docker compose up -d --no-deps --no-build --force-recreate <서비스>` |
+| 6 | 59번 정리 | 59번 | `healthy` 뒤 그 이미지 이름의 커밋 태그를 조립 시각이 최근인 `BUILD_KEEP`(2)개만 남깁니다. 운영 서버 컨테이너가 쓰는 이미지는 개수와 상관없이 남깁니다 |
+
+보관소 토큰은 맥 키체인에만 둡니다. 배포가 꺼내 ssh 표준입력으로만 넘기며 59번과 운영 서버에 남지 않습니다. 처음 한 번 넣는 방법:
+
+1. johnnykim7 계정으로 `https://github.com/settings/tokens/new?scopes=write:packages` 를 열어 classic 토큰을 발급합니다. 이 주소로 열어야 `repo` 권한이 함께 선택되지 않습니다.
+2. 맥 터미널에서 `security add-generic-password -s aimbase-ghcr -a johnnykim7 -w` 를 실행하고 입력 칸에 토큰을 붙여 넣습니다.
+
+토큰이 없거나 거절되면 배포는 운영 서버를 바꾸기 전에 멈춥니다. 바꿀 때는 `security delete-generic-password -s aimbase-ghcr -a johnnykim7` 뒤 2 를 다시 실행합니다.
+
+같은 이미지인지 확인하는 명령(운영 서버 이미지 번호가 59번 RepoDigests 에 있어야 합니다):
+
+```bash
+ssh ubuntu@3.39.94.112 'cd /home/ubuntu/aimbase && for c in $(docker compose ps -q); do docker inspect --format "{{.Name}} {{.Image}}" $c; done'
+ssh therecommerce@59.8.160.12 'docker images --digests ghcr.io/johnnykim7/* --format "{{.Repository}}:{{.Tag}} {{.Digest}}"'
+```
+
 **서버 파일 값**:
 
 | 순번 | 값 | 내용 |
@@ -1123,6 +1148,10 @@ location = /api/v1/chat/voice/stream {
 | 8 | `server_check` | 서비스별 배포 전 확인. `srv_require "<확인 명령>" "<안내>"` 로 기재합니다 |
 | 9 | `server_init` | 처음 한 번 실행할 준비 작업(없어도 됩니다) |
 | 10 | `server_before_up` | 이미지를 빌드한 뒤 컨테이너를 다시 생성하기 전에 서버에서 할 작업(없어도 됩니다). 예: `wjbid` 실행기의 Codex 계정 폴더 소유자 맞추기(CR-210) |
+| 11 | `BUILD_HOST`, `BUILD_HOST_KEY`, `BUILD_DIR` | 이미지를 조립할 서버와 열쇠, 그 서버의 재료 폴더(없으면 운영 서버에서 빌드합니다, CR-252) |
+| 12 | `BUILD_KEEP` | 조립 서버에 남길 이미지 수(이미지 이름마다) |
+| 13 | `REGISTRY`, `REGISTRY_USER`, `REGISTRY_SOURCE` | 보관소, 그 사용자, 이미지에 기재할 출처 주소 |
+| 14 | `server_registry_token` | 맥에서 보관소 토큰을 꺼내는 함수(`BUILD_HOST` 가 있으면 필수) |
 
 **새 소비앱 서버 추가**:
 
@@ -2512,6 +2541,7 @@ psql -U platform -h localhost -p 5432 aimbase_master \
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.55.0 | 2026-12-18 | **CR-252 운영 3PL 서버 이미지를 59번에서 조립** (§ 2-23). 59번에서 조립해 `ghcr.io/johnnykim7` 에 올리고 운영 서버는 받아서 교체, 보관소 토큰을 맥 키체인에 넣는 법, 59번 정리, 같은 이미지인지 확인하는 명령 |
 | v3.54.0 | 2026-12-05 | **CR-224 AXOPM AWS 관리 화면** (§ 2-25). 배포 대상 `axopm-fe`, 관리 화면 주소 `https://aimbase.axopm.com`(사무실 IP 만), api 전달 머리글 설정, 403 「Invalid CORS request」 확인 |
 | v3.53.0 | 2026-12-04 | **CR-221 AXOPM AWS 서버** (§ 2-25). 서버 정의와 compose, 처음 세우는 순서, 59 에서 `axopm_companyA` 를 옮기는 스크립트와 다시 맞추기, 관리 API 터널 |
 | v3.52.1 | 2026-12-04 | **CR-219 Codex 한도가 풀리는 시각** (Codex CLI 연결). 한도 실패 run 의 `error.resetsAt` 과 실행기 시간대 |
