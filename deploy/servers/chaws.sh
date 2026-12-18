@@ -18,6 +18,24 @@ BASE_SERVICES="db redis"
 # 실행기를 세우는 설치 스크립트와 그 재료. be 와 bootstrap 이 서버 build/ 에 둔다.
 SEND_FILES="scripts/chaws-bootstrap.sh scripts/cli-token.py scripts/poomgo-change-repair.workflow.json"
 
+# 이미지를 조립할 서버(CR-252). 이 서버에서는 조립하지 않고 59번에서 조립해 보관소에 올린 이미지를 받아 교체한다.
+# 운영이 실행하는 이미지와 59번에 남은 이미지가 같은 지문이라, 이 서버가 멈추면 59번이 같은 이미지로 대신 띄운다(bp-infra CR-INFRA-015).
+# 59번 개발기 폴더(/home/therecommerce/aimbase)와 다른 폴더에서 조립한다.
+BUILD_HOST="therecommerce@59.8.160.12"
+BUILD_HOST_KEY="$HOME/.ssh/id_ed25519"
+BUILD_DIR="/home/therecommerce/aimbase-release/chaws"
+# 59번에 남길 이미지 수(이미지 이름마다). 운영이 쓰는 것과 바로 앞 것이다.
+BUILD_KEEP=2
+# 보관소, 그 사용자, 이미지에 적을 출처
+REGISTRY="ghcr.io/johnnykim7"
+REGISTRY_USER="johnnykim7"
+REGISTRY_SOURCE="https://github.com/johnnykim7/aimbase"
+
+# 보관소 토큰(패키지 읽기, 쓰기)을 맥 키체인에서 꺼낸다. 넣는 법은 운용 가이드 § 2-23.
+server_registry_token() {
+  security find-generic-password -s aimbase-ghcr -a johnnykim7 -w
+}
+
 # $1 서비스. 서버 폴더에서 확인해 빠진 것이 있으면 배포 전에 멈춘다.
 # 실행기 전용 키(AIMBASE_RUNNER_SERVER_MCP_API_KEY)는 테넌트를 만든 뒤 발급해 각 env 파일에 더한다(운용 가이드 § 2-10).
 server_check() {
