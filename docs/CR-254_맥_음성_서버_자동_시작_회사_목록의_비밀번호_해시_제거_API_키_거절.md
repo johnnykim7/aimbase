@@ -139,12 +139,23 @@ FlowGuard AIMBASE 에 새로 저장했다. 판정은 돌리지 않았다.
 | 1 | IT-39-017 | 테넌트와 App 응답에 DB 접속 계정 이름과 비밀번호 해시가 실리지 않는다 | 5 |
 | 2 | IT-46-007 | Claude 가 API 키를 거절하면 비실시간 대화가 503 과 사유로 답하고 키 값은 남지 않는다 | 4 |
 
-### 6-4. 남은 것
+### 6-4. 맥 설치 (2026-12-18 09:05)
+
+사용자가 `sudo bash ~/Server/voice-autostart/install.sh` 를 실행했다(승인 05:56, 실행 09:06 알림).
+
+| 순번 | 확인 | 결과 |
+|---|---|---|
+| 1 | 등록 | `system/com.aimbase.transcribe`, `system/com.aimbase.tts` 가 running, username sykim. 로그인용 등록은 없고 `gui/501` 에서 disabled, 파일은 `~/Server/launchagents-backup/` |
+| 2 | 맥 안 응답 | 8292 `stream_loaded` true, 8392 `loaded` true. 받아쓰기 09:05:21, 음성 합성 09:05:27 시작, 모델은 09:05:32 까지 준비 |
+| 3 | 개발기 59 의 api 컨테이너에서 | 8292, 8392 `/health` 200 |
+| 4 | 운영 chaws 의 api 컨테이너에서 | 8292, 8392 `/health` 200 |
+| 5 | 정전 뒤 자동 켜기 | 사용자가 그대로 두었다(`autorestart` 0) |
+
+### 6-5. 남은 것
 
 | 순번 | 대상 | 내용 |
 |---|---|---|
-| 1 | 맥 | CR-253 의 받아쓰기 서버 수정이 끝난 뒤 사용자가 `sudo bash ~/Server/voice-autostart/install.sh` 를 실행한다. 시스템 영역의 GPU 계산은 이때 처음 확인된다 |
-| 2 | 맥 | 다시 켠 뒤 `bash ~/Server/voice-autostart/check.sh`. 시각은 사용자가 정한다 |
+| 1 | 맥 | 로그인 전에 켜지는지 확인. 사용자가 시각을 정해 맥을 다시 켜고 로그인 화면에서 3분쯤 둔 뒤 로그인해 `bash ~/Server/voice-autostart/check.sh` 를 실행한다. 맥이 켜진 시각, 두 서버와 모델이 준비된 시각, 첫 로그인 시각을 견줘 알려 준다 |
 
 ## 7. 운영(chaws) 반영안
 
