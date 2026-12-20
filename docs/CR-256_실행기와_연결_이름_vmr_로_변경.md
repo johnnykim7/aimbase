@@ -88,3 +88,35 @@ bp-office 를 vmr-ai-office(AI 오피스)와 vmr-office(부메랑 오피스) 두
 | 4 | 59 두 앱 배포와 확인 | CR-133 창 | 3번 뒤 | 대기 |
 | 5 | 59 옛 실행기, 연결, 묶음, 작업 정의 삭제 | aimbase 창 | 4번 뒤, 진행 중인 AI 작업이 없을 때, 실행 전 컨타에 알림 | 대기 |
 | 6 | 운영 chaws 같은 순서 | aimbase 창 | 컨타 승인 뒤 | 대기 |
+
+## 9. 옛 이름 삭제 절차(8절 5번, 59)
+
+시작 조건: CR-133 창이 두 앱의 AI 작업 한 건씩, AI 도우미 질문, 회의 호출을 새 이름으로 확인했다고 알림. 진행 중인 AI 작업 0건. 지우기는 되돌릴 수 없어 실행 직전 컨타에 `[알림]` 을 보낸다.
+
+| 순번 | 할 일 | 방법 | 확인 |
+|---|---|---|---|
+| 1 | 진행 중인 작업 확인 | 테넌트 `bp_office` 와 회사 테넌트의 `workflow_runs` 중 `RUNNING`, `PENDING` 수. 옛 실행기 CLI 프로세스 수 | 둘 다 0 |
+| 2 | 지울 행 백업 | 3 ~ 5번 대상 행(연결, 묶음, 작업 정의, 공용 실행기 지정)을 서버 `deploy-backup/cr256-<일시>/` 에 SQL 로 남긴다. 연결 행에 실행기 열쇠가 있어 폴더는 700 | 파일 수와 행 수 |
+| 3 | 옛 작업 정의 48건 삭제 | `DELETE /api/v1/workflows/{id}`. `bp-office-*` 25, `bp-boomerang-*` 15, 시험용 8(3절). 실행 기록은 남는다(CR-144) | 새 정의 `vmr-ai-office-*`, `vmr-office-*` 가 있고 옛 정의 0 |
+| 4 | 옛 묶음 4개, 연결 14개 삭제 | 묶음 먼저 `DELETE /api/v1/connection-groups/{id}`, 그다음 `DELETE /api/v1/connections/{id}`. 3절의 이름. 부메랑 오피스 옛 조회 연결(`bp-boomerang-api` 등)은 CR-133 창이 지울지 정한다 | 옛 이름 연결 0 |
+| 5 | 공용 실행기 지정 삭제 | `DELETE /api/v1/platform/app-shared-runners/bp_office/cli-runner-bp-office` | 지정 1줄(`cli-runner-vmr-ai-office`) |
+| 6 | 옛 실행기 내리기 | `docker compose stop aimbase-agent-bp-office` 뒤 컨테이너 삭제, 그 뒤 실행기 등록 삭제 `DELETE /api/v1/agents/{id}`(먼저 지우면 실행기가 다시 등록한다), 이미지 `aimbase-aimbase-agent-bp-office` 삭제 | 등록 목록에 옛 실행기 없음 |
+| 7 | 레포에서 옛 실행기 정의 빼기 | 두 compose 의 옛 서비스, deploy.sh 의 옛 대상과 실행기 목록, chaws.sh 의 옛 검사, chaws api 의 옛 작업 폴더 설정. bootstrap 대상 `bp-office` 는 vmr-ai-office 설치 묶음(install.sh)이 새 대상을 쓰는 것을 확인한 뒤 뺀다 | main, dev 두 가지 커밋 |
+| 8 | 옛 Codex 계정 폴더 삭제 | 59 `codex-accounts/bp-office`. Claude 계정, 회사 계정, 작업 폴더는 다른 실행기와 같이 쓰므로 둔다 | 폴더 없음 |
+
+## 10. 운영 chaws 절차(8절 6번)
+
+시작 조건: 59 에서 9절까지 끝, 이 CR 가지가 main 에 합쳐짐, CR-133 창이 운영 순서를 맞춤. 운영 배포, 운영 DB 쓰기, 원격 재기동이 들어 있어 아래 2 ~ 8번 전체를 컨타에 `[승인요청]` 으로 올리고 `[승인]` 뒤 친다. 10번 삭제는 따로 승인받는다.
+
+| 순번 | 할 일 | 명령 | 영향 |
+|---|---|---|---|
+| 1 | 승인요청 | 컨타에 2 ~ 8번과 바뀌는 것 | 없음 |
+| 2 | 설치 스크립트 올리기 | `./deploy.sh chaws-bootstrap` | 서버 `build/` 파일만 |
+| 3 | 계정 폴더 복사 | chaws `bash build/chaws-bootstrap.sh copy-accounts vmr-ai-office` | 새 폴더 넷과 `agent-vmr-ai-office.env`. 옛 폴더는 그대로 |
+| 4 | 새 실행기 | `./deploy.sh chaws-agent-vmr-ai-office`(59번에서 조립해 받음, CR-252) | 새 컨테이너만 |
+| 5 | api 다시 만들기 | `./deploy.sh chaws-be` | 새 작업 폴더 설정과 폴더 연결. 운영 api 재기동 |
+| 6 | 연결과 묶음 | `connections`, `assistant`(OFFICE_API_URL 은 운영 AI 오피스 주소, CR-133 창에서 받는다), `conference`, `prepare` | 테넌트 `bp_office` 에 새 연결, 공용 실행기 지정 1줄 추가 |
+| 7 | 확인 | `smoke vmr-ai-office` | 업무 묶음과 Codex 묶음 응답 |
+| 8 | 위젯 허용 주소 | `WIDGET_ORIGIN=https://aioffice.voomerang.kr bash build/chaws-bootstrap.sh widget vmr-ai-office`, 설정 캐시 비움(CR-233). 사용자 2026-12-21 06:17 주소 결정, CR-101 창과 맞춤 | `widget.allowed-origins` 에 1건 추가 |
+| 9 | 두 앱 운영 배포와 확인 | CR-133 창 | |
+| 10 | 옛 이름 삭제 | 9절과 같은 순서. chaws 는 옛 폴더 넷과 `agent-bp-office.env`, api 의 옛 작업 폴더 설정은 다음 api 배포 때 뺀다. 옛 작업 폴더에는 옛 대화의 파일이 있어 지우기 전에 사용자에게 묻는다 | 따로 승인 |
