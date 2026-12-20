@@ -84,7 +84,7 @@ bp-office 를 vmr-ai-office(AI 오피스)와 vmr-office(부메랑 오피스) 두
 |---|---|---|---|---|
 | 1 | CR-133 요청 회신 | aimbase 창 | 바로 | 끝(06:16) |
 | 2 | aimbase 레포 배포 파일과 bootstrap 이름 변경 | aimbase 창 | 바로 | 끝 |
-| 3 | 59 새 실행기와 첫 회사 연결, 묶음, 공용 실행기 지정 | aimbase 창 | CR-133 창의 개발기 이름 변경 알림 뒤 | 끝(07:12, 11절) |
+| 3 | 59 새 실행기와 첫 회사 연결, 묶음, 공용 실행기 지정 | aimbase 창 | CR-133 창의 개발기 이름 변경 알림 뒤 | 끝(07:10, 11절) |
 | 4 | 59 두 앱 배포와 확인 | CR-133 창 | 3번 뒤 | 대기 |
 | 5 | 59 옛 실행기, 연결, 묶음, 작업 정의 삭제 | aimbase 창 | 4번 뒤, 진행 중인 AI 작업이 없을 때, 실행 전 컨타에 알림 | 대기 |
 | 6 | 운영 chaws 같은 순서 | aimbase 창 | 컨타 승인 뒤 | 대기 |
@@ -104,7 +104,7 @@ bp-office 를 vmr-ai-office(AI 오피스)와 vmr-office(부메랑 오피스) 두
 | 7 | 레포에서 옛 실행기 정의 빼기 | 두 compose 의 옛 서비스, deploy.sh 의 옛 대상과 실행기 목록, chaws.sh 의 옛 검사, chaws api 의 옛 작업 폴더 설정. bootstrap 대상 `bp-office` 는 vmr-ai-office 설치 묶음(install.sh)이 새 대상을 쓰는 것을 확인한 뒤 뺀다 | main, dev 두 가지 커밋 |
 | 8 | 옛 Codex 계정 폴더 삭제 | 59 `codex-accounts/bp-office`. Claude 계정, 회사 계정, 작업 폴더는 다른 실행기와 같이 쓰므로 둔다 | 폴더 없음 |
 
-## 10. 운영 chaws 절차(8절 6번)
+## 10. 운영 chaws 절차(8절 6번, 상세 12절)
 
 시작 조건: 59 에서 9절까지 끝, 이 CR 가지가 main 에 합쳐짐, CR-133 창이 운영 순서를 맞춤. 운영 배포, 운영 DB 쓰기, 원격 재기동이 들어 있어 아래 2 ~ 8번 전체를 컨타에 `[승인요청]` 으로 올리고 `[승인]` 뒤 친다. 10번 삭제는 따로 승인받는다.
 
@@ -135,3 +135,65 @@ bp-office 를 vmr-ai-office(AI 오피스)와 vmr-office(부메랑 오피스) 두
 | 8 | 묶음 4개에 실제 질문 한 번씩(대리 토큰) | 업무 6초, Codex 7초, AI 도우미 5초, 회의 5초, 모두 200 과 정답. 새 실행기 기록에 처리 기록, 옛 실행기에는 그 시간 처리 없음 |
 
 `smoke` 단계는 59 에 소비앱 키 파일과 `aimbase-apps` 망이 없어 쓰지 않았다. `vmr-ai-office-api` 컨테이너는 등록 때 59 에 아직 없었고 CR-133 창이 앱을 올린 뒤 닿는다.
+
+## 12. 운영 chaws 반영 준비(10절 상세)
+
+### 12.1 운영 실측(2026-12-21 07:13, 읽기 조회만)
+
+| 순번 | 항목 | 지금 |
+|---|---|---|
+| 1 | 테넌트 | `bp_office` 하나(domain_app `bp_office`). 회사 테넌트 없음 |
+| 2 | 실행기 | `aimbase-agent-bp-office` healthy. 폴더 넷과 `agent-bp-office.env`(3줄) 있음. `vmr-ai-office` 폴더 없음 |
+| 3 | 공용 실행기 지정 | `bp_office / cli-runner-bp-office` 1줄. CLI 허용 테넌트 `*` |
+| 4 | 실행기 연결 | `cli-runner-bp-office-work01` ~ `03`, `-001`(work01), `-codex-001`(codex-accounts/bp-office), 묶음 `-rr`, `-codex` |
+| 5 | AI 도우미 | 단독 연결 `bp-office-ai-assistant`(work01, 안내문 2,492자). 계정별 연결과 `-rr` 묶음은 없음 |
+| 6 | 회의 도우미 | `bp-office-conference-work01` ~ `03`, 묶음 `-rr` |
+| 7 | 조회 위임 | `bp-office-api`, `bp-office-conference-api`(`http://bp-office:8224`), `bp-boomerang-api`, `bp-boomerang-conference-api`(`http://bp-boomerang:8376`) |
+| 8 | 회사 DB 연결 | `office-read-*` 7개, `office-sys-1` ~ `9`(postgresql). DB 이름을 바꾸면 59 와 같이 고친다(CR-133 창이 정한다) |
+| 9 | 작업 정의 | 40개(`bp-office-*` 25, `bp-boomerang-*` 15) |
+| 10 | 위젯 허용 주소 | `https://admin.banpoom.co.kr,https://office.voomerang.kr` |
+| 11 | 디스크 | 68G 중 23G 사용(34%) |
+
+### 12.2 등록 순서
+
+시작 전 받을 값: 운영 AI 오피스 api 컨테이너 주소(지금 `http://bp-office:8224`, 이름을 바꾼 뒤의 주소)를 CR-133 창에서 받아 `OFFICE_API_URL` 로 준다.
+
+| 순번 | 할 일 | 명령(맥은 이 레포 main 가지, 서버는 `/home/ubuntu/aimbase`) | 운영에 생기는 것 |
+|---|---|---|---|
+| 1 | 설치 스크립트 | 맥 `./deploy.sh chaws-bootstrap` | 서버 `build/` 의 스크립트만 바뀐다 |
+| 2 | 계정 폴더 복사 | 서버 `bash build/chaws-bootstrap.sh copy-accounts vmr-ai-office` | `claude-accounts-vmr-ai-office`, `codex-accounts-vmr-ai-office/vmr-ai-office`, `company-accounts-vmr-ai-office`, 빈 `workspace-vmr-ai-office`, `agent-vmr-ai-office.env`(옛 파일 복사) |
+| 3 | 새 실행기 | 맥 `./deploy.sh chaws-agent-vmr-ai-office` | 59번에서 조립한 이미지로 컨테이너 `aimbase-agent-vmr-ai-office`. 다른 컨테이너는 그대로 |
+| 4 | api 다시 만들기 | 맥 `./deploy.sh chaws-be` | api 에 새 작업 폴더 설정과 폴더 연결. 운영 api 재기동 |
+| 5 | 실행기 연결 | 서버 `ACCOUNTS="work01 work02 work03" WIDGET_ACCOUNT=work01 bash build/chaws-bootstrap.sh connections vmr-ai-office` | 연결 5개(`cli-runner-vmr-ai-office-work01` ~ `03`, `-001`, `-codex-001`), 묶음 `-rr`, `-codex` |
+| 6 | AI 도우미 | 맥 `ssh chaws 'cd aimbase && ACCOUNTS="work01 work02 work03" ASSISTANT_ACCOUNT=work01 OFFICE_API_URL=<12.2 시작 전 값> bash build/chaws-bootstrap.sh assistant vmr-ai-office' < vmr-ai-office/backend/src/main/resources/aimbase/ai-assistant-instructions.md`(운영에 나가는 커밋의 파일) | 연결 `vmr-ai-office-api`, `vmr-ai-office-ai-assistant`(work01), `-work01` ~ `03`, 묶음 `-rr`, 안내문 4건 |
+| 7 | 회의 도우미 | 서버 `ACCOUNTS="work01 work02 work03" bash build/chaws-bootstrap.sh conference vmr-ai-office` | 연결 3개, 묶음 `vmr-ai-office-conference-rr` |
+| 8 | 공용 실행기 지정 | 서버 `bash build/chaws-bootstrap.sh prepare vmr-ai-office` | `bp_office / cli-runner-vmr-ai-office` 1줄 추가 |
+| 9 | 위젯 허용 주소 | 서버 `WIDGET_ORIGIN=https://aioffice.voomerang.kr bash build/chaws-bootstrap.sh widget vmr-ai-office`, 그 뒤 api 설정 캐시 비움(CR-233 과 같은 방법) | `widget.allowed-origins` 에 `https://aioffice.voomerang.kr` 추가(사용자 2026-12-21 06:17 주소 결정) |
+| 10 | 확인 | 12.4 | |
+
+1, 2, 5 ~ 9 는 운영 DB 쓰기 또는 운영 서버 파일 쓰기, 3, 4 는 운영 배포다. 1 ~ 9 를 한 번에 승인받고 차례대로 친다. 옛 연결, 묶음, 실행기, 작업 정의는 건드리지 않는다.
+
+### 12.3 되돌리기
+
+옛 것을 지우기 전까지는 새 것만 걷어 내면 지금 상태로 돌아간다. 소비앱이 새 이름을 쓰기 시작했으면 소비앱 설정을 먼저 옛 이름으로 돌린다.
+
+| 순번 | 되돌릴 것 | 방법 |
+|---|---|---|
+| 1 | 위젯 허용 주소 | `widget.allowed-origins` 를 `https://admin.banpoom.co.kr,https://office.voomerang.kr` 로 되돌리고 설정 캐시 비움 |
+| 2 | 공용 실행기 지정 | `DELETE /api/v1/platform/app-shared-runners/bp_office/cli-runner-vmr-ai-office` |
+| 3 | 새 연결과 묶음 | 묶음 4개, 연결 13개를 `DELETE`(12.2 의 5 ~ 7 이름) |
+| 4 | 새 실행기 | `docker compose stop aimbase-agent-vmr-ai-office` 뒤 컨테이너 삭제, 실행기 등록 삭제 `DELETE /api/v1/agents/{id}` |
+| 5 | api | 새 설정은 더하기만 해서 그대로 둬도 된다. 되돌리려면 앞 이미지 사본으로 되돌린다(§ 2-23, CR-242) |
+| 6 | 복사한 폴더 | 그대로 둬도 실행기가 없으면 쓰이지 않는다. 지울 때는 사용자 승인 |
+
+### 12.4 확인 조회
+
+| 순번 | 확인 | 조회 | 기대 |
+|---|---|---|---|
+| 1 | 새 실행기 | `docker ps` 와 `docker logs aimbase-aimbase-agent-vmr-ai-office-1 \| grep 'Agent registered'` | healthy, `name=cli-runner-vmr-ai-office` |
+| 2 | 새 연결이 옛 연결과 같은 설정인지 | 11절 7번과 같은 대조 SQL(새 이름을 옛 이름으로 바꿔 짝지어 실행기 이름, 열쇠, 안내문, 계정 폴더 칸을 뺀 설정을 비교) | 모두 같음. 다른 것은 실행기 이름, Codex 폴더, 안내문 |
+| 3 | 묶음 구성원 | `select id, members from connection_groups where id like '%vmr-ai-office%'` | 4개, 계정 work01 ~ 03 |
+| 4 | 공용 실행기 지정 | `select * from app_shared_runners`(master) | 2줄 |
+| 5 | 실제 응답 | 서버 `bash build/chaws-bootstrap.sh smoke vmr-ai-office`(업무, Codex 묶음), AI 도우미와 회의 묶음은 대리 토큰으로 한 번씩 | 모두 200 과 정답, 처리 기록이 새 실행기에 있음 |
+| 6 | 위젯 허용 주소 | `curl -X OPTIONS https://ai.banpoom.co.kr/api/v1/chat/completions -H 'Origin: https://aioffice.voomerang.kr' -H 'Access-Control-Request-Method: POST'` 와 다른 출처 하나 | aioffice 200 과 허용 머리글, 다른 출처 403 |
+| 7 | 옛 것 | 옛 실행기 healthy, 옛 연결 수 그대로 | 바뀐 것 없음 |
