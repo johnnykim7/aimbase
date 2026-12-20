@@ -1,6 +1,6 @@
 # CR-256 실행기와 연결 이름 vmr 로 변경
 
-> 상태: 진행중 (aimbase 레포 변경 끝, 개발기 등록은 CR-133 창의 개발기 이름 변경 알림 뒤)
+> 상태: 진행중 (aimbase 레포 변경과 59 등록 끝. 옛 이름 삭제는 CR-133 창의 두 앱 확인 뒤, 운영은 승인 뒤)
 > 요청: vmr-ai-office CR-133 창, `bp-office/docs/협업/CR-133_요청_Aimbase_실행기와_연결_이름변경_20261221.md`
 > 결정: 사용자 2026-12-21 06:07 「5=1」(AI 도우미, 조회 위임, 회의 연결과 실행기 이름을 모두 vmr 앞머리로)
 > 회신: `docs/협업/CR-256_회신_CR-133_실행기와_연결_이름변경_20261221.md`
@@ -84,7 +84,7 @@ bp-office 를 vmr-ai-office(AI 오피스)와 vmr-office(부메랑 오피스) 두
 |---|---|---|---|---|
 | 1 | CR-133 요청 회신 | aimbase 창 | 바로 | 끝(06:16) |
 | 2 | aimbase 레포 배포 파일과 bootstrap 이름 변경 | aimbase 창 | 바로 | 끝 |
-| 3 | 59 새 실행기와 첫 회사 연결, 묶음, 공용 실행기 지정 | aimbase 창 | CR-133 창의 개발기 이름 변경 알림 뒤 | 대기 |
+| 3 | 59 새 실행기와 첫 회사 연결, 묶음, 공용 실행기 지정 | aimbase 창 | CR-133 창의 개발기 이름 변경 알림 뒤 | 끝(07:12, 11절) |
 | 4 | 59 두 앱 배포와 확인 | CR-133 창 | 3번 뒤 | 대기 |
 | 5 | 59 옛 실행기, 연결, 묶음, 작업 정의 삭제 | aimbase 창 | 4번 뒤, 진행 중인 AI 작업이 없을 때, 실행 전 컨타에 알림 | 대기 |
 | 6 | 운영 chaws 같은 순서 | aimbase 창 | 컨타 승인 뒤 | 대기 |
@@ -120,3 +120,18 @@ bp-office 를 vmr-ai-office(AI 오피스)와 vmr-office(부메랑 오피스) 두
 | 8 | 위젯 허용 주소 | `WIDGET_ORIGIN=https://aioffice.voomerang.kr bash build/chaws-bootstrap.sh widget vmr-ai-office`, 설정 캐시 비움(CR-233). 사용자 2026-12-21 06:17 주소 결정, CR-101 창과 맞춤 | `widget.allowed-origins` 에 1건 추가 |
 | 9 | 두 앱 운영 배포와 확인 | CR-133 창 | |
 | 10 | 옛 이름 삭제 | 9절과 같은 순서. chaws 는 옛 폴더 넷과 `agent-bp-office.env`, api 의 옛 작업 폴더 설정은 다음 api 배포 때 뺀다. 옛 작업 폴더에는 옛 대화의 파일이 있어 지우기 전에 사용자에게 묻는다 | 따로 승인 |
+
+## 11. 59 등록 결과(2026-12-21)
+
+| 순번 | 할 일 | 결과 |
+|---|---|---|
+| 1 | 등록 스크립트를 59 `build/` 에 올림(dev 가지), `copy-accounts` | `codex-accounts/bp-office` 에서 `codex-accounts/vmr-ai-office` 로 파일 472개 |
+| 2 | `./deploy.sh agent-vmr-ai-office`(사용자 승인 07:07) | 컨테이너 healthy, 실행기 `cli-runner-vmr-ai-office` 등록. api, 옛 실행기는 그대로 |
+| 3 | `connections`(계정 work01 ~ 03, 단독 -001 은 work03) | 연결 5개(Claude 4, Codex 1), 묶음 `-rr`, `-codex` |
+| 4 | `assistant`(안내문 vmr-ai-office 6ad42bdcb, 단독 연결 work02) | 조회 위임 연결 `vmr-ai-office-api`, AI 도우미 연결 4개와 묶음 `-rr`, 안내문 4건 |
+| 5 | `conference` | 회의 도우미 연결 3개와 묶음 `-rr` |
+| 6 | `prepare` | 공용 실행기 지정 `bp_office / cli-runner-vmr-ai-office` 추가(옛 줄과 2줄) |
+| 7 | 옛 연결과 설정 대조(DB) | 새 연결 13개 모두 옛 연결과 설정이 같다. 다른 것은 실행기 이름, Codex 폴더, AI 도우미 안내문(새 파일, 2,689자)뿐 |
+| 8 | 묶음 4개에 실제 질문 한 번씩(대리 토큰) | 업무 6초, Codex 7초, AI 도우미 5초, 회의 5초, 모두 200 과 정답. 새 실행기 기록에 처리 기록, 옛 실행기에는 그 시간 처리 없음 |
+
+`smoke` 단계는 59 에 소비앱 키 파일과 `aimbase-apps` 망이 없어 쓰지 않았다. `vmr-ai-office-api` 컨테이너는 등록 때 59 에 아직 없었고 CR-133 창이 앱을 올린 뒤 닿는다.
