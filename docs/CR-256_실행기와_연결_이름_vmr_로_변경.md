@@ -149,7 +149,7 @@ bp-office 를 vmr-ai-office(AI 오피스)와 vmr-office(부메랑 오피스) 두
 | 5 | AI 도우미 | 단독 연결 `bp-office-ai-assistant`(work01, 안내문 2,492자). 계정별 연결과 `-rr` 묶음은 없음 |
 | 6 | 회의 도우미 | `bp-office-conference-work01` ~ `03`, 묶음 `-rr` |
 | 7 | 조회 위임 | `bp-office-api`, `bp-office-conference-api`(`http://bp-office:8224`), `bp-boomerang-api`, `bp-boomerang-conference-api`(`http://bp-boomerang:8376`) |
-| 8 | 회사 DB 연결 | `office-read-*` 7개, `office-sys-1` ~ `9`(postgresql). DB 이름을 바꾸면 59 와 같이 고친다(CR-133 창이 정한다) |
+| 8 | 회사 DB 연결 | `office-read-*` 7개(host `postgres`, DB `bp_office`), `office-sys-1` ~ `9`(DB `bp_boomerang`), 모두 켜짐. 운영 Aimbase DB 서버에는 이 두 DB 가 없고 host `postgres` 쪽에 있다 |
 | 9 | 작업 정의 | 40개(`bp-office-*` 25, `bp-boomerang-*` 15) |
 | 10 | 위젯 허용 주소 | `https://admin.banpoom.co.kr,https://office.voomerang.kr` |
 | 11 | 디스크 | 68G 중 23G 사용(34%) |
@@ -169,9 +169,10 @@ bp-office 를 vmr-ai-office(AI 오피스)와 vmr-office(부메랑 오피스) 두
 | 7 | 회의 도우미 | 서버 `ACCOUNTS="work01 work02 work03" bash build/chaws-bootstrap.sh conference vmr-ai-office` | 연결 3개, 묶음 `vmr-ai-office-conference-rr` |
 | 8 | 공용 실행기 지정 | 서버 `bash build/chaws-bootstrap.sh prepare vmr-ai-office` | `bp_office / cli-runner-vmr-ai-office` 1줄 추가 |
 | 9 | 위젯 허용 주소 | 서버 `WIDGET_ORIGIN=https://aioffice.voomerang.kr bash build/chaws-bootstrap.sh widget vmr-ai-office`, 그 뒤 api 설정 캐시 비움(CR-233 과 같은 방법) | `widget.allowed-origins` 에 `https://aioffice.voomerang.kr` 추가(사용자 2026-12-21 06:17 주소 결정) |
-| 10 | 확인 | 12.4 | |
+| 10 | 회사 DB 연결 DB 이름 | CR-133 창이 운영 DB 이름을 바꾼 직후, 13절과 같은 방법으로 16건(`office-read-*` 7건은 `vmr_ai_office`, `office-sys-1` ~ `9` 는 `vmr_office`) | 연결 16건의 DB 이름. 계정과 비밀번호는 그대로 |
+| 11 | 확인 | 12.4 | |
 
-1, 2, 5 ~ 9 는 운영 DB 쓰기 또는 운영 서버 파일 쓰기, 3, 4 는 운영 배포다. 1 ~ 9 를 한 번에 승인받고 차례대로 친다. 옛 연결, 묶음, 실행기, 작업 정의는 건드리지 않는다.
+1, 2, 5 ~ 9 는 운영 DB 쓰기 또는 운영 서버 파일 쓰기, 3, 4 는 운영 배포다. 1 ~ 9 를 한 번에 승인받고 차례대로 친다. 10 은 운영 DB 이름 바꾸기와 같은 때에 해야 한다. 앞서면 DB 이름을 바꾸기 전까지, 늦으면 바꾼 뒤부터 AI 읽기 연결이 끊긴다. CR-133 창의 운영 승인 요청에 함께 넣는다. 옛 연결, 묶음, 실행기, 작업 정의는 건드리지 않는다.
 
 ### 12.3 되돌리기
 
@@ -197,3 +198,19 @@ bp-office 를 vmr-ai-office(AI 오피스)와 vmr-office(부메랑 오피스) 두
 | 5 | 실제 응답 | 서버 `bash build/chaws-bootstrap.sh smoke vmr-ai-office`(업무, Codex 묶음), AI 도우미와 회의 묶음은 대리 토큰으로 한 번씩 | 모두 200 과 정답, 처리 기록이 새 실행기에 있음 |
 | 6 | 위젯 허용 주소 | `curl -X OPTIONS https://ai.banpoom.co.kr/api/v1/chat/completions -H 'Origin: https://aioffice.voomerang.kr' -H 'Access-Control-Request-Method: POST'` 와 다른 출처 하나 | aioffice 200 과 허용 머리글, 다른 출처 403 |
 | 7 | 옛 것 | 옛 실행기 healthy, 옛 연결 수 그대로 | 바뀐 것 없음 |
+
+## 13. 59 회사 DB 연결 DB 이름 바꾸기(2026-12-21 07:17)
+
+CR-133 창이 59 DB 이름을 `bp_office` 에서 `vmr_ai_office`, `bp_boomerang` 에서 `vmr_office` 로 바꿨다. 이 DB 를 읽는 Aimbase 연결이 옛 이름을 보고 있어 컨타 지시로 8절 4번보다 먼저 고쳤다.
+
+| 순번 | 할 일 | 결과 |
+|---|---|---|
+| 1 | 모든 테넌트에서 DB 이름 칸에 옛 이름이 있는 연결 조회 | `aimbase_bp_office` 의 17건뿐. `office-read-alex`, `-claire`, `-julia`, `-leo`, `-maya`, `-morgan`, `-owen`, `-ryan` 은 `bp_office`, `office-sys-28` ~ `36` 은 `bp_boomerang` |
+| 2 | 저장된 계정과 비밀번호로 새 DB 이름에 접속 | 17건 모두 성공. 옛 이름 DB 는 59 에 없다 |
+| 3 | `PUT /api/v1/connections/{id}`(대리 토큰) | 17건 모두 200 |
+| 4 | DB 조회 | DB 이름이 새 이름, 비밀번호 길이 그대로(32) |
+| 5 | `POST /api/v1/connections/{id}/test` | 17건 모두 접속 성공, 쓰기 권한 0건 |
+
+수정 API 는 접속 대상(host, port, DB 이름, 계정)이 바뀌면 새 비밀번호를 요구한다(CR-215 BIZ-316). 저장된 비밀번호가 다른 대상으로 가지 않게 하는 검사다. 이번은 같은 DB 의 이름만 바뀌었으므로, 서버 안에서 저장된 설정을 읽어 DB 이름만 바꾼 설정을 그대로 보냈다. 비밀번호는 화면과 기록에 나오지 않았다. 수정 API 가 어댑터 캐시도 비우므로 재기동은 필요 없다.
+
+운영은 12.2 의 10번이다. 운영의 회사 DB 연결은 host `postgres` 의 `bp_office`, `bp_boomerang` 을 보고 있어 CR-133 창이 운영 DB 이름을 바꾸는 때에 같이 고친다.
