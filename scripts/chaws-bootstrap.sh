@@ -12,6 +12,9 @@
 #           소비앱 키 secrets/bp-3plgw-api-key. 품고 변경 수리(CR-174). HTTP 연결은 http 단계
 #   bp-office  테넌트 bp_office, 실행기 aimbase-agent-bp-office(cli-runner-bp-office), 비밀값 agent-bp-office.env,
 #           소비앱 키 secrets/bp-office-api-key(CR-231). Claude 계정 묶음 -rr 과 연결 -001, Codex 연결 묶음 -codex
+#   vmr-ai-office  bp-office 의 새 이름(CR-256). 테넌트 bp_office, 소비앱 키와 회사 준비 키(secrets/bp-office-*)는 그대로 쓰고
+#           실행기 aimbase-agent-vmr-ai-office(cli-runner-vmr-ai-office), 비밀값 agent-vmr-ai-office.env, Codex 계정 폴더 vmr-ai-office,
+#           연결과 묶음 이름만 vmr-ai-office 로 바꾼다. 옛 대상 bp-office 는 옛 연결을 지울 때까지 둔다
 # 59 도 같은 스크립트로 세운다. ./deploy.sh be 가 build/ 에 올리고 서버 폴더(/home/therecommerce/aimbase)에서 돌린다.
 # 비밀값 파일 배치가 다르다. chaws 는 api.env, agent*.env 로 나뉘고 59 는 compose 가 읽는 .env 하나와 실행기별
 # .env.runner-* 다. api.env 가 있으면 chaws 배치로 본다.
@@ -28,22 +31,29 @@
 #                3plgw 는 표준 입력이 없으면 build/poomgo-change-repair.workflow.json 을 쓴다
 #   prompt       연결 묶음(셋째 인자)의 연결마다 연결 안내문을 표준 입력의 글로 바꾼다. 다른 설정은 그대로 둔다.
 #                소비앱이 안내문을 보내지 않고 연결의 안내문을 쓰는 기능용이다(bp-wms 재배치 계획)
-#   conference   (bp-office) AI 역할 회의(CR-247, CR-251). 조회 위임 연결 bp-office-conference-api, 토큰을 넣은 계정마다
-#                bp-office-conference-<계정> 과 묶음 bp-office-conference-rr. 계정을 더하면 다시 돌린다.
-#                bp-office 주소는 연결 bp-office-api 의 것을 쓴다
-#   voice        (bp-office) 맥 받아쓰기와 음성 합성 연결 stt-local-mac-001, tts-local-mac-001(CR-247). 표준 입력으로
+#   conference   (bp-office, vmr-ai-office) AI 역할 회의(CR-247, CR-251). 토큰을 넣은 계정마다 <이름>-conference-<계정> 과
+#                묶음 <이름>-conference-rr. 계정을 더하면 다시 돌린다. 대상 bp-office 는 조회 위임 연결 bp-office-conference-api 도
+#                만들고 주소는 연결 bp-office-api 의 것을 쓴다. vmr-ai-office 의 회의 조회 연결 vmr-office-conference-api 는
+#                부메랑 오피스 쪽이 만든다(CR-256)
+#   assistant    (bp-office, vmr-ai-office) 첫 회사의 AI 도우미(CR-256). 조회 위임 연결 <이름>-api(주소 OFFICE_API_URL,
+#                기본 http://<이름>-api:8224), 계정마다 <이름>-ai-assistant-<계정> 과 묶음 -rr, 단독 연결 <이름>-ai-assistant
+#                (계정 ASSISTANT_ACCOUNT, 기본 WIDGET_ACCOUNT). 안내문은 소비앱의 ai-assistant-instructions.md 를 표준 입력으로 준다
+#   copy-accounts  (vmr-ai-office) 옛 실행기 aimbase-agent-bp-office 의 계정 폴더를 새 실행기 폴더로 복사한다(CR-256).
+#                chaws 는 Claude, Codex, 회사 계정 폴더와 비밀값 파일, 59 는 Codex 계정 폴더 하나다(나머지는 두 실행기가 같이 붙인다).
+#                받는 폴더에 파일이 있으면 건너뛴다. 새 실행기를 올리기 전에 친다
+#   voice        (bp-office, vmr-ai-office) 맥 받아쓰기와 음성 합성 연결 stt-local-mac-001, tts-local-mac-001(CR-247). 표준 입력으로
 #                {"stt": {"base_url", "api_key", "tls_cert_sha256"}, "tts": {같음}} 을 받는다. 열쇠가 들어 있어 파일로 두지 않는다
-#   prepare      (bp-office) 새 회사 등록 준비(CR-217): 회사 준비 키 secrets/bp-office-prepare-key, 공용 실행기 지정,
+#   prepare      (bp-office, vmr-ai-office) 새 회사 등록 준비(CR-217): 회사 준비 키 secrets/bp-office-prepare-key, 공용 실행기 지정,
 #                CLI 허용 테넌트를 전체(*)로. 회사마다 테넌트가 늘어 하나씩 적지 않는다
 #   smoke       소비앱이 부르는 길로 한 번 불러 본다. work01 토큰을 넣은 뒤에 한다. 3plgw 는 등록 상태와 실행기 도구를 본다
-#   codex-login  (bp-office) Codex 계정 폴더에 ChatGPT 구독 계정으로 로그인한다. 사람이 ssh -t 로 치고 찍힌 주소와 코드를 브라우저에 넣는다
+#   codex-login  (bp-office, vmr-ai-office) Codex 계정 폴더에 ChatGPT 구독 계정으로 로그인한다. 사람이 ssh -t 로 치고 찍힌 주소와 코드를 브라우저에 넣는다
 #   token        계정 하나에 1년 토큰(claude setup-token)을 넣는다(CR-196). 셋째 인자가 계정 폴더 이름이다.
 #                사람이 ssh -t 로 친다. 실행기는 토큰 파일이 없거나 기한이 지난 계정으로 CLI 를 띄우지 않는다.
 #                둘째 인자가 대상 이름이 아니면 실행기 compose 서비스 이름으로 본다(59 의 aimbase-agent-axopm 등)
 set -euo pipefail
 umask 077
 
-STEP="${1:?단계를 주세요: admin | tenant | connections | widget | http | workflow | prompt | conference | voice | prepare | smoke | codex-login | token}"
+STEP="${1:?단계를 주세요: admin | tenant | connections | widget | http | workflow | prompt | conference | assistant | copy-accounts | voice | prepare | smoke | codex-login | token}"
 TARGET="${2:-wms}"
 ACCOUNT="${3:-}"
 PROMPT_GROUP="${3:-}"
@@ -120,10 +130,24 @@ case "$TARGET" in
     WIDGET_CONNECTION="$RUNNER-001"; WIDGET_NAME="단독"
     CODEX_CONNECTION="$RUNNER-codex-001"; CODEX_ACCOUNT="bp-office"
     WORKFLOW_STEP_CONNECTION=""
-    WIDGET_ORIGIN="${WIDGET_ORIGIN:-}" ;;
+    WIDGET_ORIGIN="${WIDGET_ORIGIN:-}"
+    CONFERENCE_API="bp-office-conference-api" ;;
+  vmr-ai-office)
+    # bp-office 의 새 이름(CR-256, 사용자 2026-12-21 06:07). 하는 일과 연결 설정은 bp-office 와 같고 이름만 다르다.
+    # 테넌트, 소비앱 키, 회사 준비 키는 바꾸지 않는다(APP 이 키 파일 이름을 정한다).
+    TENANT="bp_office"; APP="bp-office"; LABEL="vmr-ai-office"; TAG="CR-256"
+    RUNNER="cli-runner-vmr-ai-office"; AGENT_SERVICE="aimbase-agent-vmr-ai-office"; AGENT_ENV="agent-vmr-ai-office.env"
+    OLD_LABEL="bp-office"; OLD_AGENT_SERVICE="aimbase-agent-bp-office"
+    TOOL_MODE="NATIVE"; EXPOSED_TOOLS=""
+    MODEL="claude-opus-5-5"
+    WIDGET_CONNECTION="$RUNNER-001"; WIDGET_NAME="단독"
+    CODEX_CONNECTION="$RUNNER-codex-001"; CODEX_ACCOUNT="vmr-ai-office"
+    WORKFLOW_STEP_CONNECTION=""
+    WIDGET_ORIGIN="${WIDGET_ORIGIN:-}"
+    CONFERENCE_API="" ;;
   *)
     if [ "$STEP" = token ]; then AGENT_SERVICE="$TARGET"; step_token; exit 0; fi
-    echo "대상: wms | wes-cs | wes-assist | 3plgw | bp-office"; exit 1 ;;
+    echo "대상: wms | wes-cs | wes-assist | 3plgw | bp-office | vmr-ai-office"; exit 1 ;;
 esac
 # 비밀값 배치. chaws 는 실행기마다 env 파일에 호출 키(AIMBASE_RUNNER_API_KEY)를 둔다.
 # 59 는 compose 가 .env 의 RUNNER_API_KEY(실행기 공유)와 실행기 전용 키 변수를 실행기 환경에 넣는다(docker-compose.prod.yml).
@@ -131,7 +155,7 @@ if [ -f api.env ]; then
   LAYOUT=split; API_ENV=api.env; RUNNER_KEY_FILE="$AGENT_ENV"; RUNNER_KEY_VAR=AIMBASE_RUNNER_API_KEY
 else
   LAYOUT=dotenv; API_ENV=.env; AGENT_ENV=".env.runner-$TARGET"; RUNNER_KEY_FILE=.env; RUNNER_KEY_VAR=RUNNER_API_KEY
-  case "$TARGET" in wms) RUNNER_MCP_KEY_VAR=SERVER_MCP_API_KEY ;; 3plgw) RUNNER_MCP_KEY_VAR=BP_3PLGW_SERVER_MCP_API_KEY ;; *) RUNNER_MCP_KEY_VAR="" ;; esac
+  case "$TARGET" in wms) RUNNER_MCP_KEY_VAR=SERVER_MCP_API_KEY ;; 3plgw) RUNNER_MCP_KEY_VAR=BP_3PLGW_SERVER_MCP_API_KEY ;; vmr-ai-office) RUNNER_MCP_KEY_VAR=BP_OFFICE_SERVER_MCP_API_KEY ;; *) RUNNER_MCP_KEY_VAR="" ;; esac
 fi
 WIDGET_ACCOUNT="${WIDGET_ACCOUNT:-work01}"
 APP_KEY_FILE="secrets/$APP-api-key"
@@ -444,24 +468,85 @@ print(json.dumps({"id": "github-bp-3plgw", "name": "GitHub therecommerce-develop
                              "readTimeoutMs": 30000}}))' | upsert_connection github-bp-3plgw
 }
 
-only_bp_office() { [ "$TARGET" = bp-office ] || { echo "[$STEP] 대상 bp-office 에만 있는 단계"; exit 1; }; }
+only_bp_office() { case "$TARGET" in bp-office|vmr-ai-office) ;; *) echo "[$STEP] 대상 bp-office, vmr-ai-office 에만 있는 단계"; exit 1 ;; esac; }
 
 step_conference() {
   only_bp_office
   find_accounts
   login_tenant
-  curl -fsS -H @"$HDR" -H "X-Tenant-Id: $TENANT" "$API/connections/bp-office-api" | python3 -c '
+  [ -z "$CONFERENCE_API" ] || curl -fsS -H @"$HDR" -H "X-Tenant-Id: $TENANT" "$API/connections/bp-office-api" | python3 -c '
 import json, sys
 base = json.load(sys.stdin)["data"]["config"]["baseUrl"]
 print(json.dumps({"id": "bp-office-conference-api", "name": "bp-office 회의 조회 위임", "adapter": "http", "type": "HTTP",
                   "config": {"baseUrl": base, "delegation": {"header": "X-Office-Conference-Delegation", "methods": ["GET"]}}}))' \
-    | upsert_connection bp-office-conference-api
-  # 회의 대화는 Aimbase 도구만 쓰고 조회 위임으로 bp-office 를 읽는다. CLI 가 DB 를 직접 읽지 않는다.
+    | upsert_connection "$CONFERENCE_API"
+  # 회의 대화는 Aimbase 도구만 쓰고 조회 위임으로 소비앱을 읽는다. CLI 가 DB 를 직접 읽지 않는다.
   TOOL_MODE="AIMBASE"; EXPOSED_TOOLS="http_request"
   for a in $ACCOUNTS; do
-    ensure_connection "bp-office-conference-$a" "$a" "bp-office 회의 도우미 $a"
+    ensure_connection "$LABEL-conference-$a" "$a" "$LABEL 회의 도우미 $a"
   done
-  ensure_group bp-office-conference-rr "bp-office 회의 도우미 묶음" bp-office-conference
+  ensure_group "$LABEL-conference-rr" "$LABEL 회의 도우미 묶음" "$LABEL-conference"
+}
+
+# 첫 회사의 AI 도우미(CR-256). 다른 회사의 단독 연결은 소비앱 서버가 회사 계정을 등록할 때 같은 설정으로 만든다.
+# 도우미는 Aimbase 도구 http_request 만 쓰고 조회 위임 연결 <이름>-api 로 소비앱을 읽는다.
+step_assistant() {
+  only_bp_office
+  [ ! -t 0 ] || { echo "[assistant] 안내문 파일을 표준 입력으로 주세요: assistant <대상> < ai-assistant-instructions.md"; exit 1; }
+  cat > secrets/.prompt.txt
+  [ -n "$(tr -d '[:space:]' < secrets/.prompt.txt)" ] || { echo "[assistant] 안내문이 비어 있음"; exit 1; }
+  find_accounts
+  login_tenant
+  python3 - "$LABEL-api" "$LABEL" "${OFFICE_API_URL:-http://$LABEL-api:8224}" <<'PY' | upsert_connection "$LABEL-api"
+import json, sys
+cid, label, base = sys.argv[1:4]
+print(json.dumps({"id": cid, "name": f"{label} API 조회 위임", "adapter": "http", "type": "HTTP",
+                  "config": {"baseUrl": base, "delegation": {"header": "X-Office-Delegation", "methods": ["GET"]}}}, ensure_ascii=False))
+PY
+  TOOL_MODE="AIMBASE"; EXPOSED_TOOLS="http_request"
+  local a c acct="${ASSISTANT_ACCOUNT:-$WIDGET_ACCOUNT}"
+  [ -n "$acct" ] || read -r acct _ <<< "$ACCOUNTS"
+  for a in $ACCOUNTS; do
+    ensure_connection "$LABEL-ai-assistant-$a" "$a" "$LABEL AI 도우미 $a"
+  done
+  ensure_connection "$LABEL-ai-assistant" "$acct" "$LABEL AI 도우미"
+  ensure_group "$LABEL-ai-assistant-rr" "$LABEL AI 도우미 묶음" "$LABEL-ai-assistant"
+  for c in "$LABEL-ai-assistant" $(for a in $ACCOUNTS; do echo "$LABEL-ai-assistant-$a"; done); do
+    set_prompt "$c"
+  done
+}
+
+# 옛 실행기의 계정 폴더를 새 실행기 폴더로 복사한다(CR-256). 옛 실행기 이미지로 root 컨테이너를 띄워 서버 폴더 전체를 붙인다.
+# 폴더는 실행 계정 appuser 소유이고 cp -a 가 소유와 권한을 그대로 옮긴다. 받는 폴더에 파일이 있으면 건드리지 않는다.
+# 로그인 파일 내용은 화면에 찍지 않고 폴더마다 파일 수만 센다. 작업 폴더는 옮기지 않고 빈 폴더만 만든다.
+step_copy_accounts() {
+  [ "$TARGET" = vmr-ai-office ] || { echo "[copy-accounts] 대상 vmr-ai-office 에만 있는 단계"; exit 1; }
+  local pairs
+  if [ "$LAYOUT" = split ]; then
+    pairs="claude-accounts-$OLD_LABEL:claude-accounts-$LABEL codex-accounts-$OLD_LABEL/$OLD_LABEL:codex-accounts-$LABEL/$CODEX_ACCOUNT"
+    pairs="$pairs company-accounts-$OLD_LABEL:company-accounts-$LABEL -:workspace-$LABEL"
+    if [ -s "$AGENT_ENV" ]; then
+      echo "[copy-accounts] $AGENT_ENV 있음. 그대로 둔다"
+    else
+      cp -p "agent-$OLD_LABEL.env" "$AGENT_ENV"
+      echo "[copy-accounts] agent-$OLD_LABEL.env 를 $AGENT_ENV 로 복사"
+    fi
+  else
+    pairs="codex-accounts/$OLD_LABEL:codex-accounts/$CODEX_ACCOUNT"
+  fi
+  docker compose run --rm --no-deps --user 0 -v "$PWD:/w" --entrypoint sh "$OLD_AGENT_SERVICE" -c '
+    set -e; cd /w
+    for p in '"$pairs"'; do
+      src=${p%%:*}; dst=${p#*:}
+      if [ -d "$dst" ] && [ -n "$(ls -A "$dst")" ]; then echo "[copy-accounts] $dst 에 이미 파일이 있음. 건너뜀"; continue; fi
+      par=$(dirname "$dst")
+      [ -d "$par" ] || { mkdir -p "$par"; chown appuser:appuser "$par"; chmod 700 "$par"; }
+      mkdir -p "$dst"
+      [ "$src" = - ] || cp -a "$src/." "$dst/"
+      chown appuser:appuser "$dst"; chmod 700 "$dst"
+      if [ "$src" = - ]; then echo "[copy-accounts] 빈 폴더 $dst 만듦"
+      else echo "[copy-accounts] $src 에서 $dst 로 파일 $(find "$dst" -type f | wc -l)개"; fi
+    done'
 }
 
 step_voice() {
@@ -549,16 +634,22 @@ step_prompt() {
     | python3 -c 'import json, sys; print(" ".join(m["connection_id"] for m in json.load(sys.stdin)["data"]["members"]))')
   [ -n "$members" ] || { echo "[prompt] 묶음 $PROMPT_GROUP 에 연결이 없음"; exit 1; }
   for c in $members; do
-    code=$(curl -fsS -H @"$HDR" -H "X-Tenant-Id: $TENANT" "$API/connections/$c" \
-      | python3 -c '
+    set_prompt "$c"
+  done
+}
+
+# 연결 하나의 안내문을 secrets/.prompt.txt 의 글로 바꾼다. 다른 설정은 그대로 둔다.
+set_prompt() {
+  local code
+  code=$(curl -fsS -H @"$HDR" -H "X-Tenant-Id: $TENANT" "$API/connections/$1" \
+    | python3 -c '
 import json, sys
 c = json.load(sys.stdin)["data"]
 cfg = dict(c.get("config") or {})
 cfg["system_prompt_override"] = open(sys.argv[1], encoding="utf-8").read().strip()
 print(json.dumps({"name": c["name"], "adapter": c["adapter"], "type": c["type"], "config": cfg}, ensure_ascii=False))' secrets/.prompt.txt \
-      | call -X PUT -d @- "$API/connections/$c")
-    echo "[prompt] $c 안내문 바꿈 응답 $code"
-  done
+    | call -X PUT -d @- "$API/connections/$1")
+  echo "[$STEP] $1 안내문 바꿈 응답 $code"
 }
 
 # 소비앱이 부르는 길 그대로 본다. aimbase-apps 망 안의 컨테이너가 소비앱 키로 aimbase-api 를 부른다.
@@ -680,7 +771,7 @@ step_smoke() {
     wes-cs) smoke_runner_db connection_group_id "$GROUP" ;;
     wes-assist) smoke_runner_db connection_group_id "$GROUP" "$MODEL" ;;
     3plgw) smoke_3plgw ;;
-    bp-office) smoke_bp_office ;;
+    bp-office|vmr-ai-office) smoke_bp_office ;;
   esac
 }
 
@@ -693,6 +784,8 @@ case "$STEP" in
   workflow) step_workflow ;;
   prompt) step_prompt ;;
   conference) step_conference ;;
+  assistant) step_assistant ;;
+  copy-accounts) step_copy_accounts ;;
   voice) step_voice ;;
   prepare) step_prepare ;;
   smoke) step_smoke ;;
