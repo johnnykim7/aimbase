@@ -1,6 +1,6 @@
 # 운영 3PL 서버(CR-162). 운영 3PL 컨테이너와 같은 서버라 그쪽 폴더와 compose 를 쓰지 않는다. 화면은 없다.
 # deploy/release.sh 가 읽는다. 대상 이름은 chaws-be, chaws-agent, chaws-agent-wes-cs, chaws-agent-wes-assist,
-# chaws-agent-3plgw, chaws-agent-bp-office, chaws-tts, chaws-rag-pipeline, chaws-bootstrap, chaws-compose, chaws-init 이고 chaws 만 주면 GROUP 을 차례로 올린다.
+# chaws-agent-3plgw, chaws-agent-bp-office, chaws-agent-vmr-ai-office, chaws-tts, chaws-rag-pipeline, chaws-bootstrap, chaws-compose, chaws-init 이고 chaws 만 주면 GROUP 을 차례로 올린다.
 
 # 안내에 쓰는 서버 이름
 LABEL="운영 3PL 서버"
@@ -48,14 +48,15 @@ server_check() {
       srv_warn "grep -Eq '^PGPASSWORD=.+' agent-$t-db.env" \
         "agent-$t-db.env 에 ${t//-/_}_ai 비밀번호가 없습니다. 실행기는 뜨지만 조회가 운영 3PL DB 에 붙지 못합니다."
       ;;
-    aimbase-agent-bp-office)
-      # CR-231 bp-office 실행기. DB 접속값은 bp-office 가 작업마다 실어 보내므로 DB 비밀값 파일이 없다.
-      srv_require "[ -d claude-accounts-bp-office ] && [ -d codex-accounts-bp-office ] && [ -d company-accounts-bp-office ] && [ -d workspace-bp-office ]" \
-        "claude-accounts-bp-office, codex-accounts-bp-office, company-accounts-bp-office, workspace-bp-office 폴더가 없습니다. ./deploy.sh chaws-init 을 먼저 실행하세요."
+    aimbase-agent-bp-office|aimbase-agent-vmr-ai-office)
+      # CR-231 bp-office 실행기와 이름을 바꾼 CR-256 vmr-ai-office 실행기. DB 접속값은 소비앱이 작업마다 실어 보내므로 DB 비밀값 파일이 없다.
+      t=${1#aimbase-agent-}
+      srv_require "[ -d claude-accounts-$t ] && [ -d codex-accounts-$t ] && [ -d company-accounts-$t ] && [ -d workspace-$t ]" \
+        "claude-accounts-$t, codex-accounts-$t, company-accounts-$t, workspace-$t 폴더가 없습니다. ./deploy.sh chaws-init 을 먼저 실행하세요. vmr-ai-office 는 bootstrap copy-accounts vmr-ai-office 가 옛 폴더를 복사합니다."
       srv_require "docker network inspect bp-infra_default >/dev/null 2>&1" \
-        "운영 3PL 망 bp-infra_default 가 없습니다. 실행기가 bp-office DB 에 닿지 못합니다."
-      srv_require "grep -Eq '^AIMBASE_RUNNER_API_KEY=.+' agent-bp-office.env && grep -Eq '^AIMBASE_RUNNER_SERVER_MCP_API_KEY=.+' agent-bp-office.env && grep -Eq '^AGENT_API_KEY=.+' agent-bp-office.env" \
-        "agent-bp-office.env 에 실행기 키가 없습니다. bootstrap admin bp-office, bootstrap tenant bp-office 를 먼저 실행하세요(운용 가이드 § 2-10)."
+        "운영 3PL 망 bp-infra_default 가 없습니다. 실행기가 소비앱 DB 에 닿지 못합니다."
+      srv_require "grep -Eq '^AIMBASE_RUNNER_API_KEY=.+' agent-$t.env && grep -Eq '^AIMBASE_RUNNER_SERVER_MCP_API_KEY=.+' agent-$t.env && grep -Eq '^AGENT_API_KEY=.+' agent-$t.env" \
+        "agent-$t.env 에 실행기 키가 없습니다. bootstrap admin $t, bootstrap tenant $t 를 먼저 실행하세요(운용 가이드 § 2-10). vmr-ai-office 는 bootstrap copy-accounts vmr-ai-office 가 옛 파일을 복사합니다."
       ;;
   esac
 }
