@@ -98,7 +98,7 @@ bp-office 를 vmr-ai-office(AI 오피스)와 vmr-office(부메랑 오피스) 두
 | 1 | 진행 중인 작업 확인 | 테넌트 `bp_office` 와 회사 테넌트의 `workflow_runs` 중 `RUNNING`, `PENDING` 수. 옛 실행기 CLI 프로세스 수 | 둘 다 0 |
 | 2 | 지울 행 백업 | 3 ~ 5번 대상 행(연결, 묶음, 작업 정의, 공용 실행기 지정)을 서버 `deploy-backup/cr256-<일시>/` 에 SQL 로 남긴다. 연결 행에 실행기 열쇠가 있어 폴더는 700 | 파일 수와 행 수 |
 | 3 | 옛 작업 정의 48건 삭제 | `DELETE /api/v1/workflows/{id}`. `bp-office-*` 25, `bp-boomerang-*` 15, 시험용 8(3절). 실행 기록은 남는다(CR-144) | 새 정의 `vmr-ai-office-*`, `vmr-office-*` 가 있고 옛 정의 0 |
-| 4 | 옛 묶음 4개, 연결 14개 삭제 | 묶음 먼저 `DELETE /api/v1/connection-groups/{id}`, 그다음 `DELETE /api/v1/connections/{id}`. 3절의 이름. 부메랑 오피스 옛 조회 연결(`bp-boomerang-api` 등)은 CR-133 창이 지울지 정한다 | 옛 이름 연결 0 |
+| 4 | 옛 묶음 4개, 연결 14개 삭제 | 묶음 먼저 `DELETE /api/v1/connection-groups/{id}`, 그다음 `DELETE /api/v1/connections/{id}`. 3절의 이름. 부메랑 오피스 옛 조회 연결 `bp-boomerang-api`, `bp-boomerang-conference-api` 도 함께 지운다(CR-133 창 2026-12-21 07:46: 두 앱의 회사 연결은 모두 새 이름이고 쓰는 곳 없음) | 옛 이름 연결 0 |
 | 5 | 공용 실행기 지정 삭제 | `DELETE /api/v1/platform/app-shared-runners/bp_office/cli-runner-bp-office` | 지정 1줄(`cli-runner-vmr-ai-office`) |
 | 6 | 옛 실행기 내리기 | `docker compose stop aimbase-agent-bp-office` 뒤 컨테이너 삭제, 그 뒤 실행기 등록 삭제 `DELETE /api/v1/agents/{id}`(먼저 지우면 실행기가 다시 등록한다), 이미지 `aimbase-aimbase-agent-bp-office` 삭제 | 등록 목록에 옛 실행기 없음 |
 | 7 | 레포에서 옛 실행기 정의 빼기 | 두 compose 의 옛 서비스, deploy.sh 의 옛 대상과 실행기 목록, chaws.sh 의 옛 검사, chaws api 의 옛 작업 폴더 설정. bootstrap 대상 `bp-office` 는 vmr-ai-office 설치 묶음(install.sh)이 새 대상을 쓰는 것을 확인한 뒤 뺀다 | main, dev 두 가지 커밋 |
