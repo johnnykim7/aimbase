@@ -44,7 +44,7 @@ bp-office 를 vmr-ai-office(AI 오피스)와 vmr-office(부메랑 오피스) 두
 | `deploy.sh` | 실행기 목록, 배포 대상 `agent-vmr-ai-office`, 첫 배포 폴더 준비(`VMR_AI_OFFICE_DIRS`) |
 | `deploy/servers/chaws.sh` | `chaws-agent-vmr-ai-office` 배포 전 검사(옛 실행기 검사와 합침) |
 | `scripts/chaws-bootstrap.sh` | 대상 `vmr-ai-office`, 단계 `assistant`, `copy-accounts`, 회의 단계의 이름을 대상 이름에서 짓기, 안내문 바꾸기를 함수 `set_prompt` 로 뺌 |
-| `docs/guides/aimbase-ops-guide.md` | § 2-26, v3.56.0 |
+| `docs/guides/aimbase-ops-guide.md` | § 2-28, v3.66.0(dev 가지 번호. main 가지는 § 2-26, v3.56.0) |
 
 옛 대상 `bp-office`, 옛 실행기와 그 배포 대상은 8절 6번(옛 것 삭제)까지 그대로 둔다.
 
