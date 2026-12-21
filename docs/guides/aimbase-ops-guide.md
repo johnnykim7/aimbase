@@ -1,6 +1,6 @@
 # Aimbase 운용 가이드
 
-> **v3.56.0** | 2026-12-21 | Aimbase v8.18.0 기준
+> **v3.56.1** | 2026-12-21 | Aimbase v8.18.0 기준
 
 Aimbase 플랫폼을 운영하기 위한 관리자 가이드입니다.
 소비앱 연동은 [aimbase-api-guide.md](aimbase-api-guide.md)를 참조하세요.
@@ -1192,7 +1192,7 @@ curl -X PUT /api/v1/platform/app-shared-runners/bp_office/cli-runner-bp-office \
 
 **3. 실행기 회사 계정 폴더**
 
-- bp-office 실행기(`aimbase-agent-bp-office`)에 `./company-accounts:/home/appuser/.company-accounts` 를 붙입니다. `./deploy.sh agent-bp-office` 가 `claude`, `codex` 기준 폴더를 실행 계정 소유로 만듭니다
+- bp-office 실행기(`aimbase-agent-bp-office`, CR-256 부터 개발기는 `aimbase-agent-vmr-ai-office`)에 `./company-accounts:/home/appuser/.company-accounts` 를 붙입니다. `./deploy.sh agent-bp-office`(개발기는 CR-256 부터 `agent-vmr-ai-office`) 가 `claude`, `codex` 기준 폴더를 실행 계정 소유로 만듭니다
 - 회사 폴더 `claude/<회사 ID>`, `codex/<회사 ID>` 는 실행기가 700 으로 만들고, 회사 테넌트를 지우면 같이 지웁니다
 - 회사 폴더의 토큰 넣기와 Codex 로그인은 `AIMBASE_RUNNER_TOKEN_MANAGED_BY=platform` 이어도 회사가 합니다. 실행기 공용 계정 폴더는 그대로 플랫폼만 바꿉니다
 - 플랫폼 「실행기 계정 토큰」 화면(§ 2-22)에 회사 폴더 줄도 보입니다
@@ -1274,6 +1274,8 @@ bp-office 가 vmr-ai-office(AI 오피스)와 vmr-office(부메랑 오피스)로 
 | 6 | `prepare` | 공용 실행기 지정 추가. 다른 회사의 연결은 소비앱이 새 실행기 이름으로 만듭니다 |
 | 7 | `smoke` | 업무 묶음과 Codex 묶음 응답 |
 | 8 | 옛 실행기, 연결, 묶음, 작업 정의 삭제 | 소비앱 확인 뒤, 진행 중인 AI 작업이 없을 때 |
+
+개발기 59 는 2026-12-21 에 8번까지 마쳤습니다. 옛 연결 16, 묶음 4, 공용 실행기 지정을 지우고, 작업 정의 48은 비활성으로 두었으며(실행 기록은 남습니다) 옛 실행기 등록은 해제했습니다. 지운 행은 `deploy-backup/cr256-<일시>/` 에 남깁니다. 개발기 배포 대상에서도 `aimbase-agent-bp-office` 와 `./deploy.sh agent-bp-office` 를 뺐습니다. 운영 chaws 의 옛 실행기 정의는 운영 반영 뒤에 뺍니다.
 
 Codex(ChatGPT 구독) 로그인 파일은 복사하면 두 폴더가 같은 갱신 토큰을 갖습니다. 두 실행기를 같이 두는 동안 Codex 작업은 새 연결로만 보내고, 새 폴더 로그인이 끊기면 `codex-login vmr-ai-office` 로 다시 로그인합니다.
 
@@ -2571,6 +2573,7 @@ psql -U platform -h localhost -p 5432 aimbase_master \
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.56.1 | 2026-12-21 | **CR-256 개발기 옛 이름 삭제** (§ 2-26). 59 옛 연결, 묶음, 공용 실행기 지정 삭제와 작업 정의 비활성, 개발기 배포 대상에서 옛 실행기 제외 |
 | v3.56.0 | 2026-12-21 | **CR-256 실행기와 연결 이름 vmr 로 변경** (§ 2-26). 실행기 `aimbase-agent-vmr-ai-office`(`cli-runner-vmr-ai-office`), bootstrap 대상 `vmr-ai-office` 와 단계 `assistant`, `copy-accounts`, 옛 실행기와 같이 두는 순서 |
 | v3.55.0 | 2026-12-18 | **CR-252 운영 3PL 서버 이미지를 59번에서 조립** (§ 2-23). 59번에서 조립해 `ghcr.io/johnnykim7` 에 올리고 운영 서버는 받아서 교체, 보관소 토큰을 맥 키체인에 넣는 법, 59번 정리, 같은 이미지인지 확인하는 명령 |
 | v3.54.0 | 2026-12-05 | **CR-224 AXOPM AWS 관리 화면** (§ 2-25). 배포 대상 `axopm-fe`, 관리 화면 주소 `https://aimbase.axopm.com`(사무실 IP 만), api 전달 머리글 설정, 403 「Invalid CORS request」 확인 |
