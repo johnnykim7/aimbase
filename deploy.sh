@@ -145,7 +145,7 @@ deploy_agent() {
 }
 
 # 운영 러너 전체 — docker-compose.prod.yml 의 aimbase-agent* 서비스 목록과 일치해야 한다.
-AGENT_SERVICES="aimbase-agent aimbase-agent-axopm aimbase-agent-workmap aimbase-agent-wes aimbase-agent-wes-cs aimbase-agent-wes-assist aimbase-agent-lexflow aimbase-agent-bp-office aimbase-agent-vmr-ai-office aimbase-agent-3plgw"
+AGENT_SERVICES="aimbase-agent aimbase-agent-axopm aimbase-agent-workmap aimbase-agent-wes aimbase-agent-wes-cs aimbase-agent-wes-assist aimbase-agent-lexflow aimbase-agent-vmr-ai-office aimbase-agent-3plgw"
 
 deploy_agents() {
   echo "━━━ Agent(Runner) 빌드 ━━━"
@@ -167,8 +167,7 @@ deploy_agents() {
   echo "━━━ 러너 전체 재빌드/재기동: $AGENT_SERVICES ━━━"
   ssh_run "cd $REMOTE && docker compose build $AGENT_SERVICES"
   ssh_run "cd $REMOTE && $CODEX_ACCOUNTS_OWNER aimbase-agent -c '$CODEX_ACCOUNTS_CHOWN'"
-  # CR-217 bp-office 실행기의 회사 계정 폴더를 agents 로 처음 올려도 실행 계정 소유가 되게 한다.
-  ssh_run "cd $REMOTE && docker compose run --rm --no-deps --user 0 --entrypoint sh aimbase-agent-bp-office -c '$BP_OFFICE_DIRS'"
+  # CR-217 회사 계정 폴더를 agents 로 처음 올려도 실행 계정 소유가 되게 한다(CR-256 부터 vmr-ai-office 실행기).
   ssh_run "cd $REMOTE && docker compose run --rm --no-deps --user 0 --entrypoint sh aimbase-agent-vmr-ai-office -c '$VMR_AI_OFFICE_DIRS'"
   ssh_run "cd $REMOTE && docker compose up -d --force-recreate $AGENT_SERVICES"
   echo "✅ Agent 전체 완료 → $AGENT_SERVICES"
@@ -201,11 +200,9 @@ deploy_agent_only() {
 # CR-194 일반 화면 실행기의 계정 폴더 work01 과 작업 폴더. 계정 폴더는 로그인 파일이 있어 실행 계정만 연다.
 WES_ASSIST_DIRS='mkdir -p /home/appuser/.claude-accounts/work01 /home/appuser/.claude-accounts/work02 /home/appuser/.claude-accounts/work03 /data/workspace-wes-assist && chown -R appuser:appuser /home/appuser/.claude-accounts /data/workspace-wes-assist && chmod 700 /home/appuser/.claude-accounts'
 
-# CR-212 bp-office 실행기의 Codex 계정 폴더 bp-office. 입찰대행 실행기와 같은 폴더를 달고, 입찰대행 계정 폴더는 건드리지 않는다.
-# CR-217 회사 계정 폴더 기준 claude, codex. 회사 폴더는 실행기가 700 으로 만든다.
-BP_OFFICE_DIRS='mkdir -p /home/appuser/.codex-accounts/bp-office /home/appuser/.company-accounts/claude /home/appuser/.company-accounts/codex && chown appuser:appuser /home/appuser/.codex-accounts /home/appuser/.codex-accounts/bp-office /home/appuser/.company-accounts /home/appuser/.company-accounts/claude /home/appuser/.company-accounts/codex && chmod 700 /home/appuser/.codex-accounts/bp-office /home/appuser/.company-accounts'
-# CR-256 vmr-ai-office 실행기. 폴더 구성은 같고 Codex 계정 폴더 이름만 vmr-ai-office 다.
-VMR_AI_OFFICE_DIRS="${BP_OFFICE_DIRS//bp-office/vmr-ai-office}"
+# CR-212 Codex 계정 폴더, CR-217 회사 계정 폴더 claude, codex. 회사 폴더는 실행기가 700 으로 만든다.
+# CR-256 bp-office 실행기 이름을 vmr-ai-office 로 바꿨다. Codex 계정 폴더도 vmr-ai-office 다.
+VMR_AI_OFFICE_DIRS='mkdir -p /home/appuser/.codex-accounts/vmr-ai-office /home/appuser/.company-accounts/claude /home/appuser/.company-accounts/codex && chown appuser:appuser /home/appuser/.codex-accounts /home/appuser/.codex-accounts/vmr-ai-office /home/appuser/.company-accounts /home/appuser/.company-accounts/claude /home/appuser/.company-accounts/codex && chmod 700 /home/appuser/.codex-accounts/vmr-ai-office /home/appuser/.company-accounts'
 
 # CR-174 품고 수리 실행기만 다시 올린다(GitHub 토큰, env 를 바꿨을 때). api 와 다른 실행기는 건드리지 않는다.
 # 실행기 jar 가 바뀌었으면 agents 로 전체를 올린다(한 서비스만 빌드하면 나머지는 옛 이미지로 남는다).
@@ -251,7 +248,6 @@ case "$TARGET" in
   agent)  deploy_agent ;;
   agent-wes-cs) deploy_agent_only aimbase-agent-wes-cs ;;
   agent-wes-assist) deploy_agent_only aimbase-agent-wes-assist "$WES_ASSIST_DIRS" ;;
-  agent-bp-office) deploy_agent_only aimbase-agent-bp-office "$BP_OFFICE_DIRS" ;;
   agent-vmr-ai-office) deploy_agent_only aimbase-agent-vmr-ai-office "$VMR_AI_OFFICE_DIRS" ;;
   agents) deploy_agents ;;
   agent-3plgw) deploy_agent_3plgw ;;
@@ -259,7 +255,7 @@ case "$TARGET" in
   sandbox) deploy_sandbox ;;
   tts)    deploy_tts ;;
   all)   deploy_fe && deploy_rag && deploy_be ;;
-  *)     echo "사용법: ./deploy.sh [fe|be|rag|agent|agent-wes-cs|agent-wes-assist|agent-bp-office|agent-vmr-ai-office|agents|agent-3plgw|mcp|sandbox|tts|all] 또는 <서버>-<대상> (서버: $(release_server_list))"; exit 1 ;;
+  *)     echo "사용법: ./deploy.sh [fe|be|rag|agent|agent-wes-cs|agent-wes-assist|agent-vmr-ai-office|agents|agent-3plgw|mcp|sandbox|tts|all] 또는 <서버>-<대상> (서버: $(release_server_list))"; exit 1 ;;
 esac
 
 echo ""
