@@ -169,7 +169,7 @@ bp-office 를 vmr-ai-office(AI 오피스)와 vmr-office(부메랑 오피스) 두
 | 7 | 회의 도우미 | 서버 `ACCOUNTS="work01 work02 work03" bash build/chaws-bootstrap.sh conference vmr-ai-office` | 연결 3개, 묶음 `vmr-ai-office-conference-rr` |
 | 8 | 공용 실행기 지정 | 서버 `bash build/chaws-bootstrap.sh prepare vmr-ai-office` | `bp_office / cli-runner-vmr-ai-office` 1줄 추가 |
 | 9 | 위젯 허용 주소 | 서버 `WIDGET_ORIGIN=https://aioffice.voomerang.kr bash build/chaws-bootstrap.sh widget vmr-ai-office`, 그 뒤 api 설정 캐시 비움(CR-233 과 같은 방법) | `widget.allowed-origins` 에 `https://aioffice.voomerang.kr` 추가(사용자 2026-12-21 06:17 주소 결정) |
-| 10 | 회사 DB 연결 DB 이름 | CR-133 창이 운영 DB 이름을 바꾼 직후, 13절과 같은 방법으로 16건(`office-read-*` 7건은 `vmr_ai_office`, `office-sys-1` ~ `9` 는 `vmr_office`) | 연결 16건의 DB 이름. 계정과 비밀번호는 그대로 |
+| 10 | 회사 DB 연결 DB 이름 | CR-133 창이 운영 DB 이름을 바꾼 직후 `run-chaws.sh tool` 로 16건, aimbase 창은 연결 시험으로 확인(15절)(`office-read-*` 7건은 `vmr_ai_office`, `office-sys-1` ~ `9` 는 `vmr_office`) | 연결 16건의 DB 이름. 계정과 비밀번호는 그대로 |
 | 11 | 확인 | 12.4 | |
 
 1, 2, 5 ~ 9 는 운영 DB 쓰기 또는 운영 서버 파일 쓰기, 3, 4 는 운영 배포다. 1 ~ 9 를 한 번에 승인받고 차례대로 친다. 10 은 운영 DB 이름 바꾸기와 같은 때에 해야 한다. 앞서면 DB 이름을 바꾸기 전까지, 늦으면 바꾼 뒤부터 AI 읽기 연결이 끊긴다. CR-133 창의 운영 승인 요청에 함께 넣는다. 옛 연결, 묶음, 실행기, 작업 정의는 건드리지 않는다.
@@ -235,3 +235,25 @@ CR-133 창이 59 DB 이름을 `bp_office` 에서 `vmr_ai_office`, `bp_boomerang`
 남은 것: 옛 컨테이너와 이미지, 옛 Codex 계정 폴더 `codex-accounts/bp-office` 의 삭제는 파일 삭제라 사용자에게 붙여넣을 명령으로 드린다.
 
 같은 시각 CR-133 창 질의로 59 `widget.allowed-origins` 에 부메랑 오피스 개발기 화면 `http://59.8.160.12:3376` 을 더했다(bootstrap `widget` 단계). 이 주소는 이름 변경 전에도 없었다. 대화 창 머리글 `frame-ancestors` 에 15:08 반영 확인.
+
+## 15. 운영 멈춤 전 등록(CR-133 5.14.2 의 6)
+
+CR-133 운영 이름 변경의 멈춤 전 준비 가운데 Aimbase 몫이다. 서비스는 멈추지 않는다. DB 이름과 계정 이름이 들어가는 회사 DB 연결(`office-read-*` 7건, `office-sys-1` ~ `9`)은 여기서 하지 않고 멈춤 안 9번(CR-133 5.14.3)에서 한다.
+
+시작 조건: 사용자 운영 승인(CR-133 승인요청에 함께), 이 CR 의 두 가지 PR 합침(아래 1번). 옛 이름은 그대로 두므로 지금 돌고 있는 두 앱에는 영향이 없다. 두 앱의 옛 버전은 `vmr-` 로 시작하는 작업 정의와 연결을 부르지 않는다.
+
+| 순번 | 할 일 | 명령 | 누가 | 운영에 생기는 것 |
+|---|---|---|---|---|
+| 1 | PR 합침 | aimbase `cr256-vmr-rename` 을 main 에, `cr256-vmr-rename-dev` 를 dev 에 | 사용자 승인 뒤 aimbase 창 | main 에 새 실행기 정의와 bootstrap 단계 |
+| 2 ~ 10 | 실행기와 Aimbase 연결 등록 | 12.2 의 1 ~ 9(설치 스크립트, 계정 폴더 복사, 새 실행기, api 다시 만들기, 실행기 연결, AI 도우미, 회의 도우미, 공용 실행기 지정, 위젯 허용 주소). AI 도우미의 `OFFICE_API_URL=http://vmr-ai-office:8224` | aimbase 창 | 실행기 `aimbase-agent-vmr-ai-office`, 연결 13개와 묶음 4개, 지정 1줄, 허용 주소 `https://aioffice.voomerang.kr` |
+| 11 | AI 오피스 작업 정의 31개 | 맥 `cd vmr-ai-office/tools/office-switch && ./run-chaws.sh tool ./aimbase-59.sh --office-check`, 다른 것이 있으면 `--office-apply` | CR-133 도구, 실행은 aimbase 창 또는 CR-133 창 | `vmr-ai-office-*` 31개 |
+| 12 | 부메랑 오피스 작업 정의 15개와 조회 위임 연결 둘 | 같은 폴더 `./run-chaws.sh tool ./aimbase-59.sh --check`, 없으면 `--apply` | 위와 같음 | `vmr-office-*` 15개, 연결 `vmr-office-api`, `vmr-office-conference-api` |
+| 13 | 확인 | 12.4 의 1 ~ 7, 그리고 11, 12 의 `--check`, `--office-check` 가 모두 같음 | aimbase 창 | |
+
+11, 12 는 5 ~ 7 뒤에 한다. 작업 정의가 묶음 `cli-runner-vmr-ai-office-rr`, `cli-runner-vmr-ai-office-codex` 를 부른다.
+
+`run-chaws.sh` 는 지금 `AIMBASE_BOOMERANG_URL=http://bp-boomerang:8376` 이다. 12 를 치기 전에 CR-133 창이 새 이름 버전(부메랑 오피스 서버의 새 주소)으로 바꾼다. 12 에서 만든 연결은 이 주소로 부메랑 서버를 부르므로, 멈춤 안 11번에서 새 컨테이너가 뜨기 전까지는 닿지 않는다. 등록만 하고 부르지 않으므로 문제는 없다.
+
+멈춤 안 9번(회사 DB 연결)은 CR-133 창이 `run-chaws.sh tool` 로 하고, aimbase 창이 연결 시험(`POST /api/v1/connections/{id}/test`)으로 확인한다. 12.2 의 10번은 이 방법으로 바꾼다. 운영 회사 DB 연결은 16건이다(`office-read-*` 7건은 DB `bp_office`, `office-sys-1` ~ `9` 는 DB `bp_boomerang`, 계정 `boomerang_c1_*`).
+
+되돌리기는 12.3 과 같다. 11, 12 의 작업 정의와 연결은 옛 버전 앱이 부르지 않으므로 그대로 둬도 된다.
