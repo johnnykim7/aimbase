@@ -163,7 +163,7 @@ bp-office 를 vmr-ai-office(AI 오피스)와 vmr-office(부메랑 오피스) 두
 | 1 | 설치 스크립트 | 맥 `./deploy.sh chaws-bootstrap` | 서버 `build/` 의 스크립트만 바뀐다 |
 | 2 | 계정 폴더 복사 | 서버 `bash build/chaws-bootstrap.sh copy-accounts vmr-ai-office` | `claude-accounts-vmr-ai-office`, `codex-accounts-vmr-ai-office/vmr-ai-office`, `company-accounts-vmr-ai-office`, 빈 `workspace-vmr-ai-office`, `agent-vmr-ai-office.env`(옛 파일 복사) |
 | 3 | 새 실행기 | 맥 `./deploy.sh chaws-agent-vmr-ai-office` | 59번에서 조립한 이미지로 컨테이너 `aimbase-agent-vmr-ai-office`. 다른 컨테이너는 그대로 |
-| 4 | api 다시 만들기 | 맥 `./deploy.sh chaws-be` | api 에 새 작업 폴더 설정과 폴더 연결. 운영 api 재기동 |
+| 4 | api 다시 만들기 | 맥 `./deploy.sh chaws-compose` | api 에 새 작업 폴더 설정과 폴더 연결. 지금 이미지 그대로 api 만 다시 만든다(운영 api 재기동). 운영 api 와 실행기는 12/18 main(b58ce876) 이고 이 PR 은 서버 코드를 바꾸지 않아 조립(`chaws-be`)이 필요 없다(2026-12-21 15:45 확인) |
 | 5 | 실행기 연결 | 서버 `ACCOUNTS="work01 work02 work03" WIDGET_ACCOUNT=work01 bash build/chaws-bootstrap.sh connections vmr-ai-office` | 연결 5개(`cli-runner-vmr-ai-office-work01` ~ `03`, `-001`, `-codex-001`), 묶음 `-rr`, `-codex` |
 | 6 | AI 도우미 | 맥 `ssh chaws 'cd aimbase && ACCOUNTS="work01 work02 work03" ASSISTANT_ACCOUNT=work01 OFFICE_API_URL=http://vmr-ai-office:8224 bash build/chaws-bootstrap.sh assistant vmr-ai-office' < vmr-ai-office/backend/src/main/resources/aimbase/ai-assistant-instructions.md`(운영에 나가는 커밋의 파일) | 연결 `vmr-ai-office-api`, `vmr-ai-office-ai-assistant`(work01), `-work01` ~ `03`, 묶음 `-rr`, 안내문 4건 |
 | 7 | 회의 도우미 | 서버 `ACCOUNTS="work01 work02 work03" bash build/chaws-bootstrap.sh conference vmr-ai-office` | 연결 3개, 묶음 `vmr-ai-office-conference-rr` |
@@ -172,7 +172,7 @@ bp-office 를 vmr-ai-office(AI 오피스)와 vmr-office(부메랑 오피스) 두
 | 10 | 회사 DB 연결 DB 이름 | CR-133 창이 운영 DB 이름을 바꾼 직후 `run-chaws.sh tool` 로 16건, aimbase 창은 연결 시험으로 확인(15절)(`office-read-*` 7건은 `vmr_ai_office`, `office-sys-1` ~ `9` 는 `vmr_office`) | 연결 16건의 DB 이름. 계정과 비밀번호는 그대로 |
 | 11 | 확인 | 12.4 | |
 
-1, 2, 5 ~ 9 는 운영 DB 쓰기 또는 운영 서버 파일 쓰기, 3, 4 는 운영 배포다. 1 ~ 9 를 한 번에 승인받고 차례대로 친다. 10 은 운영 DB 이름 바꾸기와 같은 때에 해야 한다. 앞서면 DB 이름을 바꾸기 전까지, 늦으면 바꾼 뒤부터 AI 읽기 연결이 끊긴다. CR-133 창의 운영 승인 요청에 함께 넣는다. 옛 연결, 묶음, 실행기, 작업 정의는 건드리지 않는다.
+1, 2, 5 ~ 9 는 운영 DB 쓰기 또는 운영 서버 파일 쓰기, 3, 4 는 운영 배포다. 3 이 서버 compose 를 이 커밋 것으로 바꾸고 새 실행기만 올리며, 4 는 설정이 바뀐 api 만 다시 만든다(옛 실행기와 다른 서비스는 설정이 같아 그대로). 운영 여유 기억 장치는 11GB, 쉬는 실행기 하나는 약 270MB 다. 1 ~ 9 를 한 번에 승인받고 차례대로 친다. 10 은 운영 DB 이름 바꾸기와 같은 때에 해야 한다. 앞서면 DB 이름을 바꾸기 전까지, 늦으면 바꾼 뒤부터 AI 읽기 연결이 끊긴다. CR-133 창의 운영 승인 요청에 함께 넣는다. 옛 연결, 묶음, 실행기, 작업 정의는 건드리지 않는다.
 
 ### 12.3 되돌리기
 
