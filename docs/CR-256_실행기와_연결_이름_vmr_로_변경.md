@@ -168,7 +168,7 @@ bp-office 를 vmr-ai-office(AI 오피스)와 vmr-office(부메랑 오피스) 두
 | 6 | AI 도우미 | 맥 `ssh chaws 'cd aimbase && ACCOUNTS="work01 work02 work03" ASSISTANT_ACCOUNT=work01 OFFICE_API_URL=http://vmr-ai-office:8224 bash build/chaws-bootstrap.sh assistant vmr-ai-office' < vmr-ai-office/backend/src/main/resources/aimbase/ai-assistant-instructions.md`(운영에 나가는 커밋의 파일) | 연결 `vmr-ai-office-api`, `vmr-ai-office-ai-assistant`(work01), `-work01` ~ `03`, 묶음 `-rr`, 안내문 4건 |
 | 7 | 회의 도우미 | 서버 `ACCOUNTS="work01 work02 work03" bash build/chaws-bootstrap.sh conference vmr-ai-office` | 연결 3개, 묶음 `vmr-ai-office-conference-rr` |
 | 8 | 공용 실행기 지정 | 서버 `bash build/chaws-bootstrap.sh prepare vmr-ai-office` | `bp_office / cli-runner-vmr-ai-office` 1줄 추가 |
-| 9 | 위젯 허용 주소 | 서버 `WIDGET_ORIGIN=https://aioffice.voomerang.kr bash build/chaws-bootstrap.sh widget vmr-ai-office`, 그 뒤 api 설정 캐시 비움(CR-233 과 같은 방법) | `widget.allowed-origins` 에 `https://aioffice.voomerang.kr` 추가(사용자 2026-12-21 06:17 주소 결정) |
+| 9 | 위젯 허용 주소(끝, 2026-12-21 15:49, 사용자 15:48 승인, CR-101 창 요청. 15:55 대화 토큰 발급 aioffice, office 200, 목록 밖 400) | 서버 `WIDGET_ORIGIN=https://aioffice.voomerang.kr bash build/chaws-bootstrap.sh widget vmr-ai-office`, 그 뒤 api 설정 캐시 비움(CR-233 과 같은 방법) | `widget.allowed-origins` 에 `https://aioffice.voomerang.kr` 추가(사용자 2026-12-21 06:17 주소 결정) |
 | 10 | 회사 DB 연결 DB 이름 | CR-133 창이 운영 DB 이름을 바꾼 직후 `run-chaws.sh tool` 로 16건, aimbase 창은 연결 시험으로 확인(15절)(`office-read-*` 7건은 `vmr_ai_office`, `office-sys-1` ~ `9` 는 `vmr_office`) | 연결 16건의 DB 이름. 계정과 비밀번호는 그대로 |
 | 11 | 확인 | 12.4 | |
 
