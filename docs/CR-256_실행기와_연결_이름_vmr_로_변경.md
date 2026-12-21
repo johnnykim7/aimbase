@@ -252,7 +252,7 @@ CR-133 운영 이름 변경의 멈춤 전 준비 가운데 Aimbase 몫이다. �
 
 11, 12 는 5 ~ 7 뒤에 한다. 작업 정의가 묶음 `cli-runner-vmr-ai-office-rr`, `cli-runner-vmr-ai-office-codex` 를 부른다.
 
-`run-chaws.sh` 는 지금 `AIMBASE_BOOMERANG_URL=http://bp-boomerang:8376` 이다. 12 를 치기 전에 CR-133 창이 새 이름 버전(부메랑 오피스 서버의 새 주소)으로 바꾼다. 12 에서 만든 연결은 이 주소로 부메랑 서버를 부르므로, 멈춤 안 11번에서 새 컨테이너가 뜨기 전까지는 닿지 않는다. 등록만 하고 부르지 않으므로 문제는 없다.
+`run-chaws.sh` 는 CR-133 창이 새 이름 버전으로 고쳤다(fe66e1629, 2026-12-21 15:34). 부메랑 주소 `http://vmr-office:8376`, 비밀값 파일 `env/vmr-ai-office.env`, `aimbase-59.sh` 는 `AIOFFICE_AIMBASE_API_KEY` 를 먼저 읽는다. 새 컨테이너에는 옛 이름 `bp-office`, `bp-boomerang` 별칭이 한동안 남는다(bp-infra PR #268). 12 에서 만든 연결은 이 주소로 부메랑 서버를 부르므로, 멈춤 안 11번에서 새 컨테이너가 뜨기 전까지는 닿지 않는다. 등록만 하고 부르지 않으므로 문제는 없다.
 
 멈춤 안 9번(회사 DB 연결)은 CR-133 창이 `run-chaws.sh tool` 로 하고, aimbase 창이 연결 시험(`POST /api/v1/connections/{id}/test`)으로 확인한다. 12.2 의 10번은 이 방법으로 바꾼다. 운영 회사 DB 연결은 16건이다(`office-read-*` 7건은 DB `bp_office`, `office-sys-1` ~ `9` 는 DB `bp_boomerang`, 계정 `boomerang_c1_*`).
 
