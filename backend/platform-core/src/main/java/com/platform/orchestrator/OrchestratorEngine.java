@@ -1091,7 +1091,7 @@ public class OrchestratorEngine {
     }
 
     /** JSON 텍스트에서 ```json ... ``` 코드 블록 또는 순수 JSON 추출 */
-    private String extractJsonFromText(String text) {
+    static String extractJsonFromText(String text) {
         if (text == null) return "{}";
         String trimmed = text.strip();
         // ```json ... ``` 패턴
@@ -1102,7 +1102,9 @@ public class OrchestratorEngine {
                 return trimmed.substring(start + 1, end).strip();
             }
         }
-        return trimmed;
+        // CR-257: 도구를 쓰는 동안의 설명이 앞에 붙은 답은 어댑터와 같은 규칙으로 객체 구간만 읽는다.
+        return trimmed.startsWith("{") ? trimmed
+                : com.platform.llm.adapter.StructuredOutputNormalizer.stripFence(trimmed);
     }
 
     /**
