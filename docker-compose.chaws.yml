@@ -367,13 +367,14 @@ services:
       AIMBASE_RUNNER_TURN_TIMEOUT_SECONDS: "600"
       AIMBASE_RUNNER_SERVER_MCP_BASE_URL: "http://api:8080"
       AIMBASE_RUNNER_SERVER_MCP_AGENT_ID: "cli-runner-vmr-ai-office"
-      SERVER_PORT: "8302"
+      # 서버는 실행기를 주소와 MCP 포트로 구분한다. 옛 실행기(8302, 8303)와 같으면 옛 등록을 덮어쓴다.
+      SERVER_PORT: "8312"
       AGENT_NAME: "cli-runner-vmr-ai-office"
       AGENT_AIMBASE_URL: "http://api:8080"
       AGENT_TENANT_ID: "bp_office"
-      AGENT_MCP_PORT: "8303"
+      AGENT_MCP_PORT: "8313"
       AGENT_TURN_ENABLED: "false"
-      AGENT_RUNNER_ENDPOINT: "http://aimbase-agent-vmr-ai-office:8302"
+      AGENT_RUNNER_ENDPOINT: "http://aimbase-agent-vmr-ai-office:8312"
     networks:
       default: {}
       bp-infra: {}
@@ -390,7 +391,7 @@ services:
       api:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "curl -sf http://localhost:8302/v1/health || exit 1"]
+      test: ["CMD-SHELL", "curl -sf http://localhost:8312/v1/health || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 10
