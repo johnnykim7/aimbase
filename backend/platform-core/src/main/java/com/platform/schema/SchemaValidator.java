@@ -10,6 +10,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -47,6 +49,46 @@ public class SchemaValidator {
             log.error("Schema validation error", e);
             return ValidationResult.failure("Validation error: " + e.getMessage());
         }
+    }
+
+    /**
+     * CR-257: 모델은 쓰지 않는 선택 항목을 생략하는 대신 null 로 적기도 한다. 스키마가 null 을 받지 않으면 그 항목을 뺀다.
+     * 필수 항목, null 을 받는 항목, 타입을 적지 않은 항목은 그대로 두어 검사가 판정한다.
+     */
+    public static Map<String, Object> omitOptionalNulls(Map<String, Object> jsonSchema, Map<String, Object> data) {
+        if (!(jsonSchema.get("properties") instanceof Map<?, ?> properties)) return data;
+        List<?> required = jsonSchema.get("required") instanceof List<?> r ? r : List.of();
+        Map<String, Object> out = new LinkedHashMap<>();
+        data.forEach((name, value) -> {
+            Map<String, Object> property = asSchema(properties.get(name));
+            if (value == null && !required.contains(name) && rejectsNull(property)) return;
+            out.put(name, omitInside(property, value));
+        });
+        return out;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Object omitInside(Map<String, Object> schema, Object value) {
+        if (schema == null) return value;
+        if (value instanceof Map<?, ?> object) return omitOptionalNulls(schema, (Map<String, Object>) object);
+        Map<String, Object> items = asSchema(schema.get("items"));
+        if (items != null && value instanceof List<?> list) {
+            List<Object> out = new ArrayList<>(list.size());
+            list.forEach(item -> out.add(omitInside(items, item)));
+            return out;
+        }
+        return value;
+    }
+
+    private static boolean rejectsNull(Map<String, Object> schema) {
+        if (schema == null) return false;
+        Object type = schema.get("type");
+        return type instanceof List<?> types ? !types.contains("null") : type != null && !"null".equals(type);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> asSchema(Object node) {
+        return node instanceof Map<?, ?> map ? (Map<String, Object>) map : null;
     }
 
     public record ValidationResult(boolean valid, List<String> errors) {

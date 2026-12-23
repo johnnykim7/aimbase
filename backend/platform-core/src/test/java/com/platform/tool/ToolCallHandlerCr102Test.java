@@ -204,4 +204,24 @@ class ToolCallHandlerCr102Test {
         verify(adapter).chatStream(sent.capture(), any());
         assertThat(sent.getValue().turnTimeout()).isEqualTo(java.time.Duration.ofMinutes(30));
     }
+
+    @Test
+    @DisplayName("CR-257: CLI 스트리밍 답을 모을 때 생각 글은 답에 넣지 않는다")
+    void cliStreamingAnswerExcludesThinking() {
+        when(adapter.getProvider()).thenReturn("anthropic-cli");
+        doAnswer(inv -> {
+            java.util.function.Consumer<com.platform.llm.model.LLMStreamChunk> sink = inv.getArgument(1);
+            sink.accept(com.platform.llm.model.LLMStreamChunk.thinking("r1", "claude-x", "I'm weighing whether to speak.\n\n"));
+            sink.accept(com.platform.llm.model.LLMStreamChunk.text("r1", "claude-x", "{\"raise\":"));
+            sink.accept(com.platform.llm.model.LLMStreamChunk.text("r1", "claude-x", "true}"));
+            return null;
+        }).when(adapter).chatStream(any(), any());
+
+        LLMResponse resp = handler.executeLoop(adapter, "claude-x",
+                List.of(UnifiedMessage.ofText(UnifiedMessage.Role.USER, "말할까요?")),
+                ModelConfig.defaults(), "sess-1", toolRegistry, null, null,
+                workflowContext(), Map.of("type", "object"));
+
+        assertThat(resp.textContent()).isEqualTo("{\"raise\":true}");
+    }
 }
