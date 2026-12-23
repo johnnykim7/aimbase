@@ -1029,7 +1029,8 @@ public class OrchestratorEngine {
             String cleanJson = extractJsonFromText(jsonText);
 
             try {
-                Map<String, Object> data = objectMapper.readValue(cleanJson, Map.class);
+                Map<String, Object> data = SchemaValidator.omitOptionalNulls(
+                        schema, objectMapper.readValue(cleanJson, Map.class));
                 SchemaValidator.ValidationResult result = schemaValidator.validate(schema, data);
 
                 if (result.valid()) {
