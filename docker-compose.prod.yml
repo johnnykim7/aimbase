@@ -438,10 +438,10 @@ services:
       retries: 10
       start_period: 40s
 
-  # bp-office 결정 추출 워크플로우 전용 러너(CR-158). 커넥션 cli-runner-bp-office-001 이 이리로 보낸다.
-  # 러너 등록은 테넌트 DB 단위라 다른 테넌트 러너를 빌려 쓸 수 없어 따로 둔다.
+  # vmr-ai-office(구 bp-office, CR-158) 전용 실행기(CR-256). 연결 cli-runner-vmr-ai-office-*, vmr-ai-office-ai-assistant-*,
+  # vmr-ai-office-conference-* 가 이리로 보낸다. 러너 등록은 테넌트 DB 단위라 다른 테넌트 러너를 빌려 쓸 수 없어 따로 둔다.
   # OAuth 계정, 러너 키는 bidding 과 공유하고 이름, 테넌트, 포트(8302/8303)만 나눈다.
-  aimbase-agent-bp-office:
+  aimbase-agent-vmr-ai-office:
     build:
       context: ./backend
       dockerfile: aimbase-agent/Dockerfile
@@ -452,7 +452,7 @@ services:
       - api
     volumes:
       - ./claude-accounts:/home/appuser/.claude-accounts
-      # CR-212: bp-office GPT 작업용 Codex 계정 폴더. 입찰대행 실행기와 같은 폴더를 붙이고 계정은 하위 폴더로 나눈다
+      # Codex 계정은 하위 폴더 vmr-ai-office 다(CR-256 에 옛 폴더 bp-office 에서 복사)
       - ./codex-accounts:/home/appuser/.codex-accounts
       # CR-217: 소비앱 공용 실행기의 회사 계정 폴더(claude/<회사>, codex/<회사>). 이 실행기에만 붙인다
       - ./company-accounts:/home/appuser/.company-accounts
@@ -466,15 +466,15 @@ services:
       AIMBASE_RUNNER_TURN_TIMEOUT_SECONDS: "600"
       AIMBASE_RUNNER_SERVER_MCP_BASE_URL: "http://aimbase-api:8080"
       AIMBASE_RUNNER_SERVER_MCP_API_KEY: "${BP_OFFICE_SERVER_MCP_API_KEY:?BP_OFFICE_SERVER_MCP_API_KEY 값이 .env 에 없습니다}"
-      AIMBASE_RUNNER_SERVER_MCP_AGENT_ID: "cli-runner-bp-office"
+      AIMBASE_RUNNER_SERVER_MCP_AGENT_ID: "cli-runner-vmr-ai-office"
       SERVER_PORT: "8302"
-      AGENT_NAME: "cli-runner-bp-office"
+      AGENT_NAME: "cli-runner-vmr-ai-office"
       AGENT_AIMBASE_URL: "http://aimbase-api:8080"
       AGENT_API_KEY: "${BP_OFFICE_SERVER_MCP_API_KEY:?BP_OFFICE_SERVER_MCP_API_KEY 값이 .env 에 없습니다}"
       AGENT_TENANT_ID: "bp_office"
       AGENT_MCP_PORT: "8303"
       AGENT_TURN_ENABLED: "false"
-      AGENT_RUNNER_ENDPOINT: "http://aimbase-agent-bp-office:8302"
+      AGENT_RUNNER_ENDPOINT: "http://aimbase-agent-vmr-ai-office:8302"
     healthcheck:
       test: ["CMD-SHELL", "curl -sf http://localhost:8302/v1/health || exit 1"]
       interval: 15s
