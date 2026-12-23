@@ -1044,7 +1044,8 @@ public class ToolCallHandler {
                 eventRecorder.toolResult(runId, stepId, it != null ? it : seq.getAndIncrement(),
                         ob.toolName(), ob.durationMs() != null ? ob.durationMs() : 0L,
                         true, null, out.length(), subRunId, out);
-            } else if (chunk.delta() != null) {
+            } else if (chunk.delta() != null && !"thinking".equals(chunk.type())) {
+                // CR-257: 생각 글은 답이 아니다. 섞이면 응답 형식을 정한 요청이 형식 오류로 다시 호출된다.
                 textBuf.append(chunk.delta());
             }
             if (chunk.done()) {
