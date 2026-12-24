@@ -1,6 +1,6 @@
 # Aimbase REST API 통합 가이드
 
-> **v3.60.0** | 2026-12-24 | Aimbase v8.18.0 기준
+> **v3.61.0** | 2026-12-24 | Aimbase v8.18.0 기준
 
 Swagger만으로는 알 수 없는 시나리오별 흐름, 파라미터 조합, 주의사항을 다룹니다.
 
@@ -2652,7 +2652,7 @@ curl -X POST /api/v1/dev-work-items/W-1/status \
 | 503 | 쓸 수 있는 엔진이 없다. 테넌트에 쓸 수 있는 OpenAI 연결이 없거나(운용 가이드 § 3-1 「키를 서버 환경변수에 두는 LLM 연결」), 맥 엔진이 실패했는데 OpenAI 전환이 꺼져 있다 |
 | 그 밖 4xx, 5xx | OpenAI 가 돌려준 상태와 본문 그대로 |
 
-소비앱이 응답을 기다리는 시간은 글 길이에 맞춘다. 맥 엔진은 400자에 약 50초가 걸리고, 앞 요청이 있으면 그만큼 더 걸린다. 긴 글은 문단 단위로 나눠 보내면 첫 소리를 빨리 받는다.
+소비앱이 응답을 기다리는 시간은 글 길이에 맞춘다. 맥 엔진은 400자에 약 50초가 걸리고, 앞 요청이 있으면 그만큼 더 걸린다. 긴 글은 문단 단위로 나눠 보내면 첫 소리를 빨리 받는다. 화면에서 바로 들려줄 소리는 § 27-3 을 쓴다.
 
 ### 27-1. 목소리 목록 (`speech/voices`) [CR-165]
 
@@ -2732,6 +2732,86 @@ curl -X POST /api/v1/dev-work-items/W-1/status \
 - 일이 없으면 모델을 내려 둔다. 쉬던 뒤의 첫 문장은 모델을 싣는 시간만큼 더 걸린다(CR-167)
 - 조회는 5 ~ 10초 간격이면 된다. Aimbase 가 다시 기동해도 조회가 오면 남은 작업을 이어 만든다
 - 같은 음색, 같은 글은 다시 만들어도 같은 소리다. 끝난 작업은 7일 둔다
+
+### 27-3. 소리를 만드는 대로 받기 (`speech/tts/stream`) [CR-259]
+
+`POST /api/v1/speech/tts/stream`. 소리를 다 만들 때까지 기다리지 않고 만드는 대로 보냅니다. 화면에서 바로 들려줄 때 쓰고, 파일로 저장할 때는 § 27 의 MP3 를 씁니다. 인증, 요청 칸, 목소리와 날짜 읽기, OpenAI 전환은 § 27 과 같습니다.
+
+```bash
+curl -N -X POST $AIMBASE/api/v1/speech/tts/stream \
+  -H "X-API-Key: $KEY" -H "Content-Type: application/json" \
+  -d '{"text": "오늘 출고 물량은 총 5,200건입니다.", "voice": "ko-female-01"}' -o out.pcm
+```
+
+- 200 `audio/pcm;rate=24000;channels=1`. 16비트 정수(리틀 엔디언), 모노, 24,000Hz 이고 파일 머리말이 없습니다. 소리 1초가 48KB 입니다.
+- 나뉘어 오는 조각의 경계가 표본(2바이트) 중간일 수 있습니다. 남은 1바이트는 다음 조각 앞에 붙입니다.
+- 200 전의 오류는 § 27 과 같습니다. 200 뒤에 실패하면 연결이 비정상으로 끊기고, 다른 엔진으로 이어 만들지 않습니다. 받는 코드는 본문을 끝까지 읽다가 난 오류를 실패로 다룹니다.
+- 받는 쪽이 끊으면 소리 만들기도 멈춥니다. 사용자가 멈추면 요청을 끊어 주십시오.
+
+앱에서 지킬 것
+
+1. API 키는 앱의 서버에만 둡니다. 브라우저는 앱 서버를 부르고, 앱 서버가 Aimbase 를 부릅니다.
+2. 앱 서버는 받은 소리를 모으지 않고 바로 전달합니다. 모았다가 보내면 첫 소리가 빨라지지 않습니다. 앞단 nginx 가 있으면 응답 머리글에 `X-Accel-Buffering: no` 를 붙입니다.
+3. 글은 문장 단위로 나눠 차례로 보냅니다. 답이 완성되기 전에 첫 문장부터 읽을 수 있습니다. 맥 음성 엔진은 한 번에 하나만 만들므로 앞 소리를 다 받은 뒤 다음을 요청합니다.
+
+앱 서버에서 전달하기(Node, Express)
+
+```js
+app.post("/my-app/tts", async (req, res) => {
+  const stop = new AbortController();
+  res.on("close", () => stop.abort());            // 브라우저가 끊으면 Aimbase 요청도 끊는다
+  try {
+    const up = await fetch(`${AIMBASE}/api/v1/speech/tts/stream`, {
+      method: "POST",
+      headers: { "X-API-Key": KEY, "Content-Type": "application/json" },
+      body: JSON.stringify({ text: req.body.text, voice: "ko-female-01" }),
+      signal: stop.signal,
+    });
+    if (!up.ok) return res.status(up.status).end();
+    res.set({ "Content-Type": up.headers.get("content-type"), "X-Accel-Buffering": "no" });
+    for await (const part of up.body) res.write(part);
+    res.end();
+  } catch {
+    res.destroy();                                // 도중 실패를 정상 종료로 보이지 않게 한다
+  }
+});
+```
+
+브라우저에서 재생하기
+
+```js
+// ctx: 사용자가 단추를 누른 처리 안에서 만든 new AudioContext({ sampleRate: 24000 })
+async function speak(text, ctx) {
+  const res = await fetch("/my-app/tts", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }),
+  });
+  if (!res.ok) throw new Error(`tts ${res.status}`);
+  const reader = res.body.getReader();
+  let rest = new Uint8Array(0);
+  let at = ctx.currentTime + 0.2;                 // 이어 붙일 시각
+  for (;;) {
+    const { done, value } = await reader.read();  // 도중에 끊기면 여기서 오류가 난다
+    if (done) return;
+    const bytes = new Uint8Array(rest.length + value.length);
+    bytes.set(rest);
+    bytes.set(value, rest.length);
+    const even = bytes.length - (bytes.length % 2);
+    rest = bytes.slice(even);
+    if (!even) continue;
+    const pcm = new Int16Array(bytes.buffer, 0, even / 2);
+    const buffer = ctx.createBuffer(1, pcm.length, 24000);
+    buffer.copyToChannel(Float32Array.from(pcm, (v) => v / 32768), 0);
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(ctx.destination);
+    if (at < ctx.currentTime) at = ctx.currentTime + 0.2;  // 받는 것이 늦어 소리가 끊긴 뒤에는 0.2초 여유를 둔다
+    source.start(at);
+    at += buffer.duration;
+  }
+}
+```
+
+멈출 때는 `fetch` 에 준 신호로 요청을 끊고 `ctx.close()` 로 예약된 소리를 끕니다.
 
 ## 28. 채팅 위젯 대화 기본기 [CR-175]
 
@@ -3327,6 +3407,7 @@ curl -X PUT "$AIMBASE/api/v1/chat/feedback" -H "Authorization: Bearer $WIDGET_TO
  "voice_speech_level": 0.02, "voice_max_utterance_seconds": 60, "voice_idle_end_seconds": 120}
 ```
 
+- `tts_stream_enabled` 가 참이면 위젯이 § 35-2 의 `/chat/tts/stream` 을 씁니다. 없거나 거짓이면 `/chat/tts` 를 씁니다 [CR-259].
 - `voice_chat_enabled` 는 런타임 설정 `widget.voice.enabled` 가 켜져 있고 그 테넌트에 활성 `stt_local` 연결이 있을 때만 참입니다.
 
 ### 35-2. 읽을 소리 (`POST /api/v1/chat/tts`)
@@ -3348,6 +3429,8 @@ curl -X PUT "$AIMBASE/api/v1/chat/feedback" -H "Authorization: Bearer $WIDGET_TO
 | 429 | `tts_rate_limited` | 세션의 분당 요청이 `widget.tts.rate-limit-per-minute` 를 넘음 |
 | 502 | `tts_upstream_error` | OpenAI 가 오류를 돌려줌 |
 | 503 | `tts_unavailable` | 맥 엔진이 실패했는데 OpenAI 전환이 꺼졌거나 쓸 수 있는 OpenAI 연결이 없음 |
+
+**소리를 만드는 대로 받기** (`POST /api/v1/chat/tts/stream`) [CR-259]. 요청, 권한, 제한, 200 전의 오류는 위와 같고, 200 응답은 § 27-3 과 같은 PCM 입니다. 감사 로그 `WIDGET_TTS` 에 첫 소리까지 걸린 시간(`first_audio_ms`)이 더해집니다.
 
 ### 35-3. 음성 대화 입장권 (`POST /api/v1/chat/voice/tickets`)
 
@@ -4107,6 +4190,7 @@ curl -X POST $AIMBASE/api/v1/speech/speaker-embeddings \
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.61.0 | 2026-12-24 | **CR-259 소리를 만드는 대로 받기** (§ 27-3, § 35-1, § 35-2). `POST /speech/tts/stream`, `POST /chat/tts/stream` 추가. PCM 형식, 앱 서버에서 전달하기와 브라우저 재생 예제. 위젯 설정 칸 `tts_stream_enabled`. 기존 MP3 API 는 그대로 |
 | v3.60.0 | 2026-12-24 | **CR-258 조회 위임 여러 개** (§ 44-2, § 44-3). 토큰 발급 칸 `delegations` 추가. `delegation` 은 그대로 쓸 수 있음 |
 | v3.59.1 | 2026-12-18 | **CR-253 후속 회의 첫 발언** (§ 45-1). 회의의 첫 발언이 확정 글에서 늦거나 빠지던 것을 고침. 믿을 수 없는 미확정 글은 보내지 않음. 글의 모양은 그대로임 |
 | v3.59.0 | 2026-12-18 | **CR-255 서버 파일 도구와 작업 폴더** (§ 8, § 20, § 21). 서버 파일 도구, 대화의 `working_directory`, 대화 메타의 `workspaceRef` 는 부르는 회사의 작업 폴더만 받음. 다른 회사 폴더는 400 또는 도구 오류. 서버는 셸 도구 `bash` 를 제공하지 않음 |
