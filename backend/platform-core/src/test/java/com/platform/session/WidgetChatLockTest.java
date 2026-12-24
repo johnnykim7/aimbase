@@ -72,27 +72,27 @@ class WidgetChatLockTest {
         http("office", Map.of("header", "X-Office-Delegation"));
         when(delegations.save(any(), anyLong())).thenReturn("dlg-id");
 
-        String id = lock.delegationForToken(TENANT, "u-1", null, List.of("assist"), "office", "v4lue-0123", true, 1800);
+        String id = lock.delegationForToken(TENANT, "u-1", null, List.of("assist"), one("office", "v4lue-0123"), 1800);
 
         assertThat(id).isEqualTo("dlg-id");
-        verify(delegations).save(new WidgetDelegationStore.Delegation(TENANT, "u-1", "office", "v4lue-0123"), 1800);
+        verify(delegations).save(List.of(new WidgetDelegationStore.Delegation(TENANT, "u-1", "office", "v4lue-0123")), 1800);
     }
 
     @Test
     @DisplayName("TC-CHT-215 위임 칸이 없으면 저장하지 않고 null")
     void noDelegationField() {
-        assertThat(lock.delegationForToken(TENANT, null, null, List.of(), null, null, false, 1800)).isNull();
+        assertThat(lock.delegationForToken(TENANT, null, null, List.of(), List.of(), 1800)).isNull();
         verify(delegations, never()).save(any(), anyLong());
     }
 
     @Test
     @DisplayName("TC-CHT-215 user_ref 없음, share_key 함께, 연결 고정 없음은 400")
     void personAndShareAndPinRequired() {
-        rejects(() -> lock.delegationForToken(TENANT, null, null, List.of("assist"), "office", "v", true, 1800),
+        rejects(() -> lock.delegationForToken(TENANT, null, null, List.of("assist"), one("office", "v"), 1800),
                 WidgetChatLock.USER_REF_INVALID);
-        rejects(() -> lock.delegationForToken(TENANT, "u-1", "case-1", List.of("assist"), "office", "v", true, 1800),
+        rejects(() -> lock.delegationForToken(TENANT, "u-1", "case-1", List.of("assist"), one("office", "v"), 1800),
                 WidgetChatLock.DELEGATION_SHARED);
-        rejects(() -> lock.delegationForToken(TENANT, "u-1", null, List.of(), "office", "v", true, 1800),
+        rejects(() -> lock.delegationForToken(TENANT, "u-1", null, List.of(), one("office", "v"), 1800),
                 WidgetChatLock.DELEGATION_CHAT_CONNECTION);
     }
 
@@ -104,7 +104,7 @@ class WidgetChatLockTest {
         llm("codex", "codex-cli", Map.of("exposed_tools", List.of("http_request")));
         llm("bare", "anthropic", Map.of());
         for (String id : List.of("native", "codex", "bare")) {
-            rejects(() -> lock.delegationForToken(TENANT, "u-1", null, List.of(id), "office", "v", true, 1800),
+            rejects(() -> lock.delegationForToken(TENANT, "u-1", null, List.of(id), one("office", "v"), 1800),
                     WidgetChatLock.DELEGATION_CHAT_CONNECTION);
         }
     }
@@ -118,7 +118,7 @@ class WidgetChatLockTest {
         when(groups.findMemberConnectionIds("grp")).thenReturn(Optional.of(List.of("api", "cli")));
         when(delegations.save(any(), anyLong())).thenReturn("dlg-id");
 
-        assertThat(lock.delegationForToken(TENANT, "u-1", null, List.of("grp"), "office", "v", true, 600)).isEqualTo("dlg-id");
+        assertThat(lock.delegationForToken(TENANT, "u-1", null, List.of("grp"), one("office", "v"), 600)).isEqualTo("dlg-id");
     }
 
     @Test
@@ -129,7 +129,7 @@ class WidgetChatLockTest {
         http("no-header", Map.of("methods", List.of("GET")));
         http("auth-header", Map.of("header", "Authorization"));
         for (String target : List.of("not-http", "no-header", "auth-header", "missing")) {
-            rejects(() -> lock.delegationForToken(TENANT, "u-1", null, List.of("assist"), target, "v", true, 1800),
+            rejects(() -> lock.delegationForToken(TENANT, "u-1", null, List.of("assist"), one(target, "v"), 1800),
                     WidgetChatLock.DELEGATION_CONNECTION);
         }
     }
@@ -140,9 +140,50 @@ class WidgetChatLockTest {
         llm("assist", "anthropic", Map.of("exposed_tools", List.of("http_request")));
         http("office", Map.of("header", "X-Office-Delegation"));
         for (String value : new String[]{"", "값", "a b", "a".repeat(WidgetChatLock.DELEGATION_VALUE_MAX + 1), null}) {
-            rejects(() -> lock.delegationForToken(TENANT, "u-1", null, List.of("assist"), "office", value, true, 1800),
+            rejects(() -> lock.delegationForToken(TENANT, "u-1", null, List.of("assist"), one("office", value), 1800),
                     WidgetChatLock.DELEGATION_VALUE);
         }
+    }
+
+    @Test
+    @DisplayName("TC-CHT-235 위임 여럿은 보낸 순서대로 한 번에 저장한다")
+    void severalDelegationsSavedTogether() {
+        twoTargets();
+        when(delegations.save(any(), anyLong())).thenReturn("dlg-id");
+
+        assertThat(issue(List.of(req("office", "v1"), req("mail", "v2")))).isEqualTo("dlg-id");
+        verify(delegations).save(List.of(new WidgetDelegationStore.Delegation(TENANT, "u-1", "office", "v1"),
+                new WidgetDelegationStore.Delegation(TENANT, "u-1", "mail", "v2")), 1800);
+    }
+
+    @Test
+    @DisplayName("TC-CHT-235 같은 연결 둘, 11개, 한 원소라도 어긋난 목록은 400 이고 저장하지 않는다")
+    void oneBadDelegationRejectsAll() {
+        twoTargets();
+        rejects(() -> issue(List.of(req("office", "v1"), req("office", "v2"))), WidgetChatLock.DELEGATION_DUPLICATE);
+        rejects(() -> issue(java.util.Collections.nCopies(11, req("office", "v1"))), WidgetChatLock.DELEGATION_COUNT);
+        rejects(() -> issue(List.of(req("office", "v1"), req("mail", "값"))), WidgetChatLock.DELEGATION_VALUE);
+        rejects(() -> issue(List.of(req("office", "v1"), req("assist", "v2"))), WidgetChatLock.DELEGATION_CONNECTION);
+        rejects(() -> issue(java.util.Arrays.asList(req("office", "v1"), null)), WidgetChatLock.DELEGATION_CONNECTION);
+        verify(delegations, never()).save(any(), anyLong());
+    }
+
+    private void twoTargets() {
+        llm("assist", "anthropic", Map.of("exposed_tools", List.of("http_request")));
+        http("office", Map.of("header", "X-Office-Delegation"));
+        http("mail", Map.of("header", "X-Conference-Delegation"));
+    }
+
+    private String issue(List<WidgetChatLock.RequestedDelegation> requested) {
+        return lock.delegationForToken(TENANT, "u-1", null, List.of("assist"), requested, 1800);
+    }
+
+    private static WidgetChatLock.RequestedDelegation req(String connectionId, String value) {
+        return new WidgetChatLock.RequestedDelegation(connectionId, value);
+    }
+
+    private static List<WidgetChatLock.RequestedDelegation> one(String connectionId, String value) {
+        return List.of(req(connectionId, value));
     }
 
     @Test
