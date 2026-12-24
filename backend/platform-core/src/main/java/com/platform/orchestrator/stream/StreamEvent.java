@@ -101,4 +101,13 @@ public sealed interface StreamEvent {
      * 승인 관문은 그것으로 연결이 끊긴 것을 안다.
      */
     record KeepAlive(java.util.concurrent.atomic.AtomicBoolean lost) implements StreamEvent {}
+
+    /** CR-260 PRD-714: 검증을 통과한 정형 응답. Done 바로 앞에 한 번 온다. */
+    record StructuredResult(String schema, Map<String, Object> data) implements StreamEvent {}
+
+    /**
+     * CR-260 PRD-714: 정형 응답 검증 실패(BIZ-392). StructuredResult 대신 Done 바로 앞에 한 번 온다.
+     * code 는 structured_missing, structured_incomplete, structured_invalid.
+     */
+    record StructuredError(String code, String message, List<String> errors) implements StreamEvent {}
 }
