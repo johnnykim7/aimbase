@@ -1,6 +1,6 @@
 # T3-2. API 설계서
 
-> 설계 버전: 7.55 | 최종 수정: 2026-12-18 | 관련 CR: CR-009, CR-010, CR-011, CR-012, CR-014, CR-015, CR-016, CR-017, CR-018, CR-019, CR-021, CR-025, CR-029, CR-031, CR-032, CR-033, CR-035, CR-036, CR-038, CR-147, CR-149, CR-150, CR-154, CR-156, CR-161, CR-164, CR-165, CR-166, CR-167, CR-168, CR-169, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-194, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192, CR-210, CR-212, CR-213, CR-215, CR-217, CR-218, CR-220, CR-219, CR-199, CR-230, CR-233, CR-237, CR-241, CR-245, CR-247, CR-248, CR-250, CR-253, CR-254
+> 설계 버전: 7.56 | 최종 수정: 2026-12-24 | 관련 CR: CR-009, CR-010, CR-011, CR-012, CR-014, CR-015, CR-016, CR-017, CR-018, CR-019, CR-021, CR-025, CR-029, CR-031, CR-032, CR-033, CR-035, CR-036, CR-038, CR-147, CR-149, CR-150, CR-154, CR-156, CR-161, CR-164, CR-165, CR-166, CR-167, CR-168, CR-169, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-194, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192, CR-210, CR-212, CR-213, CR-215, CR-217, CR-218, CR-220, CR-219, CR-199, CR-230, CR-233, CR-237, CR-241, CR-245, CR-247, CR-248, CR-250, CR-253, CR-254, CR-258
 > DEF-001 반영: 모든 POST/PUT 엔드포인트에 요청 스키마(필수/선택 필드, 타입, 예시) 명시
 
 > **프로젝트**: Aimbase
@@ -4571,6 +4571,7 @@ api(ADMIN, SUPER_ADMIN, 테넌트 키):
 | delegation | object | 선택 | 조회 위임(BIZ-345) |
 | delegation.connection_id | string | 필수 | 위임 대상 HTTP 연결 ID |
 | delegation.value | string | 필수 | 위임 값. 보이는 ASCII 글자만, 512자 이하 |
+| delegations | object[] | 선택 | 조회 위임 여러 개(BIZ-378, CR-258). 원소는 `delegation` 과 같은 두 칸. `delegation` 과 함께 보내면 합쳐 쓰고 합쳐서 10개 이하 |
 
 | 상태 | 코드 | 경우 |
 |---|---|---|
@@ -4580,6 +4581,10 @@ api(ADMIN, SUPER_ADMIN, 테넌트 키):
 | 400 | `widget_token_invalid:delegation_chat_connection` | `connection_ids` 가 없거나, 고정 연결이 API 연결도 `AIMBASE` Claude CLI 연결도 아니거나, `exposed_tools` 가 빔 |
 | 400 | `widget_token_invalid:delegation_connection` | 대상이 이 테넌트의 HTTP 연결이 아니거나 `delegation.header` 가 없거나 막힌 이름 |
 | 400 | `widget_token_invalid:delegation_value` | 값이 비었거나, 보이는 ASCII 밖 글자, 512자 초과 |
+| 400 | `widget_token_invalid:delegation_duplicate` | 합친 목록에 같은 `connection_id` 가 둘(CR-258) |
+| 400 | `widget_token_invalid:delegation_count` | 합친 목록이 10개 초과(CR-258) |
+
+`delegation` 으로 시작하는 오류는 합친 목록의 원소 하나라도 해당하면 나고, 그때 토큰을 발급하지 않는다.
 
 ### 대화 요청 [PRD-691, PRD-693]
 
@@ -4595,7 +4600,7 @@ api(ADMIN, SUPER_ADMIN, 테넌트 키):
 
 ### http_request 도구 [PRD-692, PRD-693]
 
-입력은 그대로다. 위임 대상 연결(config `delegation` 이 있는 HTTP 연결)을 부르면 서버가 위임 값을 싣고 AI 가 쓴 같은 이름 머리글, Authorization, Proxy-Authorization, Cookie 를 버린다(BIZ-348). 도구 오류를 셋 더한다.
+입력은 그대로다. 위임이 여럿이면 부른 연결의 값만 싣는다(CR-258). 위임 대상 연결(config `delegation` 이 있는 HTTP 연결)을 부르면 서버가 위임 값을 싣고 AI 가 쓴 같은 이름 머리글, Authorization, Proxy-Authorization, Cookie 를 버린다(BIZ-348). 도구 오류를 셋 더한다.
 
 | 오류 | 경우 |
 |---|---|
