@@ -8,9 +8,11 @@ Aimbase TTS Mac Sidecar (CR-165) - 복제 목소리 음성 합성 (Qwen3-TTS, ML
   TTS_MODEL            mlx-audio 모델 (기본 mlx-community/Qwen3-TTS-12Hz-1.7B-Base-bf16)
   TTS_VOICES_DIR       목소리 폴더 (기본 ../voices). 목소리 하나가 폴더 하나(voice.json, ref.wav)
   TTS_MAX_CHUNK_CHARS  한 번에 만드는 글 길이 상한 (기본 200)
+  TTS_STREAM_INTERVAL_SECONDS  이어 보내기에서 한 번에 내보내는 소리 길이 (기본 0.4초, CR-259)
   TTS_SPEED_MIN/MAX    speed 범위 (기본 0.5 ~ 2.0, ffmpeg atempo 한 단으로 되는 범위)
 """
 
+import asyncio
 import hmac
 import io
 import json
@@ -26,9 +28,11 @@ from pathlib import Path
 
 import numpy as np
 import soundfile as sf
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel
+
+from streaming import JobResponse, StreamJob
 
 logging.basicConfig(
     level=logging.INFO,
@@ -50,6 +54,9 @@ MAX_CHUNK_CHARS = int(os.getenv("TTS_MAX_CHUNK_CHARS", "200"))
 SPEED_MIN = float(os.getenv("TTS_SPEED_MIN", "0.5"))
 SPEED_MAX = float(os.getenv("TTS_SPEED_MAX", "2.0"))
 NORMAL_SPEED = 1.0
+STREAM_INTERVAL_SECONDS = float(os.getenv("TTS_STREAM_INTERVAL_SECONDS", "0.4"))
+# 첫 소리를 기다리는 동안 상대가 끊었는지 보는 간격(초)
+DISCONNECT_POLL_SECONDS = 0.2
 
 
 @dataclass(frozen=True)
@@ -166,12 +173,12 @@ class QwenEngine:
             log.info("모델 올림: %s (%.1fs)", self.repo, time.time() - started)
             keep_resident()
 
-    def generate(self, text: str, voice: Voice) -> np.ndarray:
+    def _results(self, text: str, voice: Voice, **options):
         import mlx.core as mx
 
         # 묶음마다 씨앗을 다시 둔다. 같은 글은 앞 묶음과 상관없이 같은 소리가 난다.
         mx.random.seed(voice.seed)
-        results = self.model.generate(
+        return self.model.generate(
             text=text,
             ref_audio=voice.ref_audio,
             ref_text=voice.ref_text,
@@ -180,7 +187,16 @@ class QwenEngine:
             top_k=voice.top_k,
             top_p=voice.top_p,
             repetition_penalty=voice.repetition_penalty,
+            **options,
         )
+
+    def generate_stream(self, text: str, voice: Voice):
+        """만드는 대로 소리 조각을 낸다(CR-259)."""
+        for r in self._results(text, voice, stream=True, streaming_interval=STREAM_INTERVAL_SECONDS):
+            yield np.array(r.audio).reshape(-1)
+
+    def generate(self, text: str, voice: Voice) -> np.ndarray:
+        results = self._results(text, voice)
         audio = [np.array(r.audio) for r in results]
         if not audio:
             raise RuntimeError("엔진이 소리를 만들지 않았다(첫 걸음에 끝). 목소리 견본을 확인할 것")
@@ -248,8 +264,7 @@ def health():
     }
 
 
-@app.post("/synthesize")
-def synthesize(req: SynthesizeRequest, x_api_key: str | None = Header(default=None)):
+def _check(req: SynthesizeRequest, x_api_key: str | None) -> tuple[str, Voice]:
     _require_api_key(x_api_key)
     text = req.text.strip()
     if not text:
@@ -259,7 +274,42 @@ def synthesize(req: SynthesizeRequest, x_api_key: str | None = Header(default=No
     voice = VOICES.get(req.voice)
     if voice is None:
         raise HTTPException(status_code=404, detail=f"unknown voice: {req.voice}")
+    return text, voice
 
+
+@app.post("/synthesize/stream")
+async def synthesize_stream(req: SynthesizeRequest, request: Request, x_api_key: str | None = Header(default=None)):
+    """소리를 만드는 대로 PCM 으로 보낸다(CR-259). 첫 소리가 나온 뒤에 200 을 보내 부르는 쪽이 전환할 수 있게 한다."""
+    text, voice = _check(req, x_api_key)
+    chunks = split_text(text, MAX_CHUNK_CHARS)
+
+    def make():
+        engine.ensure_loaded()
+        for c in chunks:
+            yield from engine.generate_stream(c, voice)
+
+    job = StreamJob(_generate_lock, make, lambda: engine.sample_rate, req.speed, f"voice={voice.id}, {len(text)}자")
+    job.start()
+    pending = asyncio.ensure_future(job.next())
+    try:
+        while not (await asyncio.wait({pending}, timeout=DISCONNECT_POLL_SECONDS))[0]:
+            if await request.is_disconnected():
+                job.cancel()
+                return Response(status_code=499)
+        first = pending.result()
+    except asyncio.CancelledError:
+        job.cancel()
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"generation failed: {e}") from e
+    finally:
+        pending.cancel()
+    return JobResponse(job, first, f"audio/pcm;rate={engine.sample_rate};channels=1")
+
+
+@app.post("/synthesize")
+def synthesize(req: SynthesizeRequest, x_api_key: str | None = Header(default=None)):
+    text, voice = _check(req, x_api_key)
     chunks = split_text(text, MAX_CHUNK_CHARS)
     try:
         with _generate_lock:

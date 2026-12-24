@@ -1,0 +1,2 @@
+import{d as a,e as b}from"./chunk-B3RZIG4Q.js";import"./chunk-HZEIQPRO.js";import"./chunk-Y4PCVSQ3.js";import"./chunk-QBDK6E7H.js";import"./chunk-5IV3NQOF.js";export{a as AimbaseChatElement,b as defineAimbaseChat};
+//# sourceMappingURL=web-component-LXX2KUNQ.js.map

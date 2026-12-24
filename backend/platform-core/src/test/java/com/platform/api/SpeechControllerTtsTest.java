@@ -9,6 +9,7 @@ import com.platform.speech.LocalTtsService;
 import com.platform.speech.OpenAiTtsService;
 import com.platform.speech.SpeechService;
 import com.platform.speech.TtsServiceRouter;
+import com.platform.speech.TtsStreamRelay;
 import com.platform.speech.TtsVoiceCatalog;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
@@ -68,7 +69,7 @@ class SpeechControllerTtsTest {
         TtsVoiceCatalog catalog = new TtsVoiceCatalog(settings);
         TtsServiceRouter router = new TtsServiceRouter(new LocalTtsService(connectionRepository, new com.platform.speech.MacServerTls()),
                 new OpenAiTtsService(connectionRepository, objectMapper, url), catalog, settings);
-        controller = new SpeechController(speechService, router, catalog);
+        controller = new SpeechController(speechService, router, catalog, new TtsStreamRelay(settings));
     }
 
     @AfterEach
