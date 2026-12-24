@@ -54,6 +54,23 @@ class JwtAuthenticationFilterWidgetTest {
     }
 
     @Test
+    void downstreamFailure_propagatesAndRunsOnce() throws Exception {
+        String widget = jwtProvider.generateWidgetToken(
+                "tenant-abc", "rescue", "user-1", List.of("chat:tts"), "https://oms.com", 60L);
+        String access = jwtProvider.generateImpersonationToken("admin-1", "a@local", "tenant-abc", 60_000L);
+        for (String token : List.of(widget, access)) {
+            FilterChain failing = org.mockito.Mockito.mock(FilterChain.class);
+            org.mockito.Mockito.doThrow(new IllegalStateException("controller")).when(failing).doFilter(request, response);
+            when(request.getHeader("Authorization")).thenReturn("Bearer " + token);
+
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> filter.doFilter(request, response, failing))
+                    .hasMessage("controller");
+
+            verify(failing).doFilter(request, response);
+        }
+    }
+
+    @Test
     void widgetToken_authenticatesWithScopeAuthorities() throws Exception {
         String token = jwtProvider.generateWidgetToken(
                 "tenant-abc", "rescue", "user-1",

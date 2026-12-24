@@ -1,6 +1,6 @@
 # Aimbase 운용 가이드
 
-> **v3.66.2** | 2026-12-24 | Aimbase v8.18.0 기준
+> **v3.67.0** | 2026-12-24 | Aimbase v8.18.0 기준
 
 Aimbase 플랫폼을 운영하기 위한 관리자 가이드입니다.
 소비앱 연동은 [aimbase-api-guide.md](aimbase-api-guide.md)를 참조하세요.
@@ -712,6 +712,7 @@ bp-office 가 법무 지식 자료를 넣고 찾을 수 있게 운영 chaws 에 
 | `tts.fallback-to-openai` | `true` | `false` 면 맥 엔진이 실패할 때 503. OpenAI 비용을 막아야 할 때 쓴다 |
 | `tts.voices` | 목소리 하나(`ko-female-01`) | 목소리 목록 JSON 배열. `id`, `name`, `description`, `openai_voice`, `default` |
 | `tts.speed-min`, `tts.speed-max` | 0.5, 2.0 | 목록 목소리 speed 범위. 밖이면 400 |
+| `tts.stream-stall-seconds` | 10 | 소리를 만드는 대로 보내는 도중 다음 소리를 기다리는 초. 넘으면 연결을 끊는다(CR-259) |
 
 ```bash
 psql -U platform -h localhost -p 5432 -d aimbase_master -c "
@@ -719,6 +720,12 @@ SELECT config_key, config_value FROM global_config WHERE config_key LIKE 'tts.%'
 ```
 
 설정은 5분 캐시 뒤 반영된다. 관리 화면의 설정 목록에는 나오지 않으므로 psql 로 고친다.
+
+**소리를 만드는 대로 보내기** [CR-259]. 엔진의 `POST /synthesize/stream` 을 API `speech/tts/stream`, `chat/tts/stream` 이 씁니다(API 가이드 § 27-3, § 35-2).
+
+1. 맥 음성 엔진을 먼저 교체하고 api 를 반영합니다. 순서가 바뀌면 엔진에 새 주소가 없어(404) 만드는 대로 받는 요청이 모두 OpenAI 로 전환됩니다.
+2. 교체하는 동안 엔진이 잠시 멈춥니다. 그 맥을 쓰는 모든 서버의 음성 합성에 영향이 있고, 그동안의 요청은 OpenAI 전환 규칙을 따릅니다.
+3. 반영을 확인한 뒤 `widget.tts.stream-enabled` 를 켭니다(§ 2-20). 문제가 있으면 끄는 것으로 되돌립니다.
 
 **목소리 바꾸기, 늘리기**:
 
@@ -1047,6 +1054,7 @@ location = /api/v1/chat/voice/stream {
 | `widget.tts.max-chars` | 300 | 한 요청 글자 수 상한. 위젯이 응답을 이 길이 이하 조각으로 나눈다 |
 | `widget.tts.rate-limit-per-minute` | 60 | 세션의 분당 읽기 요청 수 |
 | `widget.tts.local-timeout-seconds` | 20 | 맥 엔진을 기다리는 시간. 넘으면 OpenAI 로 전환 |
+| `widget.tts.stream-enabled` | false | 위젯이 소리를 만드는 대로 받을지. 맥 음성 엔진과 api 를 반영한 뒤 켠다(§ 2-11). 끄면 한 조각을 다 만든 뒤 받는 방식으로 돌아간다(CR-259) |
 | `widget.voice.enabled` | true | 음성 대화 사용 |
 | `widget.voice.ticket-ttl-seconds` | 30 | 입장권 유효 시간 |
 | `widget.voice.max-concurrent-streams` | 3 | 동시에 열 수 있는 음성 중계 수(맥 받아쓰기 서버 하나가 감당하는 수) |
@@ -2737,6 +2745,7 @@ psql -U platform -h localhost -p 5432 aimbase_master \
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.67.0 | 2026-12-24 | **CR-259 소리를 만드는 대로 보내기** (§ 2-11, § 2-20). 맥 음성 엔진과 api 의 반영 순서, 설정 `widget.tts.stream-enabled`(처음 값 꺼짐), `tts.stream-stall-seconds`(마스터 V103) |
 | v3.66.2 | 2026-12-24 | **CR-258 조회 위임 여러 개** (§ 2-26). 앱마다 위임 대상 연결을 두고 한 토큰에 함께 보냄 |
 | v3.66.1 | 2026-12-21 | **CR-256 개발기 옛 이름 삭제** (§ 2-28). 59 옛 연결, 묶음, 공용 실행기 지정 삭제와 작업 정의 비활성, 개발기 배포 대상에서 옛 실행기 제외 |
 | v3.66.0 | 2026-12-21 | **CR-256 실행기와 연결 이름 vmr 로 변경** (§ 2-28). 실행기 `aimbase-agent-vmr-ai-office`(`cli-runner-vmr-ai-office`), bootstrap 대상 `vmr-ai-office` 와 단계 `assistant`, `copy-accounts`, 옛 실행기와 같이 두는 순서 |

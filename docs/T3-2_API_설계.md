@@ -1,6 +1,6 @@
 # T3-2. API 설계서
 
-> 설계 버전: 7.56 | 최종 수정: 2026-12-24 | 관련 CR: CR-009, CR-010, CR-011, CR-012, CR-014, CR-015, CR-016, CR-017, CR-018, CR-019, CR-021, CR-025, CR-029, CR-031, CR-032, CR-033, CR-035, CR-036, CR-038, CR-147, CR-149, CR-150, CR-154, CR-156, CR-161, CR-164, CR-165, CR-166, CR-167, CR-168, CR-169, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-194, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192, CR-210, CR-212, CR-213, CR-215, CR-217, CR-218, CR-220, CR-219, CR-199, CR-230, CR-233, CR-237, CR-241, CR-245, CR-247, CR-248, CR-250, CR-253, CR-254, CR-258
+> 설계 버전: 7.57 | 최종 수정: 2026-12-24 | 관련 CR: CR-009, CR-010, CR-011, CR-012, CR-014, CR-015, CR-016, CR-017, CR-018, CR-019, CR-021, CR-025, CR-029, CR-031, CR-032, CR-033, CR-035, CR-036, CR-038, CR-147, CR-149, CR-150, CR-154, CR-156, CR-161, CR-164, CR-165, CR-166, CR-167, CR-168, CR-169, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-194, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192, CR-210, CR-212, CR-213, CR-215, CR-217, CR-218, CR-220, CR-219, CR-199, CR-230, CR-233, CR-237, CR-241, CR-245, CR-247, CR-248, CR-250, CR-253, CR-254, CR-258, CR-259
 > DEF-001 반영: 모든 POST/PUT 엔드포인트에 요청 스키마(필수/선택 필드, 타입, 예시) 명시
 
 > **프로젝트**: Aimbase
@@ -1899,6 +1899,7 @@ PY-019(독성 분류 강화)는 기존 `validate_output` 도구 내부 로직 �
 | 메서드 | 경로 | 설명 | 인증 |
 |--------|------|------|------|
 | POST | `/speech/tts` | Text-to-Speech 변환 | 🔒 |
+| POST | `/speech/tts/stream` | Text-to-Speech 변환, 소리를 만드는 대로 보냄 [CR-259] | 🔒 |
 | POST | `/speech/stt` | Speech-to-Text 변환 | 🔒 |
 | GET | `/speech/voices` | 음성 합성 목소리 목록 [CR-165] | 🔒 |
 
@@ -1928,6 +1929,18 @@ PY-019(독성 분류 강화)는 기존 `validate_output` 도구 내부 로직 �
 | 400 | 빈 글, 목록 길 speed 범위 밖 |
 | 503 | 맥 엔진 실패에 OpenAI 전환 꺼짐, 또는 쓸 수 있는 OpenAI 연결이 없다 |
 | 그 밖 | OpenAI 가 돌려준 상태와 본문 그대로 |
+
+### POST `/speech/tts/stream` 🔒 [PRD-711, v7.57, CR-259]
+
+요청 본문, 목소리 고르기, 글 바꾸기는 `/speech/tts` 와 같다. `Accept` 는 보지 않는다.
+
+**응답**: 200, `Content-Type: audio/pcm;rate=24000;channels=1`(BIZ-385), `X-Aimbase-TTS-Engine: local | openai`, `X-Accel-Buffering: no`, `Cache-Control: no-store`. 본문은 나뉘어 오는 PCM 이고 조각 경계가 표본 중간일 수 있다.
+
+- 첫 소리가 온 뒤에 200 을 보낸다. 그 전의 실패는 `/speech/tts` 와 같은 상태로 답한다
+- 200 뒤의 실패(엔진 끊김, `tts.stream-stall-seconds` 초과)는 본문을 끝맺지 않고 연결을 끊는다(BIZ-386)
+- 받는 쪽이 끊으면 엔진 연결도 끊는다(BIZ-387)
+
+맥 음성 엔진 `POST /synthesize/stream` [PRD-710]: 본문 `{text, voice, speed}`, 머리글 `X-Api-Key`. 응답 형식은 위와 같다. 400, 401, 404 는 `/synthesize` 와 같고, 첫 소리 전 실패는 500 이다.
 
 ### GET `/speech/voices` 🔒 [PRD-359, v7.2, CR-165]
 
@@ -3639,6 +3652,7 @@ BLOCK 은 `turn_id`, `index`, `lang` 이 차고 `name` 이 비어 있다. 판의
 | 메서드 | 경로 | 설명 | 인증 |
 |--------|------|------|------|
 | POST | `/chat/tts` | 답 읽어 주기 소리 | 위젯 토큰 `chat:tts` 또는 로그인 |
+| POST | `/chat/tts/stream` | 답 읽어 주기 소리를 만드는 대로 보냄 [CR-259] | 위젯 토큰 `chat:tts` 또는 로그인 |
 | POST | `/chat/voice/tickets` | 음성 대화 입장권 | 위젯 토큰 `chat:voice` 또는 로그인 |
 | GET(웹소켓) | `/chat/voice/stream?ticket=` | 실시간 받아쓰기 중계 | 입장권(로그인 검사, 테넌트 머리글 검사 없음) |
 
@@ -3657,6 +3671,12 @@ BLOCK 은 `turn_id`, `index`, `lang` 이 차고 `name` 이 비어 있다. 판의
 | 429 | `tts_rate_limited` | 세션 분당 요청 초과 |
 | 503 | `tts_unavailable` | 맥 엔진 실패에 전환 꺼짐, 쓸 수 있는 OpenAI 연결 없음 |
 | 502 | `tts_upstream_error` | OpenAI 오류 |
+
+### POST `/chat/tts/stream` [PRD-712, v7.57, CR-259]
+
+요청 본문, 권한, 제한, 200 전의 오류는 `/chat/tts` 와 같다. 200 응답과 그 뒤의 끊김은 `/speech/tts/stream` 과 같다. 맥 엔진의 첫 소리를 `widget.tts.local-timeout-seconds` 까지 기다린다.
+
+`GET /chat/widget-settings` 응답에 `tts_stream_enabled`(boolean)를 더한다. `widget.tts.enabled` 와 `widget.tts.stream-enabled` 가 모두 켜져 있을 때만 true 다(BIZ-388).
 
 ### POST `/chat/voice/tickets` [PRD-582]
 
