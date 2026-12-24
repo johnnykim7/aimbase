@@ -133,6 +133,9 @@ platform:
   orchestrator:
     max-tool-iterations: ${PLATFORM_MAX_TOOL_ITERATIONS:30}
     default-max-tokens: ${PLATFORM_DEFAULT_MAX_TOKENS:16000}
+  # CR-260: 같은 대화의 새 질문이 앞 답이 멈추기를 기다리는 상한(ms). 넘으면 실행기에서 순서를 기다린다(BIZ-393)
+  chat:
+    takeover-wait-ms: ${PLATFORM_CHAT_TAKEOVER_WAIT_MS:15000}
   # ─── CR-071 Phase 1: platform.llm.anthropic-cli 블록 삭제 (in-process Worker 풀 제거) ─────
   # Phase 4 ClaudeCliAdapter 는 connection.config + AgentRegistry 로 Runner 라우팅.
   # ─── CR-106: Runner HTTP 요청 타임아웃 설정화 (장기 AGENT_CALL 대응) ─────
