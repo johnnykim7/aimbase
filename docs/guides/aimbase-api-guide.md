@@ -1,6 +1,6 @@
 # Aimbase REST API 통합 가이드
 
-> **v3.61.0** | 2026-12-24 | Aimbase v8.18.0 기준
+> **v3.62.0** | 2026-12-24 | Aimbase v8.18.0 기준
 
 Swagger만으로는 알 수 없는 시나리오별 흐름, 파라미터 조합, 주의사항을 다룹니다.
 
@@ -1625,6 +1625,46 @@ data: {"done": true, "citations": [...], "rag_used": true}
 citations 가 비어 있거나 RAG 미사용 시 해당 필드는 생략(JSON_INCLUDE_NON_NULL).
 
 CR-175 부터 `done` 에 답 번호 `turn_id`, 묶음 첫 순번 `turn_seq`, 답한 모델 `model` 이 더 붙습니다. 다시 생성, 질문 수정, 응답 평가, 후속 질문은 § 28.
+
+#### 17-4-1. 정형 응답을 만드는 대로 받기 [CR-260]
+
+`stream: true` 와 `response_format` 을 함께 보내면 JSON 글을 만드는 대로 받고, 끝에 검증한 객체를 한 번 더 받습니다.
+
+```json
+{"messages": [{"role": "user", "content": "..."}], "stream": true, "session_id": "meeting-1",
+ "response_format": {"type": "json_schema", "schema": {"title": "reply", "type": "object",
+   "properties": {"speech": {"type": "string"}, "note": {"type": "string"}}, "required": ["speech"]}}}
+```
+
+```
+event: delta
+data: {"delta": "{\"speech\": \"안녕"}
+
+event: delta
+data: {"delta": "하세요\"}"}
+
+event: structured
+data: {"type": "structured", "schema": "reply", "data": {"speech": "안녕하세요"}}
+
+event: done
+data: {"done": true, "turn_id": "...", "turn_seq": 3, "model": "..."}
+```
+
+- `delta` 를 모두 이으면 JSON 객체 하나의 글입니다. 도구 전후의 설명, 코드 블록 표시, 객체 뒤의 글은 오지 않습니다. `thinking`, `tool_use_start`, `tool_result` 는 따로 옵니다.
+- `structured` 는 검증을 통과하면 `done` 바로 앞에 한 번 옵니다. `schema` 는 스키마의 `title` 이고 없으면 `inline` 입니다. 선택 항목의 값이 null 이면 `data` 에서 빠집니다. `delta` 글에는 있을 수 있습니다.
+- 검증에 실패하면 `structured` 대신 `structured_error` 가 옵니다. 다시 만들지 않습니다. `stream: false` 는 지금처럼 최대 2회 다시 만듭니다.
+
+| `structured_error` 의 `code` | 뜻 |
+|---|---|
+| `structured_missing` | 답에 스키마에 맞는 JSON 객체가 없음. `delta` 가 한 번도 오지 않음 |
+| `structured_incomplete` | 객체가 끝나지 않았거나 JSON 으로 읽을 수 없음 |
+| `structured_invalid` | 스키마에 맞지 않음. `errors` 에 이유 |
+
+- 없는 `schema_ref` 를 보내면 스트림을 열지 않고 400 으로 답합니다.
+- 중지된 답에는 `structured` 도 `structured_error` 도 오지 않고 `done` 만 옵니다. 연결 실패는 `done` 없이 스트림이 끊깁니다.
+- 받는 쪽이 연결을 끊으면 답을 멈춥니다. 끊긴 것은 다음 이벤트를 보낼 때 알게 됩니다. 도구를 쓰는 중에 바로 멈추려면 `POST /chat/{sessionId}/abort` 를 부르거나 같은 `session_id` 로 다음 질문을 보냅니다.
+
+**같은 대화의 새 질문** (형식이 없는 스트림도 같음): 같은 `session_id` 로 새 스트림을 열면 앞 답을 멈추고, 앞 답이 끝난 뒤 새 질문의 답을 만듭니다. 멈춘 질문과 그때까지의 답은 `[중단됨]` 표시로 대화 기록에 남습니다. 답을 시작하기 전에 멈춘 질문은 모델이 기억하지 못하므로, 이어서 물을 때 그 내용을 함께 보내세요.
 
 ### 17-5. 청크 원문 조회 — `GET /api/v1/knowledge-sources/{sourceId}/chunks/{chunkId}`
 
@@ -4190,6 +4230,7 @@ curl -X POST $AIMBASE/api/v1/speech/speaker-embeddings \
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.62.0 | 2026-12-24 | **CR-260 정형 응답을 만드는 대로 받기** (§ 17-4-1). `stream: true` 와 `response_format` 을 함께 보낼 수 있음. 이벤트 `structured`, `structured_error` 추가. 같은 대화의 새 질문이 도구를 쓰는 중인 앞 답도 멈춤 |
 | v3.61.0 | 2026-12-24 | **CR-259 소리를 만드는 대로 받기** (§ 27-3, § 35-1, § 35-2). `POST /speech/tts/stream`, `POST /chat/tts/stream` 추가. PCM 형식, 앱 서버에서 전달하기와 브라우저 재생 예제. 위젯 설정 칸 `tts_stream_enabled`. 기존 MP3 API 는 그대로 |
 | v3.60.0 | 2026-12-24 | **CR-258 조회 위임 여러 개** (§ 44-2, § 44-3). 토큰 발급 칸 `delegations` 추가. `delegation` 은 그대로 쓸 수 있음 |
 | v3.59.1 | 2026-12-18 | **CR-253 후속 회의 첫 발언** (§ 45-1). 회의의 첫 발언이 확정 글에서 늦거나 빠지던 것을 고침. 믿을 수 없는 미확정 글은 보내지 않음. 글의 모양은 그대로임 |

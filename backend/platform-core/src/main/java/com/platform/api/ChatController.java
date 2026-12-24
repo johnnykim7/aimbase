@@ -347,7 +347,7 @@ public class ChatController {
             final java.util.concurrent.atomic.AtomicReference<java.util.concurrent.atomic.AtomicBoolean> cancelToken =
                     new java.util.concurrent.atomic.AtomicReference<>();
 
-            // CR-260: 정형 응답은 받는 쪽이 끊으면 답을 멈춘다(BIZ-394). 형식이 없는 스트림은 끝까지 만들어 기록에 남긴다.
+            // CR-260: 정형 응답은 받는 쪽이 끊으면 답을 멈춘다(BIZ-394).
             final ChatRequest.ResponseFormat format = chatRequest.responseFormat();
             final boolean structured = format != null && ((format.schemaRef() != null && !format.schemaRef().isBlank())
                     || (format.schema() != null && !format.schema().isEmpty()));
