@@ -1,6 +1,6 @@
 # T3-2. API 설계서
 
-> 설계 버전: 7.57 | 최종 수정: 2026-12-24 | 관련 CR: CR-009, CR-010, CR-011, CR-012, CR-014, CR-015, CR-016, CR-017, CR-018, CR-019, CR-021, CR-025, CR-029, CR-031, CR-032, CR-033, CR-035, CR-036, CR-038, CR-147, CR-149, CR-150, CR-154, CR-156, CR-161, CR-164, CR-165, CR-166, CR-167, CR-168, CR-169, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-194, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192, CR-210, CR-212, CR-213, CR-215, CR-217, CR-218, CR-220, CR-219, CR-199, CR-230, CR-233, CR-237, CR-241, CR-245, CR-247, CR-248, CR-250, CR-253, CR-254, CR-258, CR-259
+> 설계 버전: 7.58 | 최종 수정: 2026-12-24 | 관련 CR: CR-009, CR-010, CR-011, CR-012, CR-014, CR-015, CR-016, CR-017, CR-018, CR-019, CR-021, CR-025, CR-029, CR-031, CR-032, CR-033, CR-035, CR-036, CR-038, CR-147, CR-149, CR-150, CR-154, CR-156, CR-161, CR-164, CR-165, CR-166, CR-167, CR-168, CR-169, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-194, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192, CR-210, CR-212, CR-213, CR-215, CR-217, CR-218, CR-220, CR-219, CR-199, CR-230, CR-233, CR-237, CR-241, CR-245, CR-247, CR-248, CR-250, CR-253, CR-254, CR-258, CR-259, CR-260
 > DEF-001 반영: 모든 POST/PUT 엔드포인트에 요청 스키마(필수/선택 필드, 타입, 예시) 명시
 
 > **프로젝트**: Aimbase
@@ -63,6 +63,19 @@
 
 **동시성 정책 (옵션 B 자동 abort)**:
 동일 sessionId로 새 `POST /chat/completions` 요청이 들어오면 서버가 자동으로 이전 스트림을 abort 후 새 요청을 처리한다(ChatGPT/Claude.ai 표준). FE는 `/abort`를 명시 호출하지 않아도 끼어들기가 자연스럽게 동작한다.
+
+CLI 실행기 연결은 앞 답을 만드는 실행기까지 멈추고, 앞 답이 끝나 대화 기록에 저장된 뒤 새 질문을 보낸다. 상한은 `platform.chat.takeover-wait-ms`(기본 15000)이고 넘으면 실행기에서 차례를 기다린다. [v7.58, CR-260, PRD-715, BIZ-393]
+
+### 정형 응답 스트림 [v7.58, CR-260, PRD-714]
+
+`stream: true` 와 `response_format`(아래 「구조화된 출력 요청」)을 함께 받는다.
+
+| 이벤트 | 데이터 | 설명 |
+|---|---|---|
+| `delta` | `{"delta"}` | JSON 객체의 글만. 모두 이으면 객체 하나다(BIZ-391) |
+| `structured` | `{"type": "structured", "schema", "data"}` | 검증 통과. `done` 바로 앞에 한 번 |
+| `structured_error` | `{"code", "message", "errors"}` | 검증 실패. `structured` 대신 한 번. 코드 `structured_missing`, `structured_incomplete`, `structured_invalid`(BIZ-392) |
+| `done` | 지금과 같다 | 중지된 답은 위 둘 없이 `done` 만 온다 |
 
 ### 구조화된 출력 요청 (v2.5, CR-007)
 
