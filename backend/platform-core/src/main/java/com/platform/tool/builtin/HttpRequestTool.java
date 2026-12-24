@@ -59,7 +59,7 @@ public class HttpRequestTool implements EnhancedToolExecutor {
     static final String DELEGATION_MISSING_MESSAGE = "delegation_missing: this conversation has no valid data delegation "
             + "for this connection. Tell the user to reload the page and ask again.";
     static final String DELEGATION_OTHER_CONNECTION_MESSAGE = "delegation_other_connection: in this conversation only "
-            + "the delegated connection can be called.";
+            + "the delegated connections can be called.";
 
     private ConnectionRepository connectionRepository;
     private ObjectMapper objectMapper;
@@ -191,9 +191,12 @@ public class HttpRequestTool implements EnhancedToolExecutor {
         // CR-233: 조회 위임(BIZ-348, BIZ-349). 위임 대상 연결은 이 대화에 묶인 위임으로만, 위임이 묶인 대화는
         // 위임 대상 연결만 부른다. 위임 대상 연결에는 연결의 고정 인증을 싣지 않는다.
         String delegationHeader = WidgetChatLock.delegationHeaderOf(connection).orElse(null);
-        WidgetDelegationStore.Delegation delegation = boundDelegation(ctx);
+        List<WidgetDelegationStore.Delegation> bound = boundDelegations(ctx);
+        // CR-258: 위임이 여럿이면 부른 연결의 값만 보낸다(BIZ-378)
+        WidgetDelegationStore.Delegation delegation = bound.stream()
+                .filter(d -> connectionId.equals(d.connectionId())).findFirst().orElse(null);
         if (delegationHeader != null) {
-            if (delegation == null || !connectionId.equals(delegation.connectionId())) {
+            if (delegation == null) {
                 log.info("[CR-233] 위임 없는 위임 대상 호출 거절 connection={} session={}", connectionId,
                         ctx != null ? ctx.sessionId() : null);
                 return ToolResult.error(DELEGATION_MISSING_MESSAGE).withDuration(System.currentTimeMillis() - start);
@@ -203,7 +206,7 @@ public class HttpRequestTool implements EnhancedToolExecutor {
                 return ToolResult.error("delegation_method_not_allowed: this connection only accepts " + methods)
                         .withDuration(System.currentTimeMillis() - start);
             }
-        } else if (delegation != null) {
+        } else if (!bound.isEmpty()) {
             log.info("[CR-233] 위임 대화의 다른 HTTP 연결 호출 거절 connection={} session={}", connectionId, ctx.sessionId());
             return ToolResult.error(DELEGATION_OTHER_CONNECTION_MESSAGE).withDuration(System.currentTimeMillis() - start);
         }
@@ -279,7 +282,9 @@ public class HttpRequestTool implements EnhancedToolExecutor {
         int status = response.statusCode();
         // CR-197: 받는 쪽이 요청 주소를 응답에 되돌려 주면(법제처 상세 링크의 OC=<키>) 키가 단계 결과와
         // 실행 조회 API 로 바깥에 나간다. 연결 인증값과 같은 글자는 응답 머리값, 본문, 감사 요약에서 가린다.
-        List<String> secrets = delegated ? List.of(delegation.value()) : authSecrets(config);
+        // CR-258: 한 앱이 다른 앱의 위임 값을 되돌려 줘도 남지 않게 이 대화에 묶인 값을 모두 가린다
+        List<String> secrets = delegated
+                ? bound.stream().map(WidgetDelegationStore.Delegation::value).toList() : authSecrets(config);
         String responseBody = redact(response.body(), secrets);
         Map<String, String> responseHeaders = new LinkedHashMap<>();
         flattenHeaders(response.headers().map()).forEach((k, v) -> responseHeaders.put(k, redact(v, secrets)));
@@ -548,14 +553,14 @@ public class HttpRequestTool implements EnhancedToolExecutor {
      * 부르지 못하고(닫힘), 다른 연결은 지금처럼 부른다. 위임 대화는 묶을 때 저장소를 읽어야 시작되므로
      * 저장소가 멈춘 동안 새 위임 대화는 열리지 않는다.
      */
-    private WidgetDelegationStore.Delegation boundDelegation(ToolContext ctx) {
-        if (delegations == null || ctx == null || ctx.sessionId() == null) return null;
+    private List<WidgetDelegationStore.Delegation> boundDelegations(ToolContext ctx) {
+        if (delegations == null || ctx == null || ctx.sessionId() == null) return List.of();
         String tenantId = ctx.tenantId() != null ? ctx.tenantId() : TenantContext.getTenantId();
         try {
-            return delegations.forSession(tenantId, ctx.sessionId()).orElse(null);
+            return delegations.forSession(tenantId, ctx.sessionId());
         } catch (RuntimeException e) {
             log.warn("[CR-233] 조회 위임을 읽지 못했다 session={}: {}", ctx.sessionId(), e.getClass().getSimpleName());
-            return null;
+            return List.of();
         }
     }
 

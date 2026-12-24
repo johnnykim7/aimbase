@@ -144,7 +144,7 @@ class HttpRequestToolDelegationTest {
     @DisplayName("TC-CHT-219 위임이 묶이지 않은 세션(워크플로우)에서 대상 연결은 부르지 않는다")
     void targetWithoutDelegationIsRefused() {
         target("office", Map.of("header", HEADER));
-        when(delegations.forSession(TENANT, "run-7")).thenReturn(Optional.empty());
+        when(delegations.forSession(TENANT, "run-7")).thenReturn(List.of());
 
         ToolResult result = tool.execute(Map.of("connection_id", "office", "method", "GET", "path", "/x"), ctx("run-7"));
 
@@ -193,7 +193,7 @@ class HttpRequestToolDelegationTest {
     @DisplayName("TC-CHT-219 위임이 묶이지 않은 대화에서 다른 HTTP 연결은 지금처럼 부른다")
     void otherConnectionWithoutDelegationIsUnchanged() {
         when(connections.findById("other")).thenReturn(Optional.of(plain("other")));
-        when(delegations.forSession(TENANT, SESSION)).thenReturn(Optional.empty());
+        when(delegations.forSession(TENANT, SESSION)).thenReturn(List.of());
 
         ToolResult result = tool.execute(Map.of("connection_id", "other", "method", "GET", "path", "/x"), ctx(SESSION));
 
@@ -223,14 +223,60 @@ class HttpRequestToolDelegationTest {
         assertThat(String.valueOf(audit)).doesNotContain(VALUE);
     }
 
+    @Test
+    @DisplayName("TC-CHT-237 위임이 여럿이면 부른 연결의 머리글에 그 연결의 값만 싣는다")
+    void eachConnectionGetsItsOwnValue() {
+        target("office", Map.of("header", HEADER));
+        target("mail", Map.of("header", "X-Conference-Delegation"));
+        target("third", Map.of("header", "X-Third"));
+        when(connections.findById("other")).thenReturn(Optional.of(plain("other")));
+        bound(new Delegation(TENANT, "u-1", "office", VALUE), new Delegation(TENANT, "u-1", "mail", "mail-value-1"));
+
+        assertThat(get("office").success()).isTrue();
+        LoggedRequest first = onlyRequest();
+        assertThat(first.getHeader(HEADER)).isEqualTo(VALUE);
+        assertThat(first.getHeaders().toString()).doesNotContain("mail-value-1");
+
+        wireMock.resetRequests();
+        assertThat(get("mail").success()).isTrue();
+        LoggedRequest second = onlyRequest();
+        assertThat(second.getHeader("X-Conference-Delegation")).isEqualTo("mail-value-1");
+        assertThat(second.getHeaders().toString()).doesNotContain(VALUE);
+
+        wireMock.resetRequests();
+        assertThat(String.valueOf(get("third").summary())).contains("delegation_missing");
+        assertThat(String.valueOf(get("other").summary())).contains("delegation_other_connection");
+        assertThat(wireMock.findAll(anyRequestedFor(anyUrl()))).isEmpty();
+    }
+
+    @Test
+    @DisplayName("TC-CHT-238 응답에 다른 연결의 위임 값이 있어도 도구 결과와 감사 기록에서 가린다")
+    void masksEveryBoundValue() {
+        target("office", Map.of("header", HEADER));
+        bound(new Delegation(TENANT, "u-1", "office", VALUE), new Delegation(TENANT, "u-1", "mail", "mail-value-1"));
+        wireMock.resetAll();
+        wireMock.stubFor(any(anyUrl()).willReturn(aResponse().withStatus(200)
+                .withHeader("Content-Type", "application/json").withHeader("X-Echo", "mail-value-1")
+                .withBody("{\"a\":\"" + VALUE + "\",\"b\":\"mail-value-1\"}")));
+
+        ToolResult result = get("office");
+
+        assertThat(String.valueOf(result.output())).doesNotContain(VALUE, "mail-value-1");
+        assertThat(String.valueOf(result.auditPayload())).doesNotContain(VALUE, "mail-value-1");
+    }
+
     // ─── 도움 ───
+
+    private ToolResult get(String connectionId) {
+        return tool.execute(Map.of("connection_id", connectionId, "method", "GET", "path", "/x"), ctx(SESSION));
+    }
 
     private void target(String id, Map<String, Object> delegation) {
         when(connections.findById(id)).thenReturn(Optional.of(connection(id, delegation)));
     }
 
-    private void bound(Delegation d) {
-        when(delegations.forSession(TENANT, SESSION)).thenReturn(Optional.of(d));
+    private void bound(Delegation... d) {
+        when(delegations.forSession(TENANT, SESSION)).thenReturn(List.of(d));
     }
 
     private ConnectionEntity connection(String id, Map<String, Object> delegation) {
