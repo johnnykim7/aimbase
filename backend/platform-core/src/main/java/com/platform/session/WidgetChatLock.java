@@ -14,6 +14,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -38,6 +39,8 @@ public class WidgetChatLock {
     public static final String DELEGATION_CHAT_CONNECTION = "widget_token_invalid:delegation_chat_connection";
     public static final String DELEGATION_CONNECTION = "widget_token_invalid:delegation_connection";
     public static final String DELEGATION_VALUE = "widget_token_invalid:delegation_value";
+    public static final String DELEGATION_DUPLICATE = "widget_token_invalid:delegation_duplicate";
+    public static final String DELEGATION_COUNT = "widget_token_invalid:delegation_count";
     public static final String CONNECTION_NOT_ALLOWED = "widget_connection_not_allowed";
     public static final String DELEGATION_MISSING = "widget_delegation_missing";
     public static final String OVERRIDE_NOT_ALLOWED = "widget_override_not_allowed";
@@ -45,6 +48,8 @@ public class WidgetChatLock {
     /** 연결 ID 한 개의 길이와 목록 크기 상한. 허용 자료 목록(CR-206)과 같은 입력 검사 한도다 */
     public static final int CONNECTION_ID_MAX = 100;
     public static final int CONNECTION_LIST_MAX = 10;
+    /** 토큰 하나의 위임 수 상한(BIZ-378) */
+    public static final int DELEGATION_LIST_MAX = 10;
     /** 위임 값 길이 상한. 머리글 한 줄에 싣는 값이라 받는 서버의 머리글 한도보다 충분히 작게 둔다 */
     public static final int DELEGATION_VALUE_MAX = 512;
 
@@ -76,6 +81,14 @@ public class WidgetChatLock {
         }
     }
 
+    /** 발급 요청이 보낸 위임 하나. */
+    public record RequestedDelegation(String connectionId, String value) {
+        @Override
+        public String toString() {
+            return "RequestedDelegation[connection=" + connectionId + "]";
+        }
+    }
+
     // ─── 토큰 발급 ───
 
     /** 발급 요청의 연결 고정 목록을 정리한다. 빈 값과 중복은 빼고, 남은 ID 는 모두 이 테넌트의 연결이나 묶음이어야 한다. */
@@ -98,13 +111,13 @@ public class WidgetChatLock {
     }
 
     /**
-     * 조회 위임을 검사해 서버에 두고 위임 번호를 돌려준다. 칸이 없으면 null.
+     * 조회 위임을 모두 검사해 서버에 두고 위임 번호를 돌려준다. 위임이 없으면 null. 하나라도 어긋나면 저장하지 않는다(BIZ-378).
      *
      * @param pinned 정리한 연결 고정 목록
      */
     public String delegationForToken(String tenantId, String userRef, String shareKey, List<String> pinned,
-                                     String targetConnectionId, String value, boolean present, long ttlSeconds) {
-        if (!present) return null;
+                                     List<RequestedDelegation> requested, long ttlSeconds) {
+        if (requested == null || requested.isEmpty()) return null;
         if (userRef == null) throw badRequest(USER_REF_INVALID);
         if (shareKey != null) throw badRequest(DELEGATION_SHARED);
         if (pinned == null || pinned.isEmpty()) throw badRequest(DELEGATION_CHAT_CONNECTION);
@@ -113,11 +126,18 @@ public class WidgetChatLock {
                 if (!lockable(member)) throw badRequest(DELEGATION_CHAT_CONNECTION);
             }
         }
-        String target = ChatKeys.blankToNull(targetConnectionId);
-        if (target == null || delegationHeaderOf(target).isEmpty()) throw badRequest(DELEGATION_CONNECTION);
-        if (!validValue(value)) throw badRequest(DELEGATION_VALUE);
+        if (requested.size() > DELEGATION_LIST_MAX) throw badRequest(DELEGATION_COUNT);
+        Set<String> targets = new HashSet<>();
+        List<WidgetDelegationStore.Delegation> accepted = new ArrayList<>();
+        for (RequestedDelegation r : requested) {
+            String target = r == null ? null : ChatKeys.blankToNull(r.connectionId());
+            if (target == null || delegationHeaderOf(target).isEmpty()) throw badRequest(DELEGATION_CONNECTION);
+            if (!targets.add(target)) throw badRequest(DELEGATION_DUPLICATE);
+            if (!validValue(r.value())) throw badRequest(DELEGATION_VALUE);
+            accepted.add(new WidgetDelegationStore.Delegation(tenantId, userRef, target, r.value()));
+        }
         try {
-            return delegations.save(new WidgetDelegationStore.Delegation(tenantId, userRef, target, value), ttlSeconds);
+            return delegations.save(List.copyOf(accepted), ttlSeconds);
         } catch (IllegalStateException e) {
             throw new ChatRejectedException(HttpStatus.SERVICE_UNAVAILABLE, "widget_delegation_unavailable");
         }

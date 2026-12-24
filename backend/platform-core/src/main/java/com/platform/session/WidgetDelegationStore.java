@@ -1,7 +1,10 @@
 package com.platform.session;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectReader;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.redis.core.RedisTemplate;
@@ -34,11 +37,15 @@ public class WidgetDelegationStore {
 
     private final RedisTemplate<String, String> redis;
     private final ObjectMapper objectMapper;
+    /** CR-258 전에 저장된 원소 하나짜리 객체도 목록 하나로 읽는다. 반영 순간 열려 있던 대화가 끊기지 않게 한다 */
+    private final ObjectReader delegationsReader;
     private final SecureRandom random = new SecureRandom();
 
     public WidgetDelegationStore(RedisTemplate<String, String> redisTemplate, ObjectMapper objectMapper) {
         this.redis = redisTemplate;
         this.objectMapper = objectMapper;
+        this.delegationsReader = objectMapper.readerFor(new TypeReference<List<Delegation>>() {})
+                .with(DeserializationFeature.ACCEPT_SINGLE_VALUE_AS_ARRAY);
     }
 
     /** 서버에 둔 위임 하나. value 는 이 클래스와 http_request 밖으로 내보내지 않는다. */
@@ -58,34 +65,34 @@ public class WidgetDelegationStore {
     record SessionBinding(@JsonProperty("dlg") String delegationId, @JsonProperty("tools") List<String> tools) {}
 
     /**
-     * 위임을 두고 위임 번호를 돌려준다.
+     * 토큰 하나의 위임 목록을 한 키에 두고 위임 번호를 돌려준다. 한 키라 함께 저장되고 함께 끝난다(BIZ-378).
      *
      * @throws IllegalStateException Redis 에 두지 못했을 때. 위임 없이 토큰을 발급하지 않게 부르는 쪽이 실패로 돌린다
      */
-    public String save(Delegation delegation, long ttlSeconds) {
+    public String save(List<Delegation> delegations, long ttlSeconds) {
         byte[] raw = new byte[ID_BYTES];
         random.nextBytes(raw);
         String id = Base64.getUrlEncoder().withoutPadding().encodeToString(raw);
         try {
-            redis.opsForValue().set(DELEGATION_PREFIX + id, objectMapper.writeValueAsString(delegation),
+            redis.opsForValue().set(DELEGATION_PREFIX + id, objectMapper.writeValueAsString(delegations),
                     Duration.ofSeconds(ttlSeconds));
         } catch (Exception e) {
             throw new IllegalStateException("delegation store unavailable: " + e.getClass().getSimpleName(), e);
         }
-        log.info("[CR-233] 조회 위임 저장 id={}.. tenant={} connection={} ttl={}s",
-                shortId(id), delegation.tenantId(), delegation.connectionId(), ttlSeconds);
+        log.info("[CR-233] 조회 위임 저장 id={}.. {} ttl={}s", shortId(id), delegations, ttlSeconds);
         return id;
     }
 
-    public Optional<Delegation> find(String delegationId) {
-        if (delegationId == null || delegationId.isBlank()) return Optional.empty();
+    public List<Delegation> find(String delegationId) {
+        if (delegationId == null || delegationId.isBlank()) return List.of();
         String json = redis.opsForValue().get(DELEGATION_PREFIX + delegationId);
-        if (json == null) return Optional.empty();
+        if (json == null) return List.of();
         try {
-            return Optional.of(objectMapper.readValue(json, Delegation.class));
+            List<Delegation> found = delegationsReader.readValue(json);
+            return found == null ? List.of() : found;
         } catch (Exception e) {
             log.warn("[CR-233] 조회 위임을 읽지 못했다 id={}..: {}", shortId(delegationId), e.getClass().getSimpleName());
-            return Optional.empty();
+            return List.of();
         }
     }
 
@@ -114,11 +121,13 @@ public class WidgetDelegationStore {
         redis.delete(sessionKey(tenantId, sessionId));
     }
 
-    /** 대화 세션에 묶인 위임. 다른 테넌트의 위임은 없는 것으로 본다(BIZ-348). */
-    public Optional<Delegation> forSession(String tenantId, String sessionId) {
+    /** 대화 세션에 묶인 위임 목록. 다른 테넌트의 위임은 없는 것으로 본다(BIZ-348). */
+    public List<Delegation> forSession(String tenantId, String sessionId) {
         return binding(tenantId, sessionId)
-                .flatMap(b -> find(b.delegationId()))
-                .filter(d -> tenantId.equals(d.tenantId()));
+                .map(b -> find(b.delegationId()))
+                .orElse(List.of()).stream()
+                .filter(d -> tenantId.equals(d.tenantId()))
+                .toList();
     }
 
     /**

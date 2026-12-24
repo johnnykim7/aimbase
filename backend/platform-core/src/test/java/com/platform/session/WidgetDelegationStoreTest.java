@@ -46,13 +46,13 @@ class WidgetDelegationStoreTest {
     void saveUsesRandomIdAndTokenTtl() throws Exception {
         Delegation d = new Delegation("bp_office", "u-1", "office", "secret-value");
 
-        String id1 = store.save(d, 1800);
-        String id2 = store.save(d, 1800);
+        String id1 = store.save(List.of(d), 1800);
+        String id2 = store.save(List.of(d), 1800);
 
         assertThat(id1).isNotEqualTo(id2).hasSizeGreaterThanOrEqualTo(43).doesNotContain("secret-value");
         ArgumentCaptor<String> json = ArgumentCaptor.forClass(String.class);
         verify(values).set(eq(WidgetDelegationStore.DELEGATION_PREFIX + id1), json.capture(), eq(Duration.ofSeconds(1800)));
-        assertThat(objectMapper.readValue(json.getValue(), Delegation.class)).isEqualTo(d);
+        assertThat(objectMapper.readValue(json.getValue(), Delegation[].class)).containsExactly(d);
     }
 
     @Test
@@ -79,6 +79,34 @@ class WidgetDelegationStoreTest {
 
         assertThat(store.forSession("bp_office", "s-1")).isEmpty();
         assertThat(store.forSession("bp_office", null)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("TC-CHT-236 위임 여럿은 한 키에 두고 세션으로 모두 읽으며, 다른 테넌트 원소는 뺀다")
+    void severalDelegationsShareOneKey() {
+        Delegation office = new Delegation("bp_office", "u-1", "office", "v1");
+        Delegation mail = new Delegation("bp_office", "u-1", "mail", "v2");
+        Delegation foreign = new Delegation("other_tenant", "u-1", "x", "v3");
+        String id = store.save(List.of(office, mail, foreign), 600);
+        ArgumentCaptor<String> json = ArgumentCaptor.forClass(String.class);
+        verify(values).set(eq(WidgetDelegationStore.DELEGATION_PREFIX + id), json.capture(), eq(Duration.ofSeconds(600)));
+        when(values.get(WidgetDelegationStore.DELEGATION_PREFIX + id)).thenReturn(json.getValue());
+        when(values.get(WidgetDelegationStore.SESSION_PREFIX + "bp_office:s-1"))
+                .thenReturn("{\"dlg\":\"" + id + "\",\"tools\":[\"http_request\"]}");
+
+        assertThat(store.forSession("bp_office", "s-1")).containsExactly(office, mail);
+    }
+
+    @Test
+    @DisplayName("TC-CHT-236 CR-258 전에 저장된 객체 하나는 목록 하나로, 읽을 수 없는 값은 빈 목록으로 읽는다")
+    void readsOldSingleShape() {
+        when(values.get(WidgetDelegationStore.DELEGATION_PREFIX + "old")).thenReturn(
+                "{\"tenant_id\":\"bp_office\",\"user_ref\":\"u-1\",\"connection_id\":\"office\",\"value\":\"v\"}");
+        when(values.get(WidgetDelegationStore.DELEGATION_PREFIX + "bad")).thenReturn("not-json");
+
+        assertThat(store.find("old")).containsExactly(new Delegation("bp_office", "u-1", "office", "v"));
+        assertThat(store.find("bad")).isEmpty();
+        assertThat(store.find("gone")).isEmpty();
     }
 
     @Test
