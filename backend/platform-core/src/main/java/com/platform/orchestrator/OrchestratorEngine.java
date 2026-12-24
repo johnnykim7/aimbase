@@ -26,6 +26,9 @@ import com.platform.rag.RAGService;
 import com.platform.repository.UsageLogRepository;
 import com.platform.schema.SchemaRegistry;
 import com.platform.schema.SchemaValidator;
+import com.platform.llm.adapter.SchemaDirective;
+import com.platform.orchestrator.stream.JsonObjectText;
+import com.platform.orchestrator.stream.ReceiverGoneException;
 import com.platform.session.CancellationRegistry;
 import com.platform.session.ContextWindowManager;
 import com.platform.session.MemoryAutoExtractService;
@@ -624,15 +627,9 @@ public class OrchestratorEngine {
 
     private void chatStreamSingle(ChatRequest request,
                                   Consumer<com.platform.orchestrator.stream.StreamEvent> rawSink) {
-        // CR-178: 이번 답에서 쓴 도구 이름. 채팅 대화 기록에 도구 호출 줄을 남기지 않아 답 줄에 이름만 둔다
-        final List<String> usedTools = new java.util.concurrent.CopyOnWriteArrayList<>();
-        final Consumer<com.platform.orchestrator.stream.StreamEvent> streamSink = ev -> {
-            if (ev instanceof com.platform.orchestrator.stream.StreamEvent.ToolUseStart t
-                    && t.name() != null && !t.name().isBlank()) {
-                usedTools.add(t.name());
-            }
-            rawSink.accept(ev);
-        };
+        // CR-260 PRD-714: 정형 응답 스트림. 형식이 없는 요청이면 null 이고 아래 처리는 예전과 같다.
+        final Map<String, Object> responseSchema = resolveResponseSchema(request.responseFormat());
+        final JsonObjectText streamedObject = responseSchema != null ? new JsonObjectText(responseSchema) : null;
         String sessionId = request.sessionId() != null
                 ? request.sessionId()
                 : UUID.randomUUID().toString();
@@ -643,6 +640,26 @@ public class OrchestratorEngine {
         // CR-046 Phase 2: 동일 sessionId 활성 스트림이 있으면 자동 abort 후 새 요청 처리(옵션 B).
         // register 시 이전 토큰을 cancel 처리하여 끼어들기 자동 동작.
         AtomicBoolean cancelled = cancellationRegistry.register(sessionId);
+        // CR-260: 앞 답이 대화 기록에 남은 뒤에 기록을 읽는다(BIZ-393)
+        cancellationRegistry.stopPrevious(sessionId);
+
+        // CR-178: 이번 답에서 쓴 도구 이름. 채팅 대화 기록에 도구 호출 줄을 남기지 않아 답 줄에 이름만 둔다
+        final List<String> usedTools = new java.util.concurrent.CopyOnWriteArrayList<>();
+        final AtomicBoolean receiverGone = new AtomicBoolean(false);
+        final Consumer<com.platform.orchestrator.stream.StreamEvent> streamSink = ev -> {
+            if (ev instanceof com.platform.orchestrator.stream.StreamEvent.ToolUseStart t
+                    && t.name() != null && !t.name().isBlank()) {
+                usedTools.add(t.name());
+            }
+            if (receiverGone.get()) return;
+            try {
+                rawSink.accept(ev);
+            } catch (ReceiverGoneException e) {
+                // CR-260 BIZ-394: 받는 쪽이 끊었다. 답을 멈추고 더 보내지 않는다.
+                receiverGone.set(true);
+                cancellationRegistry.cancel(cancelled);
+            }
+        };
 
         // CR-013: LLM 토큰 쿼터 체크
         String streamTenantId = TenantContext.getTenantId();
@@ -710,6 +727,8 @@ public class OrchestratorEngine {
         Consumer<com.platform.orchestrator.stream.StreamEvent> streamSinkWithCitations = ev -> {
             if (ev instanceof com.platform.orchestrator.stream.StreamEvent.Done d) {
                 pendingDone.set(d);
+            } else if (streamedObject != null && ev instanceof com.platform.orchestrator.stream.StreamEvent.TextDelta t) {
+                sendObjectText(streamedObject, t.delta(), streamSink);
             } else {
                 streamSink.accept(ev);
             }
@@ -760,7 +779,6 @@ public class OrchestratorEngine {
 
         // CR-175: 중지 표시만으로는 답을 끝까지 받아야 끝나는 어댑터(CLI 실행기)가 있어 생성 쪽도 멈춘다.
         final LLMAdapter interruptTarget = adapter;
-        cancellationRegistry.onCancel(cancelled, () -> interruptTarget.interrupt(sessionId));
 
         // CR-230: 화면 조작을 켠 턴은 화면 조작 도구가 이 턴의 위젯에 지시를 보내고 결과를 기다린다(BIZ-330)
         ChatTurnRegistry.ChatTurn chatTurn = chatTurnRegistry.open(
@@ -780,8 +798,24 @@ public class OrchestratorEngine {
                     || ChatFeatureSupport.attachesScreen(streamToolFilter));
         trimmedMessages = chatFeatures.withScreenGuide(trimmedMessages,
                 ChatFeatureSupport.attachesScreen(streamToolFilter));
+        boolean toolLoop = (fileCreateToolGate.loop(request, streamCliAdapter) && toolRegistry.hasTools())
+                || streamAttachedOnly;
+        // CR-260: 실행기로 바로 가는 요청은 스키마를 실어 보내면 지시가 붙는다(CR-113). 그 밖에는 여기서 붙인다.
+        boolean directiveByRunner = streamCliAdapter && !toolLoop;
+        if (responseSchema != null && !directiveByRunner) {
+            trimmedMessages = SchemaDirective.appendToLastUser(trimmedMessages, responseSchema);
+        }
         try {
-            if ((fileCreateToolGate.loop(request, streamCliAdapter) && toolRegistry.hasTools()) || streamAttachedOnly) {
+            if (streamCliAdapter) {
+                cancellationRegistry.started(sessionId, cancelled, () -> interruptTarget.interrupt(sessionId));
+            }
+            if (cancelled.get()) {
+                // CR-260: 답을 시작하기 전에 중지했거나 더 새로운 질문이 왔다. 모델에 보내지 않는다.
+                // 멈춤 동작도 걸지 않는다. 같은 세션의 새 답을 멈추게 된다.
+                finalResponse = new LLMResponse("", resolvedModel, List.of(new ContentBlock.Text("")), List.of(),
+                        new TokenUsage(0, 0), LLMResponse.FinishReason.END, 0, 0);
+            } else if (toolLoop) {
+                cancellationRegistry.onCancel(cancelled, () -> interruptTarget.interrupt(sessionId));
                 finalResponse = toolCallHandler.executeLoopStream(
                         adapter, resolvedModel, trimmedMessages,
                         streamModelConfig, sessionId, toolRegistry,
@@ -789,11 +823,13 @@ public class OrchestratorEngine {
                         request.toolChoice(), toolContext,
                         streamSinkWithCitations, cancelled);
             } else {
+                cancellationRegistry.onCancel(cancelled, () -> interruptTarget.interrupt(sessionId));
                 // 도구 비활성/없음 → 단순 스트리밍
                 // CR-107 후속: workspacePath 를 CLI cwd 전파용으로 실어 보낸다(비스트리밍 경로와 동일).
                 LLMRequest llmRequest = new LLMRequest(
                         resolvedModel, trimmedMessages, null,
-                        streamModelConfig, true, sessionId, null, null, workspacePath)
+                        streamModelConfig, true, sessionId, null,
+                        directiveByRunner ? responseSchema : null, workspacePath)
                         // CR-128(갭B): 요청 단위 CLI tool_mode/system_prompt override 전파 (스트리밍 경로)
                         .withCliOverrides(request.toolModeOverride(), request.systemPromptOverride())
                         // CR-183, CR-182: CLI 어댑터만 읽는다. 러너가 계산 도구와 파일 만들기를 통로에 싣는다
@@ -864,6 +900,16 @@ public class OrchestratorEngine {
             // 세션 저장 + 사용량 로그
             boolean wasCancelled = cancelled.get();
             String assistantText = finalResponse.textContent() != null ? finalResponse.textContent() : "";
+            if (streamedObject != null) {
+                JsonObjectText answer = streamedObject;
+                if (!wasCancelled && !answer.started()) {
+                    // 도구 고리는 답 글이 없으면 한 번 더 물어 조각 없이 돌려준다
+                    answer = new JsonObjectText(responseSchema);
+                    sendObjectText(answer, assistantText, streamSink);
+                }
+                if (!wasCancelled) streamSink.accept(structuredOutcome(responseSchema, answer));
+                if (wasCancelled || answer.started()) assistantText = answer.text();
+            }
             // 도구 루프 경로의 partial은 Handler가 텍스트만 반환 → 여기서 prefix 부착
             if (wasCancelled && !com.platform.session.ChatStopMarker.isStopped(assistantText)) {
                 assistantText = com.platform.session.ChatStopMarker.PREFIX + assistantText;
@@ -888,28 +934,65 @@ public class OrchestratorEngine {
                 triggerWidgetMemory(request, sessionId, turnId);
             }
         } finally {
-            // CR-175: 저장 전에 예외로 끝났으면 쥐고 있던 Done 을 예전처럼 그대로 내보내 스트림을 닫는다.
-            com.platform.orchestrator.stream.StreamEvent.Done leftover = pendingDone.getAndSet(null);
-            if (leftover != null) {
-                streamSink.accept(new com.platform.orchestrator.stream.StreamEvent.Done(
-                        leftover.usage(), streamRagCitations, streamRagUsed ? Boolean.TRUE : null));
-            }
-            // CR-130: 스트리밍 채팅 run 종료 — 예외·중단 포함 모든 경로에서 닫는다.
-            // 중단(cancel)은 정상 완료와 구분되도록 FAILED 로 남긴다.
-            // CR-161: 예외로 끝난 시도도 FAILED. 그룹이 다음 멤버로 넘기면 실패한 멤버의 run 이 완료로 남았다.
-            if (chatRunId != null) {
-                if (cancelled.get()) {
-                    chatRunRecorder.fail(chatRunId, "사용자 중단");
-                } else if (streamSuccess) {
-                    chatRunRecorder.complete(chatRunId);
-                } else {
-                    chatRunRecorder.fail(chatRunId, "LLM call failed");
+            try {
+                // CR-175: 저장 전에 예외로 끝났으면 쥐고 있던 Done 을 예전처럼 그대로 내보내 스트림을 닫는다.
+                com.platform.orchestrator.stream.StreamEvent.Done leftover = pendingDone.getAndSet(null);
+                if (leftover != null) {
+                    streamSink.accept(new com.platform.orchestrator.stream.StreamEvent.Done(
+                            leftover.usage(), streamRagCitations, streamRagUsed ? Boolean.TRUE : null));
                 }
+                // CR-130: 스트리밍 채팅 run 종료 — 예외·중단 포함 모든 경로에서 닫는다.
+                // 중단(cancel)은 정상 완료와 구분되도록 FAILED 로 남긴다.
+                // CR-161: 예외로 끝난 시도도 FAILED. 그룹이 다음 멤버로 넘기면 실패한 멤버의 run 이 완료로 남았다.
+                if (chatRunId != null) {
+                    if (cancelled.get()) {
+                        chatRunRecorder.fail(chatRunId, "사용자 중단");
+                    } else if (streamSuccess) {
+                        chatRunRecorder.complete(chatRunId);
+                    } else {
+                        chatRunRecorder.fail(chatRunId, "LLM call failed");
+                    }
+                }
+                chatTurnRegistry.close(sessionId, chatTurn);
+                cancellationRegistry.clear(sessionId, cancelled);
+                releaseOneShotWorker(request, sessionId, adapter);
+            } finally {
+                cancellationRegistry.finished(sessionId, cancelled);
             }
-            chatTurnRegistry.close(sessionId, chatTurn);
-            cancellationRegistry.clear(sessionId, cancelled);
-            releaseOneShotWorker(request, sessionId, adapter);
         }
+    }
+
+    private static void sendObjectText(JsonObjectText structuredText, String delta,
+                                       Consumer<com.platform.orchestrator.stream.StreamEvent> sink) {
+        String objectText = structuredText.accept(delta);
+        if (!objectText.isEmpty()) sink.accept(new com.platform.orchestrator.stream.StreamEvent.TextDelta(objectText));
+    }
+
+    /** CR-260: 정형 응답 스트림의 마지막 결과. 한 번에 받는 요청과 같은 규칙으로 검증하되 다시 부르지 않는다(BIZ-392). */
+    @SuppressWarnings("unchecked")
+    private com.platform.orchestrator.stream.StreamEvent structuredOutcome(Map<String, Object> schema, JsonObjectText answer) {
+        if (!answer.started()) {
+            return new com.platform.orchestrator.stream.StreamEvent.StructuredError(
+                    "structured_missing", "답에 스키마에 맞는 JSON 객체가 없습니다.", List.of());
+        }
+        if (!answer.complete()) {
+            return new com.platform.orchestrator.stream.StreamEvent.StructuredError(
+                    "structured_incomplete", "JSON 객체가 끝나지 않았습니다.", List.of());
+        }
+        Map<String, Object> data;
+        try {
+            data = SchemaValidator.omitOptionalNulls(schema, objectMapper.readValue(answer.text(), Map.class));
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            return new com.platform.orchestrator.stream.StreamEvent.StructuredError(
+                    "structured_incomplete", "답을 JSON 으로 읽을 수 없습니다.", List.of(e.getOriginalMessage()));
+        }
+        SchemaValidator.ValidationResult result = schemaValidator.validate(schema, data);
+        if (!result.valid()) {
+            return new com.platform.orchestrator.stream.StreamEvent.StructuredError(
+                    "structured_invalid", "답이 스키마에 맞지 않습니다.", result.errors());
+        }
+        return new com.platform.orchestrator.stream.StreamEvent.StructuredResult(
+                schema.getOrDefault("title", "inline").toString(), data);
     }
 
     /** 위젯 대화가 정상으로 끝나면 자동 기억 뽑기를 뒤에서 시작한다(BIZ-182). 실패해도 답에는 영향이 없다. */
