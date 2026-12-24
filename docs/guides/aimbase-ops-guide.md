@@ -1,6 +1,6 @@
 # Aimbase 운용 가이드
 
-> **v3.67.0** | 2026-12-24 | Aimbase v8.18.0 기준
+> **v3.68.0** | 2026-12-24 | Aimbase v8.18.0 기준
 
 Aimbase 플랫폼을 운영하기 위한 관리자 가이드입니다.
 소비앱 연동은 [aimbase-api-guide.md](aimbase-api-guide.md)를 참조하세요.
@@ -674,6 +674,8 @@ bp-office 가 법무 지식 자료를 넣고 찾을 수 있게 운영 chaws 에 
 - **글 넣기 차례** [CR-248]: 사이드카는 글을 한 번에 한 건만 넣습니다(`INGEST_MAX_CONCURRENCY` 1). 앞 건을 20초(`INGEST_WAIT_SECONDS`)까지 기다리고 차례가 오지 않으면 바쁨으로 답하며, api 는 이를 503 과 `Retry-After` 15초(`INGEST_RETRY_AFTER_SECONDS`)로 소비앱에 돌려보냅니다. 같은 문서가 돌고 있으면 기다리지 않고 바쁨입니다. 503 이 이어지는 것은 글이 많이 들어온다는 뜻이고 장애가 아닙니다. 검색은 차례와 상관없이 돕니다. 동시 수를 올리면 메모리가 함께 늘어 6GB 를 넘길 수 있습니다. 지식소스 동기화는 바쁨이면 한 건에 30분(`RAG_INGEST_BUSY_WAIT_MAX_SECONDS`)까지 기다렸다 다시 넣습니다
 - **쉬는 연결** [CR-248]: 사이드카는 75초(`MCP_KEEP_ALIVE_SECONDS`) 쉰 연결을 닫습니다. api 가 쉬는 연결을 닫는 30초보다 길어야 합니다. 짧으면 api 가 막 닫힌 연결로 요청을 보내 기록에 「header parser received no bytes」 와 「reconnected (new session)」 이 남고, 그때 돌던 다른 호출이 503 으로 끝납니다.
 - **점검**: `docker compose logs rag-pipeline`, api 기록의 `Connected to RAG Pipeline MCP Server`(기동 때) 또는 `Reconnected to RAG Pipeline MCP Server`(다시 붙음)와 `Registered N MCP tool(s)`. 찾기나 글 넣기가 503 「RAG sidecar is connecting. Retry shortly.」 이면 api 가 아직 사이드카에 붙지 못한 것입니다. 이때 api 는 다른 임베딩(OpenAI)으로 대신 찾거나 넣지 않으므로 잠시 뒤 다시 시도하면 됩니다. rag-pipeline 이 healthy 인지 보고, api 는 60초마다 핑을 보내 30초 안에 답이 없을 때만 다시 연결하고, 끊긴 동안 요청이 오면 거절하면서 바로 다시 연결합니다(CR-248). healthy 뒤 60초가 지나도 api 기록에 `still unavailable` 이 이어지면 주소(`RAG_MCP_URL`)와 망을 봅니다. api 를 다시 만들 필요는 없습니다(CR-243).
+
+**같은 대화의 새 질문** (CR-260): CLI 연결은 앞 답을 멈추고, 끝나면 새 질문을 보냅니다. 기다리는 상한은 `platform.chat.takeover-wait-ms`(환경변수 `PLATFORM_CHAT_TAKEOVER_WAIT_MS`, 기본 15000)입니다. 상한을 넘으면 실행기에서 순서를 기다리고 api 기록에 `CR-260: 앞 답이 15000ms 안에 끝나지 않아` 가 남습니다. 자주 보이면 실행기의 응답 상태를 확인하세요.
 
 ### 2-11. 음성 합성 맥 엔진 운영 [CR-165]
 
@@ -2745,6 +2747,7 @@ psql -U platform -h localhost -p 5432 aimbase_master \
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.68.0 | 2026-12-24 | **CR-260 같은 대화의 새 질문** (§ 2-10). 앞 답이 멈추기를 기다리는 상한 `platform.chat.takeover-wait-ms` 추가 |
 | v3.67.0 | 2026-12-24 | **CR-259 소리를 만드는 대로 보내기** (§ 2-11, § 2-20). 맥 음성 엔진과 api 의 반영 순서, 설정 `widget.tts.stream-enabled`(처음 값 꺼짐), `tts.stream-stall-seconds`(마스터 V103) |
 | v3.66.2 | 2026-12-24 | **CR-258 조회 위임 여러 개** (§ 2-26). 앱마다 위임 대상 연결을 두고 한 토큰에 함께 보냄 |
 | v3.66.1 | 2026-12-21 | **CR-256 개발기 옛 이름 삭제** (§ 2-28). 59 옛 연결, 묶음, 공용 실행기 지정 삭제와 작업 정의 비활성, 개발기 배포 대상에서 옛 실행기 제외 |
