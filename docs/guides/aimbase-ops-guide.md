@@ -1,6 +1,6 @@
 # Aimbase 운용 가이드
 
-> **v3.66.1** | 2026-12-21 | Aimbase v8.18.0 기준
+> **v3.66.2** | 2026-12-24 | Aimbase v8.18.0 기준
 
 Aimbase 플랫폼을 운영하기 위한 관리자 가이드입니다.
 소비앱 연동은 [aimbase-api-guide.md](aimbase-api-guide.md)를 참조하세요.
@@ -1293,7 +1293,7 @@ AXOPM 상용 서버(13.125.153.225, `/opt/axopm/aimbase`)의 Aimbase 입니다. 
 { "baseUrl": "http://office-api:8080", "delegation": { "header": "X-Office-Delegation", "methods": ["GET"] } }
 ```
 
-붙이는 앱 화면 주소를 `widget.allowed-origins` 에 넣는다(§ 2-5). 앱은 토큰 발급 때 `connection_ids` 에 2번 연결 ID 를, `delegation.connection_id` 에 1번 연결 ID 를 보낸다(API 가이드 § 44).
+붙이는 앱 화면 주소를 `widget.allowed-origins` 에 넣는다(§ 2-5). 앱은 토큰 발급 때 `connection_ids` 에 2번 연결 ID 를, `delegation.connection_id` 에 1번 연결 ID 를 보낸다(API 가이드 § 44). 한 대화에서 앱 여러 곳을 조회하면 1번 연결을 앱마다 두고 앱은 `delegations` 로 함께 보낸다(CR-258).
 
 - 위임 값은 Redis `widget:dlg:*` 에 토큰 기한만큼만 있다. Redis 를 비우면 열린 위젯 대화는 401 `widget_delegation_missing` 을 받고, 화면을 새로 열면 다시 된다
 - 위임이 실린 호출의 감사 기록에서 위임 머리글 값은 가린다
@@ -2737,6 +2737,7 @@ psql -U platform -h localhost -p 5432 aimbase_master \
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.66.2 | 2026-12-24 | **CR-258 조회 위임 여러 개** (§ 2-26). 앱마다 위임 대상 연결을 두고 한 토큰에 함께 보냄 |
 | v3.66.1 | 2026-12-21 | **CR-256 개발기 옛 이름 삭제** (§ 2-28). 59 옛 연결, 묶음, 공용 실행기 지정 삭제와 작업 정의 비활성, 개발기 배포 대상에서 옛 실행기 제외 |
 | v3.66.0 | 2026-12-21 | **CR-256 실행기와 연결 이름 vmr 로 변경** (§ 2-28). 실행기 `aimbase-agent-vmr-ai-office`(`cli-runner-vmr-ai-office`), bootstrap 대상 `vmr-ai-office` 와 단계 `assistant`, `copy-accounts`, 옛 실행기와 같이 두는 순서 |
 | v3.65.0 | 2026-12-18 | **CR-255 원격 도구 이름, 서버 파일 도구, 상태 확인 주소** (§ 3-13, § 4 시나리오 G, § 5). 실행기 기본 도구와 서버 도구의 이름이 같으면 서버 도구를 사용함. 서버 파일 도구는 회사 폴더 안에서만 열리고 서버 셸 도구는 없음. 로그인 없이 열리는 `/actuator` 주소는 네 가지임 |

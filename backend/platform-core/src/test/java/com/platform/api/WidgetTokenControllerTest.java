@@ -306,7 +306,49 @@ class WidgetTokenControllerTest {
         assertThat(claims.get("dlg", String.class)).isEqualTo("dlg-id-123");
         assertThat(claims.toString()).doesNotContain("secret-delegation-value");
         org.mockito.Mockito.verify(delegations).save(
-                new com.platform.session.WidgetDelegationStore.Delegation("tenant-abc", "u-1", "office", "secret-delegation-value"), 600L);
+                List.of(new com.platform.session.WidgetDelegationStore.Delegation("tenant-abc", "u-1", "office", "secret-delegation-value")), 600L);
+    }
+
+    @Test
+    @DisplayName("TC-CHT-235 delegation 과 delegations 를 합쳐 한 번 저장하고, 빈 배열과 null 은 위임 없는 토큰이다")
+    void merges_delegation_and_delegations() throws Exception {
+        stubAllowed();
+        com.platform.domain.ConnectionEntity assist = new com.platform.domain.ConnectionEntity();
+        assist.setId("assist");
+        assist.setAdapter("anthropic");
+        assist.setType("llm");
+        assist.setConfig(Map.of("exposed_tools", List.of("http_request")));
+        when(connections.existsById("assist")).thenReturn(true);
+        when(connections.findById("assist")).thenReturn(java.util.Optional.of(assist));
+        for (String id : List.of("office", "mail")) {
+            com.platform.domain.ConnectionEntity target = new com.platform.domain.ConnectionEntity();
+            target.setId(id);
+            target.setType("HTTP");
+            target.setConfig(Map.of("delegation", Map.of("header", "X-" + id)));
+            when(connections.findById(id)).thenReturn(java.util.Optional.of(target));
+        }
+        when(delegations.save(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyLong())).thenReturn("dlg-id-2");
+        String head = "{\"origin\":\"https://oms.com\",\"user_ref\":\"u-1\",\"connection_ids\":[\"assist\"]";
+        com.fasterxml.jackson.databind.ObjectMapper om = new com.fasterxml.jackson.databind.ObjectMapper();
+
+        Claims claims = jwtProvider.extractClaims(issue(om.readValue(head
+                + ",\"delegation\":{\"connection_id\":\"office\",\"value\":\"secret-one\"}"
+                + ",\"delegations\":[{\"connection_id\":\"mail\",\"value\":\"secret-two\"}]}",
+                WidgetTokenController.IssueRequest.class)));
+
+        assertThat(claims.get("dlg", String.class)).isEqualTo("dlg-id-2");
+        assertThat(claims.toString()).doesNotContain("secret-one", "secret-two");
+        org.mockito.Mockito.verify(delegations).save(org.mockito.ArgumentMatchers.eq(List.of(
+                new com.platform.session.WidgetDelegationStore.Delegation("tenant-abc", "u-1", "office", "secret-one"),
+                new com.platform.session.WidgetDelegationStore.Delegation("tenant-abc", "u-1", "mail", "secret-two"))),
+                org.mockito.ArgumentMatchers.anyLong());
+
+        for (String empty : List.of("[]", "null")) {
+            Claims plain = jwtProvider.extractClaims(issue(om.readValue(head + ",\"delegations\":" + empty + "}",
+                    WidgetTokenController.IssueRequest.class)));
+            assertThat(plain.get("dlg")).isNull();
+        }
+        org.mockito.Mockito.verifyNoMoreInteractions(delegations);
     }
 
     @Test

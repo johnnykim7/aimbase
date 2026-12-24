@@ -1,6 +1,6 @@
 # Aimbase REST API 통합 가이드
 
-> **v3.59.1** | 2026-12-18 | Aimbase v8.18.0 기준
+> **v3.60.0** | 2026-12-24 | Aimbase v8.18.0 기준
 
 Swagger만으로는 알 수 없는 시나리오별 흐름, 파라미터 조합, 주의사항을 다룹니다.
 
@@ -4009,6 +4009,7 @@ curl -X POST $AIMBASE/api/v1/sessions/issue-widget-token \
 | `connection_ids` | string[] | 이 토큰이 대화에 쓸 연결. 연결 ID 또는 연결 묶음 ID, 첫 값이 기본. 각 100자 이하, 10개 이하. 빈 값과 중복은 빼고 싣습니다 |
 | `delegation.connection_id` | string | 위임 대상 연결 ID |
 | `delegation.value` | string | 위임 값. 보이는 ASCII 글자(0x21 ~ 0x7E)만, 512자 이하 |
+| `delegations` | object[] | 한 대화에서 앱 여러 곳을 조회할 때 씁니다. 원소는 `{"connection_id", "value"}` 이고 조건은 `delegation` 과 같습니다. `delegation` 과 함께 보내면 합쳐 쓰고, 합쳐서 10개까지, 같은 연결은 한 번만 됩니다 [CR-258] |
 
 응답은 § 17-2 와 같습니다. 토큰에는 `connection_ids` 와 위임 번호(`dlg`)만 실리고 위임 값은 없습니다. 위임은 토큰 기한이 끝나면 서버에서 사라지고, 토큰을 새로 받으면 새 위임이 다음 질문부터 쓰입니다.
 
@@ -4020,6 +4021,8 @@ curl -X POST $AIMBASE/api/v1/sessions/issue-widget-token \
 | 400 | `widget_token_invalid:delegation_chat_connection` | `connection_ids` 가 없거나, 그 연결(묶음이면 구성원 모두)이 AI 도우미 연결 조건(44-1 의 2)을 갖추지 못함 |
 | 400 | `widget_token_invalid:delegation_connection` | 대상이 위임 칸을 둔 HTTP 연결이 아님 |
 | 400 | `widget_token_invalid:delegation_value` | 값이 비었거나 글자, 길이를 어김 |
+| 400 | `widget_token_invalid:delegation_duplicate` | `delegation` 과 `delegations` 를 합친 목록에 같은 `connection_id` 가 둘 |
+| 400 | `widget_token_invalid:delegation_count` | 합친 목록이 10개 초과 |
 | 503 | `widget_delegation_unavailable` | 서버가 위임을 저장하지 못함. 잠시 뒤 다시 발급합니다 |
 
 ### 44-3. 대화
@@ -4032,7 +4035,7 @@ curl -X POST $AIMBASE/api/v1/sessions/issue-widget-token \
 
 위임이 있는 토큰의 대화는 서버가 도구를 켜고(`actions_enabled` 를 보내지 않아도 됩니다) 연결 `exposed_tools` 안의 도구만 쓰며(CLI 연결도 그 밖 도구는 실행하지 않습니다), 토큰에 `rag_source_ids` 가 없으면 지식 자료를 쓰지 않습니다(`rag_source_id` 는 404 `rag_source_not_found`).
 
-AI 도우미가 http_request 로 위임 대상 연결을 부르면 서버가 AI 가 쓴 같은 이름의 머리글과 Authorization, Proxy-Authorization, Cookie 를 빼고 위임 값을 `delegation.header` 에 붙입니다. 위임이 없거나 `methods` 밖 방법이거나 다른 HTTP 연결을 부르면 호출하지 않고 AI 에게 도구 오류를 돌려줍니다. 위임 값은 지시문, 도구 결과, 대화 기록, 실행기 환경, 기록 파일 어디에도 남지 않습니다.
+AI 도우미가 http_request 로 위임 대상 연결을 부르면 서버가 AI 가 쓴 같은 이름의 머리글과 Authorization, Proxy-Authorization, Cookie 를 빼고 위임 값을 `delegation.header` 에 붙입니다. 위임이 여럿이면 부른 연결의 값만 붙입니다. 위임이 없거나 `methods` 밖 방법이거나 다른 HTTP 연결을 부르면 호출하지 않고 AI 에게 도구 오류를 돌려줍니다. 위임 값은 지시문, 도구 결과, 대화 기록, 실행기 환경, 기록 파일 어디에도 남지 않습니다.
 
 ## 45. 회의 듣기와 목소리 특징값 [CR-247]
 
@@ -4104,6 +4107,7 @@ curl -X POST $AIMBASE/api/v1/speech/speaker-embeddings \
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.60.0 | 2026-12-24 | **CR-258 조회 위임 여러 개** (§ 44-2, § 44-3). 토큰 발급 칸 `delegations` 추가. `delegation` 은 그대로 쓸 수 있음 |
 | v3.59.1 | 2026-12-18 | **CR-253 후속 회의 첫 발언** (§ 45-1). 회의의 첫 발언이 확정 글에서 늦거나 빠지던 것을 고침. 믿을 수 없는 미확정 글은 보내지 않음. 글의 모양은 그대로임 |
 | v3.59.0 | 2026-12-18 | **CR-255 서버 파일 도구와 작업 폴더** (§ 8, § 20, § 21). 서버 파일 도구, 대화의 `working_directory`, 대화 메타의 `workspaceRef` 는 부르는 회사의 작업 폴더만 받음. 다른 회사 폴더는 400 또는 도구 오류. 서버는 셸 도구 `bash` 를 제공하지 않음 |
 | v3.58.1 | 2026-12-18 | **CR-254 API 키 거절과 테넌트 응답** (§ 5, § 25-3). Claude 가 API 키를 거절하면 비실시간 대화가 500 대신 503 과 `cli_account_key_rejected:`, `llm_api_key_rejected:` 사유로 답함. 테넌트와 App 응답에서 `dbUsername`, `dbPasswordEncrypted` 를 뺌 |

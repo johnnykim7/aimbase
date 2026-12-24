@@ -118,9 +118,7 @@ public class WidgetTokenController {
         // 7) CR-233: 대화 연결 고정(BIZ-346)과 조회 위임(BIZ-345). 위임 값은 서버에만 두고 토큰에는 위임 번호만 싣는다
         List<String> connectionIds = chatLock.connectionsForToken(req.connectionIds);
         String delegationId = chatLock.delegationForToken(tenantId, userRef, shareKey, connectionIds,
-                req.delegation != null ? req.delegation.connectionId : null,
-                req.delegation != null ? req.delegation.value : null,
-                req.delegation != null, ttl);
+                requestedDelegations(req), ttl);
 
         // 8) 발급
         String token = jwtProvider.generateWidgetToken(
@@ -165,6 +163,18 @@ public class WidgetTokenController {
         public List<String> connectionIds;
         /** CR-233: 조회 위임(BIZ-345) */
         public DelegationRequest delegation;
+        /** CR-258: 조회 위임 여러 개. delegation 과 합쳐 쓴다(BIZ-378) */
+        public List<DelegationRequest> delegations;
+    }
+
+    /** CR-258: 한 칸과 배열 칸을 합친다. null 원소는 남겨 검사에서 400 이 되게 한다. */
+    private static List<WidgetChatLock.RequestedDelegation> requestedDelegations(IssueRequest req) {
+        List<WidgetChatLock.RequestedDelegation> all = new ArrayList<>();
+        if (req.delegation != null) all.add(req.delegation.toRequested());
+        if (req.delegations != null) {
+            for (DelegationRequest d : req.delegations) all.add(d == null ? null : d.toRequested());
+        }
+        return all;
     }
 
     /** CR-233: 조회 위임. 값은 Aimbase 서버에만 두고 응답과 토큰에 싣지 않는다. */
@@ -173,6 +183,10 @@ public class WidgetTokenController {
         @JsonProperty("connection_id")
         public String connectionId;
         public String value;
+
+        WidgetChatLock.RequestedDelegation toRequested() {
+            return new WidgetChatLock.RequestedDelegation(connectionId, value);
+        }
 
         @Override
         public String toString() {
