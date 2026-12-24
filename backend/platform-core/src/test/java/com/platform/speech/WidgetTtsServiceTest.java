@@ -121,7 +121,7 @@ class WidgetTtsServiceTest {
         String openAiUrl = "http://127.0.0.1:" + fakeOpenAi.getAddress().getPort() + "/v1/audio/speech";
         router = new TtsServiceRouter(new LocalTtsService(connectionRepository, new com.platform.speech.MacServerTls()),
                 new OpenAiTtsService(connectionRepository, new ObjectMapper(), openAiUrl), catalog, settings);
-        service = new WidgetTtsService(router, catalog, rateLimiter, settings, auditLogger);
+        service = new WidgetTtsService(router, new TtsStreamRelay(settings), catalog, rateLimiter, settings, auditLogger);
         controller = new WidgetTtsController(service);
     }
 

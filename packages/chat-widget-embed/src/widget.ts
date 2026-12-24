@@ -2699,6 +2699,7 @@ export function createWidget(initialOptions: WidgetOptions): WidgetHandle {
     api: {
       request: (method, path, body) => api.request(method, path, body),
       requestBlob: (method, path, body, opts) => api.requestBlob(method, path, body, opts),
+      requestStream: (method, path, body, opts) => api.requestStream(method, path, body, opts),
       hasScope: (scope) => tokens.hasScope(scope),
       hasUserRef: () => tokens.hasUserRef(),
       userRef: () => tokens.userRef(),

@@ -344,4 +344,20 @@ class ChatWidgetSettingsServiceTest {
         assertThat(service.voiceChatEnabled()).isFalse();
         org.mockito.Mockito.verify(sttConnections, org.mockito.Mockito.times(1)).findActive();
     }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("TC-TTS-250 소리를 만드는 대로 받을지는 설정을 켜고 읽어 주기도 켜져 있을 때만 참")
+    void tts_stream_is_on_only_when_enabled() {
+        when(connectionAdapterFactory.platformDefaultModel()).thenReturn("anthropic/claude-sonnet-4-5");
+        when(adapterRegistry.hasAdapter("anthropic/claude-sonnet-4-5")).thenReturn(false);
+        lenient().when(platformSettings.getString(anyString(), anyString())).thenAnswer(inv -> inv.getArgument(1));
+        lenient().when(platformSettings.getInt(anyString(), anyInt())).thenAnswer(inv -> inv.getArgument(1));
+        assertThat(service.settings(null, null, null)).containsEntry("tts_stream_enabled", false);
+
+        lenient().when(platformSettings.getString(eq(com.platform.speech.WidgetTtsService.KEY_STREAM_ENABLED), anyString())).thenReturn("true");
+        assertThat(service.settings(null, null, null)).containsEntry("tts_stream_enabled", true);
+
+        lenient().when(platformSettings.getString(eq(com.platform.speech.WidgetTtsService.KEY_ENABLED), anyString())).thenReturn("false");
+        assertThat(service.settings(null, null, null)).containsEntry("tts_stream_enabled", false);
+    }
 }

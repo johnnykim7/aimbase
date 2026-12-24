@@ -11,6 +11,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -34,6 +36,7 @@ public class OpenAiTtsService {
 
     static final String DEFAULT_MODEL = "tts-1";
     static final String DEFAULT_VOICE = "alloy";
+    private static final int ERROR_BODY_MAX_BYTES = 64 * 1024;
 
     private final ConnectionRepository connectionRepository;
     private final ObjectMapper objectMapper;
@@ -64,13 +67,7 @@ public class OpenAiTtsService {
             throw SpeechException.providerUnavailable();
         }
         try {
-            HttpRequest httpReq = HttpRequest.newBuilder()
-                    .uri(openaiTtsUri)
-                    .timeout(Duration.ofSeconds(60))
-                    .header("Authorization", "Bearer " + apiKey)
-                    .header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(buildTtsBody(text, model, voice, speed)))
-                    .build();
+            HttpRequest httpReq = request(apiKey, buildTtsBody(text, model, voice, speed));
 
             HttpResponse<byte[]> resp = httpClient.send(httpReq, HttpResponse.BodyHandlers.ofByteArray());
             if (resp.statusCode() >= 400) {
@@ -86,16 +83,60 @@ public class OpenAiTtsService {
         }
     }
 
+    /** CR-259: status 가 400 이상이면 audio 는 null 이고 error 가 OpenAI 의 오류 본문이다. */
+    public record StreamResult(int status, InputStream audio, byte[] error) {}
+
+    /** CR-259: PCM(16비트 모노 24kHz)을 만드는 대로 받는다. 맥 엔진과 같은 형식이다(BIZ-385). 받은 쪽이 닫아야 한다. */
+    public StreamResult openStream(String text, String model, String voice, Double speed) {
+        String apiKey = resolveOpenAIKey();
+        if (apiKey == null) {
+            throw SpeechException.providerUnavailable();
+        }
+        try {
+            Map<String, Object> body = ttsBody(text, model, voice, speed);
+            body.put("response_format", "pcm");
+            HttpResponse<InputStream> resp = httpClient.send(
+                    request(apiKey, objectMapper.writeValueAsString(body)), HttpResponse.BodyHandlers.ofInputStream());
+            if (resp.statusCode() >= 400) {
+                log.warn("TTS API error: HTTP {}", resp.statusCode());
+                try (InputStream error = resp.body()) {
+                    return new StreamResult(resp.statusCode(), null, error.readNBytes(ERROR_BODY_MAX_BYTES));
+                }
+            }
+            return new StreamResult(resp.statusCode(), resp.body(), null);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new SpeechException(SpeechException.ErrorCode.UPSTREAM_ERROR, "TTS proxy interrupted", e);
+        } catch (IOException e) {
+            log.error("TTS proxy failed: {}", e.getMessage());
+            throw new SpeechException(SpeechException.ErrorCode.UPSTREAM_ERROR, "TTS proxy failed: " + e.getMessage(), e);
+        }
+    }
+
+    private HttpRequest request(String apiKey, String body) {
+        return HttpRequest.newBuilder()
+                .uri(openaiTtsUri)
+                .timeout(Duration.ofSeconds(60))
+                .header("Authorization", "Bearer " + apiKey)
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body))
+                .build();
+    }
+
     /**
      * CR-165: 글에 역슬래시, 탭, 캐리지 리턴 같은 제어 문자가 들어도 JSON 이 깨지지 않게 직렬화기로 만든다.
      */
     String buildTtsBody(String text, String model, String voice, Double speed) throws JsonProcessingException {
+        return objectMapper.writeValueAsString(ttsBody(text, model, voice, speed));
+    }
+
+    private static Map<String, Object> ttsBody(String text, String model, String voice, Double speed) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("model", model != null ? model : DEFAULT_MODEL);
         body.put("input", text);
         body.put("voice", voice != null ? voice : DEFAULT_VOICE);
         body.put("speed", speed != null ? speed : TtsVoiceCatalog.NORMAL_SPEED);
-        return objectMapper.writeValueAsString(body);
+        return body;
     }
 
     /**

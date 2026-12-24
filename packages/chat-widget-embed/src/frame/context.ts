@@ -371,6 +371,13 @@ export interface WidgetContext {
     request<R>(method: string, path: string, body?: unknown): Promise<R>;
     /** body 는 request 와 같이 싣는다. signal 로 받는 중인 요청을 끊는다 */
     requestBlob(method: string, path: string, body?: unknown, opts?: { signal?: AbortSignal }): Promise<Blob>;
+    /** CR-259: 본문을 오는 대로 받는다. 나머지는 requestBlob 과 같다 */
+    requestStream(
+      method: string,
+      path: string,
+      body?: unknown,
+      opts?: { signal?: AbortSignal },
+    ): Promise<ReadableStream<Uint8Array>>;
     /** 위젯 토큰에 그 scope 가 있으면 참. 토큰을 받기 전에는 거짓이라 settingsLoaded 뒤나 쓰는 때에 묻는다 */
     hasScope(scope: string): boolean;
     /** 위젯 토큰에 사용자 식별값(user_ref)이 있으면 참. hasScope 와 같이 토큰을 받기 전에는 거짓 */
