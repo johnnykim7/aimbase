@@ -8,6 +8,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
+import java.io.InputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -59,6 +60,30 @@ public class LocalTtsService {
      *                        짧게 끊고 OpenAI 로 넘긴다. 브리핑처럼 긴 글은 연결 값을 그대로 쓴다.
      */
     public byte[] synthesize(String text, String voice, double speed, Duration timeoutOverride) {
+        HttpResponse<byte[]> resp = call("/synthesize", text, voice, speed, timeoutOverride,
+                HttpResponse.BodyHandlers.ofByteArray());
+        if (resp.statusCode() >= 400) {
+            throw SpeechException.upstream(resp.statusCode(),
+                    truncate(new String(resp.body(), StandardCharsets.UTF_8)));
+        }
+        return resp.body();
+    }
+
+    /**
+     * CR-259: 만드는 대로 오는 PCM. 엔진은 첫 소리가 나온 뒤에 응답하므로 시간 제한은 첫 소리까지의 시간이다.
+     * 받은 쪽이 닫아야 한다. 닫으면 엔진도 생성을 멈춘다(BIZ-387).
+     */
+    public InputStream openStream(String text, String voice, double speed, Duration timeoutOverride) {
+        HttpResponse<InputStream> resp = call("/synthesize/stream", text, voice, speed, timeoutOverride,
+                HttpResponse.BodyHandlers.ofInputStream());
+        if (resp.statusCode() >= 400) {
+            throw SpeechException.upstream(resp.statusCode(), readError(resp.body()));
+        }
+        return resp.body();
+    }
+
+    private <T> HttpResponse<T> call(String path, String text, String voice, double speed, Duration timeoutOverride,
+                                     HttpResponse.BodyHandler<T> handler) {
         ConnectionEntity conn = connectionRepository.findAll().stream()
                 .filter(c -> CONNECTION_TYPE.equalsIgnoreCase(c.getType()))
                 .filter(c -> !"disabled".equalsIgnoreCase(String.valueOf(c.getStatus())))
@@ -97,7 +122,7 @@ public class LocalTtsService {
         HttpRequest req;
         try {
             req = HttpRequest.newBuilder()
-                    .uri(URI.create(baseUrl.replaceAll("/+$", "") + "/synthesize"))
+                    .uri(URI.create(baseUrl.replaceAll("/+$", "") + path))
                     .timeout(Duration.ofSeconds(timeoutSec))
                     .header("X-Api-Key", apiKey)
                     .header("Content-Type", "application/json")
@@ -111,9 +136,8 @@ public class LocalTtsService {
         log.info("[CR-165] 맥 음성 엔진 요청: voice={}, {}자, speed={}, timeout={}s",
                 voice, text.length(), speed, timeoutSec);
 
-        HttpResponse<byte[]> resp;
         try {
-            resp = httpClient.send(req, HttpResponse.BodyHandlers.ofByteArray());
+            return httpClient.send(req, handler);
         } catch (java.net.http.HttpTimeoutException e) {
             throw SpeechException.timeout(e);
         } catch (java.io.IOException | InterruptedException e) {
@@ -124,11 +148,14 @@ public class LocalTtsService {
                     "맥 음성 엔진 호출 실패: " + reason, e);
         }
 
-        if (resp.statusCode() >= 400) {
-            String detail = truncate(new String(resp.body(), StandardCharsets.UTF_8));
-            throw SpeechException.upstream(resp.statusCode(), detail);
+    }
+
+    private static String readError(InputStream body) {
+        try (body) {
+            return truncate(new String(body.readNBytes(2000), StandardCharsets.UTF_8));
+        } catch (java.io.IOException e) {
+            return "";
         }
-        return resp.body();
     }
 
     private static String str(Object v) {

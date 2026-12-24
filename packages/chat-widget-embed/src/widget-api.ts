@@ -58,6 +58,18 @@ export class WidgetApi {
     return res.blob();
   }
 
+  /** CR-259: 본문을 오는 대로 받는다. */
+  async requestStream(
+    method: string,
+    path: string,
+    body?: unknown,
+    opts?: { signal?: AbortSignal },
+  ): Promise<ReadableStream<Uint8Array>> {
+    const res = await this.send(method, path, body, opts?.signal);
+    if (!res.body) throw new WidgetApiError(res.status, "empty_body");
+    return res.body;
+  }
+
   /**
    * FormData 는 multipart 로 그대로 싣는다. 경계값이 든 Content-Type 은 브라우저가 붙이므로 직접 넣지 않는다.
    * 그 밖의 값은 JSON 으로 싣는다.

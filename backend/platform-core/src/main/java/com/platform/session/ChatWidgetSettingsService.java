@@ -151,6 +151,8 @@ public class ChatWidgetSettingsService {
         // CR-186: 답 읽어 주기와 음성 대화(PRD-580, PRD-581)
         boolean ttsEnabled = !"false".equalsIgnoreCase(platformSettings.getString(WidgetTtsService.KEY_ENABLED, "true"));
         body.put("tts_enabled", ttsEnabled);
+        body.put("tts_stream_enabled", ttsEnabled
+                && "true".equalsIgnoreCase(platformSettings.getString(WidgetTtsService.KEY_STREAM_ENABLED, "false")));
         body.put("tts_max_chars", platformSettings.getInt(WidgetTtsService.KEY_MAX_CHARS, 300));
         body.put("voice_chat_enabled", voiceChatEnabled());
         body.put("voice_end_silence_ms", platformSettings.getInt(VoiceTicketService.KEY_END_SILENCE_MS, 1200));

@@ -5,8 +5,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
+import java.io.InputStream;
 import java.time.Duration;
 import java.util.Optional;
+import java.util.function.BiFunction;
 
 /**
  * CR-165: 음성 합성 길 나누기(BIZ-136).
@@ -64,19 +66,43 @@ public class TtsServiceRouter {
      * @param localTimeout 맥 엔진을 기다릴 시간. null 이면 연결 값. 넘으면 시간 초과로 보고 아래 전환 규칙을 탄다(CR-186, BIZ-252)
      */
     public Result synthesize(String text, String model, String voice, Double speed, Duration localTimeout) {
+        return route(text, voice, speed,
+                (spoken, id, rate) -> new Result(200, local.synthesize(spoken, id, rate, localTimeout), ENGINE_LOCAL),
+                (spoken, openaiVoice) -> viaOpenAi(spoken, model, openaiVoice, speed));
+    }
+
+    /** CR-259: status 가 400 이상이면 audio 는 null 이고 error 가 OpenAI 의 오류 본문이다. 받은 쪽이 audio 를 닫는다. */
+    public record Stream(int status, InputStream audio, byte[] error, String engine) {}
+
+    /**
+     * CR-259: {@link #synthesize} 와 같은 규칙으로 엔진을 골라 만드는 대로 오는 PCM 을 연다.
+     * 전환은 여기서만, 곧 첫 소리 전에만 한다. 읽는 도중에 바꾸면 목소리가 바뀌거나 같은 말을 두 번 읽는다(BIZ-386).
+     */
+    public Stream openStream(String text, String model, String voice, Double speed, Duration localTimeout) {
+        return route(text, voice, speed,
+                (spoken, id, rate) -> new Stream(200, local.openStream(spoken, id, rate, localTimeout), null, ENGINE_LOCAL),
+                (spoken, openaiVoice) -> {
+                    OpenAiTtsService.StreamResult r = openai.openStream(spoken, model, openaiVoice, speed);
+                    return new Stream(r.status(), r.audio(), r.error(), ENGINE_OPENAI);
+                });
+    }
+
+    private interface LocalCall<R> {
+        R call(String spoken, String voiceId, double speed);
+    }
+
+    private <R> R route(String text, String voice, Double speed, LocalCall<R> viaLocal,
+                        BiFunction<String, String, R> viaOpenAi) {
         Optional<TtsVoiceCatalog.Voice> listed = catalog.find(voice);
         if (listed.isEmpty()) {
-            return viaOpenAi(text, model, voice, speed);
+            return viaOpenAi.apply(text, voice);
         }
 
         TtsVoiceCatalog.Voice v = listed.get();
         String spoken = TtsTextNormalizer.normalize(text);
-
         if (!PROVIDER_OPENAI.equalsIgnoreCase(settings.getString(KEY_PROVIDER, PROVIDER_LOCAL))) {
             try {
-                byte[] audio = local.synthesize(spoken, v.id(),
-                        speed != null ? speed : TtsVoiceCatalog.NORMAL_SPEED, localTimeout);
-                return new Result(200, audio, ENGINE_LOCAL);
+                return viaLocal.call(spoken, v.id(), speed != null ? speed : TtsVoiceCatalog.NORMAL_SPEED);
             } catch (SpeechException e) {
                 if (!fallbackEnabled()) {
                     throw new SpeechException(SpeechException.ErrorCode.PROVIDER_UNAVAILABLE,
@@ -85,8 +111,9 @@ public class TtsServiceRouter {
                 log.warn("[CR-165] 맥 음성 엔진 실패({}), OpenAI 로 전환: {}", e.getCode(), e.getMessage());
             }
         }
+
         String openaiVoice = v.openaiVoice() != null && !v.openaiVoice().isBlank() ? v.openaiVoice() : null;
-        return viaOpenAi(spoken, model, openaiVoice, speed);
+        return viaOpenAi.apply(spoken, openaiVoice);
     }
 
     private Result viaOpenAi(String text, String model, String voice, Double speed) {

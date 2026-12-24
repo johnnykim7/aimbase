@@ -3,12 +3,15 @@ package com.platform.api;
 import com.platform.speech.SpeechException;
 import com.platform.speech.SpeechService;
 import com.platform.speech.TtsServiceRouter;
+import com.platform.speech.TtsStreamRelay;
 import com.platform.speech.TtsVoiceCatalog;
+import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.*;
 import org.springframework.web.bind.annotation.*;
 
+import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -29,18 +32,21 @@ public class SpeechController {
     private static final Logger log = LoggerFactory.getLogger(SpeechController.class);
 
     /** 소리를 만든 엔진(local, openai). 맥 엔진이 실패해 OpenAI 로 전환됐는지 소비앱이 본다. */
-    static final String ENGINE_HEADER = "X-Aimbase-TTS-Engine";
+    static final String ENGINE_HEADER = TtsStreamRelay.ENGINE_HEADER;
 
     private final SpeechService speechService;
     private final TtsServiceRouter ttsRouter;
     private final TtsVoiceCatalog voiceCatalog;
+    private final TtsStreamRelay streamRelay;
 
     public SpeechController(SpeechService speechService,
                             TtsServiceRouter ttsRouter,
-                            TtsVoiceCatalog voiceCatalog) {
+                            TtsVoiceCatalog voiceCatalog,
+                            TtsStreamRelay streamRelay) {
         this.speechService = speechService;
         this.ttsRouter = ttsRouter;
         this.voiceCatalog = voiceCatalog;
+        this.streamRelay = streamRelay;
     }
 
     /**
@@ -53,11 +59,7 @@ public class SpeechController {
      */
     @PostMapping("/tts")
     public ResponseEntity<byte[]> textToSpeech(@RequestBody TtsRequest request) {
-        if (request.text() == null || request.text().isBlank()) {
-            return ResponseEntity.badRequest().body(null);
-        }
-        // 목록 밖 목소리의 speed 는 지금처럼 OpenAI 가 판단한다.
-        if (voiceCatalog.find(request.voice()).isPresent() && !voiceCatalog.speedInRange(request.speed())) {
+        if (!valid(request)) {
             return ResponseEntity.badRequest().body(null);
         }
 
@@ -79,6 +81,38 @@ public class SpeechController {
             log.error("TTS proxy failed: {}", e.getMessage());
             return ResponseEntity.status(500).body(null);
         }
+    }
+
+    /**
+     * POST /api/v1/speech/tts/stream: 소리를 만드는 대로 PCM 으로 보낸다(CR-259, PRD-711).
+     *
+     * <p>요청과 엔진 고르기, 오류 상태는 {@code /tts} 와 같다. 소리가 나가기 시작한 뒤 실패하면 연결을 끊는다.
+     */
+    @PostMapping("/tts/stream")
+    public void textToSpeechStream(@RequestBody TtsRequest request, HttpServletResponse response) throws IOException {
+        if (!valid(request)) {
+            response.setStatus(400);
+            return;
+        }
+        try {
+            TtsServiceRouter.Stream stream = ttsRouter.openStream(
+                    request.text(), request.model(), request.voice(), request.speed(), null);
+            if (stream.status() >= 400) {
+                response.setStatus(stream.status());
+                response.getOutputStream().write(stream.error());
+                return;
+            }
+            streamRelay.send(stream, response);
+        } catch (SpeechException e) {
+            log.warn("[CR-259] 음성 합성 실패({}): {}", e.getCode(), e.getMessage());
+            response.setStatus(e.getCode() == SpeechException.ErrorCode.PROVIDER_UNAVAILABLE ? 503 : 500);
+        }
+    }
+
+    /** 목록 밖 목소리의 speed 는 지금처럼 OpenAI 가 판단한다. */
+    private boolean valid(TtsRequest request) {
+        return request.text() != null && !request.text().isBlank()
+                && (voiceCatalog.find(request.voice()).isEmpty() || voiceCatalog.speedInRange(request.speed()));
     }
 
     /**
