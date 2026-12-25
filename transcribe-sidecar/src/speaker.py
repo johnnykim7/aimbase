@@ -5,13 +5,15 @@ CR-247: 목소리 특징값(말한 사람 나누기와 등록 목소리 대조).
 CPU 에서 10초 소리 한 마디가 약 0.12초라 MLX 와 GPU 를 다투지 않는다(2026-12-15 실측).
 특징값은 길이 1로 맞춰 내보내고 견줄 때는 코사인 가까움을 쓴다.
 
-추론 함수(embed, speech_spans, enroll)는 lane.LANE 안에서만 부른다.
+추론 함수(embed, speech_spans, enroll)는 lane.VOICE 안에서만 부른다.
 """
 
 import base64
+import copy
 import logging
 import os
 import time
+from collections import deque
 from pathlib import Path
 
 import numpy as np
@@ -46,7 +48,7 @@ class EnrollError(Exception):
 
 
 def load():
-    """ECAPA 와 소리 구간 검출 모델을 올린다. LANE 안에서 부른다."""
+    """ECAPA 와 소리 구간 검출 모델을 올린다. VOICE 안에서 부른다."""
     global _encoder, _vad, _speech_timestamps
     if _encoder is None:
         from speechbrain.inference.speaker import EncoderClassifier
@@ -116,6 +118,74 @@ def speech_spans(pcm: np.ndarray) -> list[tuple[int, int]]:
     return [(int(s["start"]), int(s["end"])) for s in spans]
 
 
+class SpeechStream:
+    """
+    이어지는 소리의 말소리 구간. 앞 소리를 기억한 채 판정한다.
+    1초씩 따로 판정하면 앞뒤를 몰라 작은 말소리를 절반 넘게 놓친다(2026-12-25 실측).
+    연결마다 하나씩 만든다. VOICE 안에서 부른다.
+    """
+
+    FRAME = 512
+    # silero 의 get_speech_timestamps 기본값과 같다.
+    ON, OFF = 0.5, 0.35
+    MIN_SPEECH = SAMPLE_RATE * 250 // 1000
+    MIN_SILENCE = SAMPLE_RATE * 100 // 1000
+    PAD = SAMPLE_RATE * 30 // 1000
+    KEEP = SAMPLE_RATE * 120 // FRAME
+
+    def __init__(self):
+        load()
+        self._model = copy.deepcopy(_vad)
+        self._model.reset_states()
+        self._rest = np.zeros(0, dtype=np.float32)
+        self._at = 0
+        self._start: int | None = None
+        self._end = 0
+        self._told = 0
+        self._quiet = False
+        self._scores: deque[tuple[int, float]] = deque(maxlen=self.KEEP)
+
+    def feed(self, pcm: np.ndarray) -> list[tuple[int, int]]:
+        """이 소리까지 듣고 더 알게 된 말소리 구간(표본 번호, 연결 시작부터)."""
+        import torch
+
+        spans = []
+        self._rest = np.concatenate([self._rest, pcm])
+        with torch.no_grad():
+            while len(self._rest) >= self.FRAME:
+                frame, self._rest = self._rest[: self.FRAME], self._rest[self.FRAME:]
+                score = float(self._model(torch.from_numpy(frame.copy()), SAMPLE_RATE).item())
+                self._scores.append((self._at, score))
+                self._hear(score)
+                self._at += self.FRAME
+                if self._start is not None and self._end > self._told and self._end - self._start >= self.MIN_SPEECH:
+                    start = max(0, max(self._start, self._told) - self.PAD)
+                    if spans and start <= spans[-1][1]:
+                        start = spans.pop()[0]
+                    spans.append((start, self._end + self.PAD))
+                    self._told = self._end
+        return spans
+
+    def _hear(self, score: float):
+        after = self._at + self.FRAME
+        if score >= self.ON:
+            if self._start is None:
+                self._start = self._at
+            self._end, self._quiet = after, False
+        elif self._start is not None:
+            if score < self.OFF:
+                self._quiet = True
+            elif not self._quiet:
+                self._end = after
+            if self._quiet and after - self._end >= self.MIN_SILENCE:
+                self._start, self._quiet = None, False
+
+    def score(self, start: int, end: int) -> float:
+        """이 구간에서 말소리로 본 때의 평균 점수. 사람 말은 높고 소음을 말로 잘못 본 구간은 낮다."""
+        heard = [s for at, s in self._scores if start <= at < end and s >= self.ON]
+        return sum(heard) / len(heard) if heard else 0.0
+
+
 def group(vectors: list[np.ndarray], threshold: float) -> list[list[int]]:
     """가까움이 threshold 이상인 것끼리 차례로 묶는다. 무리마다 번호 목록, 큰 무리 먼저."""
     groups: list[list[int]] = []
@@ -136,7 +206,7 @@ def group(vectors: list[np.ndarray], threshold: float) -> list[list[int]]:
 
 
 def enroll(pcm: np.ndarray, min_seconds: float, same_threshold: float) -> dict:
-    """등록 녹음 하나에서 특징값을 만든다(BIZ-366). LANE 안에서 부른다."""
+    """등록 녹음 하나에서 특징값을 만든다(BIZ-366). VOICE 안에서 부른다."""
     spans = speech_spans(pcm)
     speech = np.concatenate([pcm[s:e] for s, e in spans]) if spans else np.zeros(0, dtype=np.float32)
     speech_seconds = len(speech) / SAMPLE_RATE
