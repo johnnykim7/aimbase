@@ -123,6 +123,8 @@ public class SecurityConfig {
                         "/api/v1/connections/*/account-token",
                         "/api/v1/connections/*/codex-login", "/api/v1/connections/*/codex-login/*")
                         .hasAnyRole("ADMIN", "SUPER_ADMIN")
+                // CR-261: 발음 사전은 회사 전체의 음성에 적용되어 테넌트 관리자만 (PRD-718)
+                .requestMatchers("/api/v1/pronunciations", "/api/v1/pronunciations/**").hasAnyRole("ADMIN", "SUPER_ADMIN")
                 .requestMatchers("/api/v1/**").authenticated()
                 .anyRequest().permitAll()
             )

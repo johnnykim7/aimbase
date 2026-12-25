@@ -40,15 +40,18 @@ public class TtsServiceRouter {
     private final OpenAiTtsService openai;
     private final TtsVoiceCatalog catalog;
     private final PlatformSettingsService settings;
+    private final PronunciationService pronunciations;
 
     public TtsServiceRouter(LocalTtsService local,
                             OpenAiTtsService openai,
                             TtsVoiceCatalog catalog,
-                            PlatformSettingsService settings) {
+                            PlatformSettingsService settings,
+                            PronunciationService pronunciations) {
         this.local = local;
         this.openai = openai;
         this.catalog = catalog;
         this.settings = settings;
+        this.pronunciations = pronunciations;
     }
 
     /** status 가 400 이상이면 body 는 OpenAI 가 돌려준 오류 본문이다. */
@@ -99,7 +102,7 @@ public class TtsServiceRouter {
         }
 
         TtsVoiceCatalog.Voice v = listed.get();
-        String spoken = TtsTextNormalizer.normalize(text);
+        String spoken = TtsTextNormalizer.normalize(text, pronunciations.dictionary());
         if (!PROVIDER_OPENAI.equalsIgnoreCase(settings.getString(KEY_PROVIDER, PROVIDER_LOCAL))) {
             try {
                 return viaLocal.call(spoken, v.id(), speed != null ? speed : TtsVoiceCatalog.NORMAL_SPEED);
