@@ -240,7 +240,7 @@ def _connection_with(sizes):
 
 def test_audio_is_cut_into_fixed_chunks_and_rest_is_left_for_finish():
     n = meeting.BYTES_PER_CHUNK
-    conn = _connection_with([n - 100, 4096, n, 300])
+    conn = _connection_with([n - 100, n + 200, n, 300])
     fed = []
 
     async def feed(raw, final=False):
@@ -248,8 +248,8 @@ def test_audio_is_cut_into_fixed_chunks_and_rest_is_left_for_finish():
 
     conn._feed = feed
     asyncio.run(conn._listen_loop())
-    assert fed == [n, n]
-    assert len(conn.pcm) == 4096 - 100 + 300
+    assert fed == [n, n, n]
+    assert len(conn.pcm) == 100 + 300
 
 
 def test_interim_text_is_skipped_while_transcription_is_waiting(monkeypatch):
@@ -311,6 +311,22 @@ def test_guess_uses_number_given_to_short_first_segment():
     assert state.assign(A, P).key == "S1"
 
 
+class _Hearing:
+    """0 이 아닌 소리를 말소리로 보는 구간 검출 흉내."""
+
+    def __init__(self):
+        self.at = 0
+        self.points = 0.9
+
+    def feed(self, pcm):
+        on = np.flatnonzero(pcm)
+        start, self.at = self.at, self.at + len(pcm)
+        return [(start + int(on[0]), start + int(on[-1]) + 1)] if len(on) else []
+
+    def score(self, start, end):
+        return self.points
+
+
 class _Talk:
     """소리 값을 목소리로 보는 회의 흉내. 조각 하나는 1초이고 0 은 소리 없음이다."""
 
@@ -330,17 +346,13 @@ class _Talk:
             await self.text_allowed.wait()
             return "글"
 
-        def spans(pcm):
-            on = np.flatnonzero(pcm)
-            return [(int(on[0]), int(on[-1]) + 1)] if len(on) else []
-
         def embed(pcm):
             self.embedded.append(round(len(pcm) / speaker.SAMPLE_RATE, 1))
             level = int(round(float(np.median(pcm[pcm != 0])) * 32768))
             return self.VOICES[level]
 
         self.conn._transcribe = transcribe
-        monkeypatch.setattr(speaker, "speech_spans", spans)
+        self.conn.hearing = _Hearing()
         monkeypatch.setattr(speaker, "embed", embed)
 
     async def send_json(self, data):
@@ -366,11 +378,11 @@ class _Talk:
             if not self.conn.closed and not self.conn.heard.is_set():
                 break
 
-    def feed(self, *levels):
+    def feed(self, *levels, seconds=1.0):
         async def go():
             writer = asyncio.create_task(self.conn._write_loop())
             for level in levels:
-                await self.conn._feed(self.sound(level))
+                await self.conn._feed(self.sound(level, seconds))
                 await self.settle()
             writer.cancel()
 
@@ -416,7 +428,7 @@ def test_new_number_counts_earlier_speech_waiting_for_confirmation(monkeypatch):
 
 
 # TC-MTG-020
-def test_sound_short_of_a_chunk_is_judged_without_waiting_for_the_next_one(monkeypatch):
+def test_sound_is_judged_without_waiting_for_the_next_one(monkeypatch):
     talk = _Talk(monkeypatch)
     sounds = [talk.sound(1000, 0.97), talk.sound(1000, 0.97)]
 
@@ -424,14 +436,14 @@ def test_sound_short_of_a_chunk_is_judged_without_waiting_for_the_next_one(monke
         async def read(self, _):
             if sounds:
                 return sounds.pop(0)
-            await asyncio.sleep(meeting.LIVE_SETTLE_SEC * 3)
+            await asyncio.sleep(0.05)
             talk.before_end = talk.lives()
             return b""
 
     talk.conn.ffmpeg = type("F", (), {"stdout": Stdout()})()
     talk.run(talk.conn._listen_loop())
     assert talk.before_end == ["S1"]
-    assert len(talk.conn.pcm) == len(talk.sound(1000, 0.94))
+    assert len(talk.conn.pcm) == len(talk.sound(1000, 0.04))
 
 
 def test_failed_judgement_does_not_stop_text(monkeypatch):
@@ -462,11 +474,12 @@ def test_speaker_is_told_while_transcription_is_stuck_and_no_segment_is_lost(mon
         return while_stuck
 
     lives, segments = talk.run(stuck_then_end())
-    assert lives == ["S1", None, "S2", None, "S1"] and segments == []
+    # 첫 마디는 막히기 전에 다 받아써 두어 바로 확정한다.
+    assert lives == ["S1", None, "S2", None, "S1"] and segments == ["S1"]
     assert talk.segments() == ["S1", "S2", "S1"]
     ends = [(m["start_ms"], m["end_ms"]) for m in talk.sent if m["type"] == "segment"]
     assert ends == [(0, 2000), (3000, 5000), (6000, 9000)]
-    assert talk.clips[-3:] == [2.1, 2.3, 3.1]
+    assert talk.clips[-2:] == [2.3, 3.1]
 
 
 class _Asr:
@@ -507,3 +520,37 @@ def test_untrusted_draft_keeps_the_text_already_shown(monkeypatch):
     talk.conn._transcribe = transcribe
     talk.feed(1000, 1000, 1000, 1000, 1000, 1000)
     assert [m["text"] for m in talk.sent if m["type"] == "buffer"] == ["다음 달", "다음 달 인력을 늘립니다."]
+
+
+# TC-MTG-024
+def test_pause_is_transcribed_early_and_confirmed_without_another_run(monkeypatch):
+    talk = _Talk(monkeypatch)
+    talk.feed(*[1000] * 6, seconds=0.1)
+    talk.clips.clear()
+    talk.feed(0, 0, 0, seconds=0.1)
+    assert len(talk.clips) == 1 and talk.segments() == []
+    talk.feed(0, 0, 0, seconds=0.1)
+    assert len(talk.clips) == 1 and talk.segments() == ["S1"]
+
+
+def test_speech_going_on_after_a_short_pause_is_transcribed_as_a_whole(monkeypatch):
+    talk = _Talk(monkeypatch)
+    talk.feed(*[1000] * 6, 0, 0, 0, *[1000] * 6, *[0] * 6, seconds=0.1)
+    assert talk.segments() == ["S1"]
+    ends = [(m["start_ms"], m["end_ms"]) for m in talk.sent if m["type"] == "segment"]
+    assert ends == [(0, 1500)]
+    assert talk.clips[-1] >= 1.5
+
+
+# TC-MTG-025
+def test_quiet_speech_is_kept_and_noise_heard_as_speech_is_dropped(monkeypatch):
+    talk = _Talk(monkeypatch)
+    talk.VOICES = {10: A}
+    talk.feed(10, 10, 0)
+    assert talk.segments() == ["S1"] and talk.conn.dropped == 0
+
+    talk.conn.hearing.points = meeting.SPEECH_SCORE - 0.01
+    talk.feed(10, 10, 0)
+    assert talk.segments() == ["S1"] and talk.conn.dropped == 1
+    assert (talk.conn.chunk_count, talk.conn.silent_chunks) == (6, 2)
+    assert talk.conn.levels == pytest.approx([10 / 32768] * 2)

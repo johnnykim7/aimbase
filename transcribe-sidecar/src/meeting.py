@@ -1,10 +1,10 @@
 """
 CR-247: 회의 듣기와 말한 사람 나누기 (WS /meeting).
 
-Aimbase 서버가 회의 하나를 연결 하나로 중계한다. 조각마다 소리 구간 검출(silero)로 말소리를 찾고,
+Aimbase 서버가 회의 하나를 연결 하나로 중계한다. 소리를 이어 들으며 구간 검출(silero)로 말소리를 찾고,
 0.5초 넘게 빈 곳으로 나눈 말소리 덩어리 하나를 마디 하나로 본다. 덩어리가 끝나면 그 소리를 통째로
 받아쓰고(CR-135 와 같은 Whisper 모델), 같은 소리의 목소리 특징값으로 말한 사람(S1, S2, ...)을 정한다(BIZ-365).
-아직 끝나지 않은 덩어리는 조각마다 다시 받아써 미확정 글(buffer)로 보내고, 지금까지의 소리로
+아직 끝나지 않은 덩어리는 자랄 때마다 다시 받아써 미확정 글(buffer)로 보내고, 지금까지의 소리로
 말하는 중인 사람을 판정해 정해지거나 바뀔 때 알린다(speaker, BIZ-370).
 
 실시간 받아쓰기(/stream)처럼 낱말을 조금씩 확정하는 방식(LocalAgreement)은 회의에 쓰지 않는다.
@@ -17,6 +17,7 @@ Aimbase 서버가 회의 하나를 연결 하나로 중계한다. 조각마다 �
 import asyncio
 import json
 import logging
+import os
 import time
 from collections import deque
 from dataclasses import dataclass, field, replace
@@ -26,15 +27,20 @@ from fastapi import WebSocket
 
 import lane
 import speaker
-from streaming import SAMPLE_RATE, SILENCE_RMS, STREAM_LANG, _looks_hallucinated, _start_ffmpeg, get_asr
+from streaming import SAMPLE_RATE, STREAM_LANG, _looks_hallucinated, _start_ffmpeg, get_asr
 
 log = logging.getLogger("transcribe.meeting")
 
 # 말소리를 살피는 조각 길이. 마디가 끝난 것을 이만큼 늦게 안다.
-CHUNK_SEC = 1.0
+CHUNK_SEC = 0.1
 BYTES_PER_CHUNK = int(SAMPLE_RATE * CHUNK_SEC) * 2
 # 말소리 사이가 이만큼 비면 마디를 끊는다.
 SEGMENT_PAUSE_SEC = 0.5
+# 말이 이만큼 멈추면 마디가 끝나기 전에 미리 받아쓴다. 말이 이어지지 않으면 그 글을 바로 확정한다.
+EARLY_SEC = 0.2
+# 말소리 점수가 이보다 낮은 마디는 받아쓰지 않는다. 소음에서 Whisper 가 「감사합니다」 같은 글을 지어낸다.
+# 합성 음성에 소음을 섞어 재면 알아들을 수 있는 말은 0.82 이상, 소음에 묻힌 구간은 0.66 이하였다(2026-12-25).
+SPEECH_SCORE = float(os.getenv("MEETING_SPEECH_SCORE", "0.7"))
 # 쉼 없이 길게 이어져도 이 길이 안에서 끊는다. 너무 긴 마디는 말한 사람이 바뀌어도 한 사람으로 붙는다.
 SEGMENT_MAX_SEC = 20.0
 # 말소리 구간이 조각 경계에서 이만큼 안으로 붙어 있으면 한 구간으로 본다.
@@ -47,8 +53,6 @@ BUFFER_EVERY_SEC = 2.0
 FINISH_TIMEOUT_SEC = 60
 # 말하는 중인 사람에게 새 번호를 주는 말소리 길이. 더 짧으면 아는 목소리도 기준에 못 미쳐 새 사람으로 보인다(2026-12-17 실측).
 LIVE_NEW_SEC = 1.5
-# 이만큼 소리가 더 오지 않으면 받은 조각이 다 풀린 것으로 본다. 1초 조각은 풀면 0.97초라 CHUNK_SEC 를 못 채우고 남는다.
-LIVE_SETTLE_SEC = 0.1
 # 앞 마디 글을 이만큼까지 다음 받아쓰기의 실마리로 준다.
 PROMPT_CHARS = 200
 # Whisper 가 말소리가 아니라고 본 구간을 버리는 기준(Whisper 기본 판정과 같다).
@@ -301,25 +305,15 @@ class Timeline:
         return self.audio(max(0.0, start - SEGMENT_PAD_SEC), end + SEGMENT_PAD_SEC)
 
     def add_speech(self, spans: list[tuple[float, float]]):
-        self._join(self.utterances, spans)
-
-    def peek(self, spans: list[tuple[float, float]]) -> list[list]:
-        """이 말소리를 더하면 될 덩어리 목록. 지금 덩어리는 바꾸지 않는다."""
-        utterances = [[start, end, list(gaps)] for start, end, gaps in self.utterances]
-        self._join(utterances, spans)
-        return utterances
-
-    @staticmethod
-    def _join(utterances: list[list], spans: list[tuple[float, float]]):
         for start, end in spans:
-            last = utterances[-1] if utterances else None
+            last = self.utterances[-1] if self.utterances else None
             gap = start - last[1] if last else None
             if last is not None and gap < SEGMENT_PAUSE_SEC:
                 if gap > SPEECH_JOIN_SEC:
                     last[2].append((last[1], start))
                 last[1] = max(last[1], end)
             else:
-                utterances.append([start, end, []])
+                self.utterances.append([start, end, []])
 
     def pop_closed(self, final: bool = False) -> list[tuple[float, float]]:
         """다 끝난 덩어리 (시작, 끝). final 이면 열린 것까지."""
@@ -386,6 +380,9 @@ async def handle_meeting(websocket: WebSocket):
             REGISTRY.detach(state, params.resume_seconds)
         log.info("[CR-247] 회의 연결 끝: ended=%s 소리 %.0f초 받아쓰기 %d번 평균 %.2f초(줄 기다림 포함)", ended,
                  conn.timeline.now, conn.infer_count, conn.infer_seconds / max(1, conn.infer_count))
+        log.info("[CR-247] 회의 소리: 조각 %d 말소리 없음 %d 소음으로 버린 마디 %d 말소리 크기 중앙값 %.4f 확정 지연 중앙값 %.2f초",
+                 conn.chunk_count, conn.silent_chunks, conn.dropped,
+                 np.median(conn.levels) if conn.levels else 0.0, np.median(conn.delays) if conn.delays else 0.0)
 
 
 async def _close(websocket: WebSocket, code: int, reason: str):
@@ -402,6 +399,7 @@ class _Connection:
         self.offset_ms = offset_ms
         self.params = params
         self.timeline = Timeline()
+        self.hearing: speaker.SpeechStream | None = None
         self.asr = None
         self.ffmpeg = None
         self.pcm = bytearray()
@@ -420,10 +418,19 @@ class _Connection:
         self.prompt = ""
         self.infer_count = 0
         self.infer_seconds = 0.0
+        # 미리 받아쓴 마디의 (시작, 끝)과 글
+        self.early: tuple[tuple[float, float], str] | None = None
+        # 기록에 남길 수. 글과 소리는 남기지 않는다.
+        self.chunk_count = 0
+        self.silent_chunks = 0
+        self.dropped = 0
+        self.levels: list[float] = []
+        self.delays: list[float] = []
 
     async def run(self) -> bool:
         """end 를 받아 끝까지 마쳤으면 True, 끊겼으면 False."""
         self.asr = await get_asr()
+        self.hearing = await lane.run_voice(speaker.SpeechStream)
         self.ffmpeg = await _start_ffmpeg()
         warm_up = asyncio.create_task(self._warm_up())
         listener = asyncio.create_task(self._listen_loop())
@@ -519,11 +526,7 @@ class _Connection:
                 if self.pcm_done:
                     break
                 self.pcm_arrived.clear()
-                try:
-                    await asyncio.wait_for(self.pcm_arrived.wait(), timeout=LIVE_SETTLE_SEC)
-                except asyncio.TimeoutError:
-                    await self._update_speaker()
-                    await self.pcm_arrived.wait()
+                await self.pcm_arrived.wait()
             await reader
         finally:
             reader.cancel()
@@ -532,8 +535,17 @@ class _Connection:
         pcm16 = np.frombuffer(raw[: len(raw) // 2 * 2], dtype=np.int16)
         start = self.timeline.now
         self.timeline.append(pcm16)
-        self.timeline.add_speech(await self._speech(pcm16.astype(np.float32) / 32768.0, start))
+        spans = await self._speech(pcm16.astype(np.float32) / 32768.0, start)
+        self.chunk_count += 1
+        self.silent_chunks += not spans
+        self.timeline.add_speech(spans)
         for a, b in self.timeline.pop_closed(final):
+            sound = self.timeline.audio(a, b)
+            if len(sound):
+                self.levels.append(float(np.sqrt(np.mean(sound ** 2))))
+            if self.hearing.score(int(a * SAMPLE_RATE), int(b * SAMPLE_RATE)) < SPEECH_SCORE:
+                self.dropped += 1
+                continue
             self.closed.append(Closed(a, b, self.timeline.padded(a, b), await self._voice(a, b)))
         self.heard.set()
         if not final:
@@ -556,8 +568,12 @@ class _Connection:
             await self.heard.wait()
             self.heard.clear()
             while self.closed:
+                first = self.closed[0]
                 try:
-                    text = await self._transcribe(self.closed[0].sound)
+                    if self.early and self.early[0] == (first.start, first.end):
+                        text = self.early[1]
+                    else:
+                        text = await self._transcribe(first.sound)
                 except Exception as e:
                     # 한 마디를 잃어도 회의는 이어 간다. 소비앱 연결이 끊긴 경우는 수신 쪽에서 끝난다.
                     log.warning("[CR-247] 마디 받아쓰기 실패: %s", type(e).__name__)
@@ -569,20 +585,32 @@ class _Connection:
             if self.finishing:
                 return
             try:
-                await self._update_buffer()
+                if not await self._write_early():
+                    await self._update_buffer()
             except Exception:
                 log.exception("[CR-247] 미확정 글 처리 실패")
 
+    async def _write_early(self) -> bool:
+        """말이 잠깐 멈췄으면 열린 덩어리를 확정할 때와 같게 받아써 둔다. 멈춘 때이면 True."""
+        utterance = self.timeline.open_utterance()
+        if utterance is None or self.timeline.now - utterance[1] < EARLY_SEC:
+            return False
+        start, end, _ = utterance
+        if self.early is None or self.early[0] != (start, end):
+            self.early = (start, end), await self._transcribe(self.timeline.padded(start, end))
+            self.heard.set()
+        return True
+
     async def _speech(self, pcm: np.ndarray, start: float) -> list[tuple[float, float]]:
-        """start 초에서 시작하는 소리의 말소리 구간(초)."""
-        if not len(pcm) or float(np.sqrt(np.mean(pcm ** 2))) < SILENCE_RMS:
+        """start 초에서 시작하는 소리까지 듣고 알게 된 말소리 구간(초)."""
+        if not len(pcm):
             return []
         try:
-            spans = await lane.run_voice(speaker.speech_spans, pcm)
+            spans = await lane.run_voice(self.hearing.feed, pcm)
         except Exception as e:
             log.warning("[CR-247] 소리 구간 검출 실패: %s", type(e).__name__)
-            spans = [(0, len(pcm))]
-        return [(start + s / SAMPLE_RATE, start + e / SAMPLE_RATE) for s, e in spans]
+            return [(start, start + len(pcm) / SAMPLE_RATE)]
+        return [(a / SAMPLE_RATE, b / SAMPLE_RATE) for a, b in spans]
 
     async def _finish(self):
         """end 뒤 남은 소리까지 처리한다. 열린 덩어리도 마디로 닫고, 다 확정하면 _write_loop 가 끝난다."""
@@ -629,12 +657,8 @@ class _Connection:
             log.warning("[CR-253] 말하는 중인 사람 판정 실패: %s", type(e).__name__)
 
     async def _judge(self):
-        # CHUNK_SEC 를 못 채워 아직 처리하지 않은 소리까지 본다. 마디 경계와 확정 글에는 영향이 없다.
-        now = self.timeline.now
-        raw = bytes(self.pcm[:BYTES_PER_CHUNK])
-        rest = np.frombuffer(raw[: len(raw) // 2 * 2], dtype=np.int16).astype(np.float32) / 32768.0
-        utterances = self.timeline.peek(await self._speech(rest, now))
-        if not utterances or now + len(rest) / SAMPLE_RATE - utterances[-1][1] >= SEGMENT_PAUSE_SEC:
+        utterances = self.timeline.utterances
+        if not utterances or self.timeline.now - utterances[-1][1] >= SEGMENT_PAUSE_SEC:
             await self._send_speaker(None)
             return
 
@@ -648,8 +672,7 @@ class _Connection:
         if length * 1000 < self.params.min_segment_ms or (self.live is not None and end < self.live_next):
             return
 
-        a, b = (max(0, int((t - now) * SAMPLE_RATE)) for t in (start, end))
-        vec = await lane.run_voice(speaker.embed, np.concatenate([self.timeline.audio(start, min(end, now)), rest[a:b]]))
+        vec = await lane.run_voice(speaker.embed, self.timeline.audio(start, end))
         # 짧을수록 흔들리므로 자주, 길어지면 드물게 다시 본다.
         self.live_next = end + length
         # 확정을 기다리는 앞말이 먼저 번호를 받는다. 막 끝나 아직 넘기지 않은 앞말이 있으면 다음 조각까지 새 번호를 미룬다.
@@ -683,6 +706,8 @@ class _Connection:
             return
         if text is None:
             return
+        # 받아쓰는 사이 말이 멈췄으면 이 글이 마디 전체다. 다시 받아쓰지 않는다.
+        self.early = (start, end), text
         await self._send_buffer(text)
 
     async def _send_buffer(self, text: str):
@@ -698,6 +723,7 @@ class _Connection:
             # 이 마디가 번호를 받지 않으므로 말하는 중인 사람의 번호가 당겨질 수 있다.
             self.live_next = 0.0
             return
+        self.delays.append(self.timeline.now - segment.end)
         self.prompt = (self.prompt + " " + text)[-PROMPT_CHARS:]
         sp = self.state.assign(segment.voice, self.params)
         self.state.seq += 1

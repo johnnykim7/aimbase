@@ -79,3 +79,34 @@ def test_windows_follow_speech_spans_so_turns_do_not_blend(monkeypatch):
     with pytest.raises(speaker.EnrollError) as e:
         speaker.enroll(pcm, 8, 0.6)
     assert e.value.code == "voice_multiple_speakers"
+
+
+class _Vad:
+    """소리 값을 그대로 점수로 내는 검출 모델 흉내."""
+
+    def reset_states(self):
+        pass
+
+    def __call__(self, frame, _):
+        return frame.mean()
+
+
+# TC-MTG-026
+@pytest.mark.parametrize("chunk", [160, 1600, 16000, 48000])
+def test_stream_gives_same_speech_for_any_chunk_size(monkeypatch, chunk):
+    monkeypatch.setattr(speaker, "load", lambda: None)
+    monkeypatch.setattr(speaker, "_vad", _Vad())
+    frame = speaker.SpeechStream.FRAME
+    # 조용함 10, 말 20, 짧은 쉼 2, 말 20, 조용함 10, 250ms 가 안 되는 소리 4, 조용함
+    scores = [0.0] * 10 + [0.9] * 20 + [0.0] * 2 + [0.7] * 20 + [0.0] * 10 + [0.9] * 4 + [0.0] * 40
+    pcm = np.repeat(np.array(scores, dtype=np.float32), frame)
+    stream = speaker.SpeechStream()
+    heard = np.zeros(len(pcm), dtype=bool)
+    for at in range(0, len(pcm), chunk):
+        for start, end in stream.feed(pcm[at:at + chunk]):
+            heard[start:end] = True
+    on = np.flatnonzero(heard)
+    assert (on[0], on[-1] + 1) == (10 * frame - stream.PAD, 52 * frame + stream.PAD)
+    assert heard[on[0]:on[-1] + 1].all()
+    assert stream.score(on[0], on[-1]) == pytest.approx(0.8, abs=0.01)
+    assert stream.score(0, 5 * frame) == 0.0
