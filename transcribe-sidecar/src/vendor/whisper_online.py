@@ -254,15 +254,18 @@ class MLXWhisper(ASRBase):
                 f"Model name '{model_name}' is not recognized or not supported."
             )
 
-    def transcribe(self, audio, init_prompt=""):
+    def transcribe(self, audio, init_prompt="", **options):
         segments = self.model(
             audio,
             language=self.original_language,
-            initial_prompt=init_prompt,
+            # 빈 문자열을 넘기면 mlx_whisper 가 빈칸 한 글자를 앞글로 넣는다. 그러면 앞글이 없는 첫 말에서
+            # 같은 말을 되풀이해 풀어 글이 늦거나 빠진다(BL-015).
+            initial_prompt=init_prompt or None,
             word_timestamps=True,
             condition_on_previous_text=True,
             path_or_hf_repo=self.model_size_or_path,
             **self.transcribe_kargs,
+            **options,
         )
         return segments.get("segments", [])
 
