@@ -6,7 +6,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.function.LongPredicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -58,9 +57,6 @@ public final class TtsTextNormalizer {
             "(?<!\\d)(?<!\\d[.,])(\\d[\\d,]{0,20})건(?=(?:" + PARTICLE + "|(?:이|인|입|일)" + HANGUL + "*|째|쯤|가량|정도|이상|이하|미만|초과|중)?(?!["
                     + "가-힣A-Za-z0-9]))");
 
-    /** "껀" 으로 읽을 수의 범위. 사용자가 견본을 듣고 정하기 전에는 아무 수도 바꾸지 않는다(CR-261). */
-    private static final LongPredicate TENSE_COUNTS = count -> false;
-
     /** 발음 사전의 한 줄. 표기를 만나면 발음으로 바꾼다. */
     public record Pronunciation(String term, String spoken) {}
 
@@ -71,16 +67,9 @@ public final class TtsTextNormalizer {
     }
 
     public static String normalize(String text, List<Pronunciation> pronunciations) {
-        return normalize(text, pronunciations, TENSE_COUNTS);
-    }
-
-    static String normalize(String text, List<Pronunciation> pronunciations, LongPredicate tenseCounts) {
         if (text == null || text.isEmpty()) return text;
         String spoken = readRanges(replaceTimes(replaceDates(replaceTerms(text, pronunciations))));
-        return COUNTED_CASES.matcher(spoken).replaceAll(m -> {
-            String digits = m.group(1).replace(",", "");
-            return digits.length() < 19 && tenseCounts.test(Long.parseLong(digits)) ? m.group(1) + "껀" : m.group();
-        });
+        return COUNTED_CASES.matcher(spoken).replaceAll("$1껀");
     }
 
     /** 한 번에 훑어 바꾼 결과를 다른 표기로 다시 바꾸지 않는다. 긴 표기를 먼저 견준다. */
