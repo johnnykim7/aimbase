@@ -165,3 +165,18 @@ def test_tc237_same_text_same_sound():
     second = engine.generate(text, voice)
 
     assert np.array_equal(first, second)
+
+
+@pytest.mark.skipif(os.getenv("TTS_E2E") != "1", reason="실제 모델(약 4GB, GPU)이 필요하다. TTS_E2E=1 로 돌린다")
+def test_tc276_stream_sounds_like_whole():
+    engine = tts_app.QwenEngine(tts_app.MODEL_REPO)
+    engine.ensure_loaded()
+    voice = tts_app.VOICES[VOICE]
+
+    # 두 번째 글은 앞 글의 상태가 남지 않는지 본다
+    for text in ("안녕하세요, 무엇을 도와드릴까요?", "확인한 입찰은 모두 3,000껀입니다."):
+        whole = engine.generate(text, voice)
+        stream = np.concatenate(list(engine.generate_stream(text, voice)))
+
+        assert len(stream) == len(whole)
+        assert np.abs(stream - whole).max() < 0.02

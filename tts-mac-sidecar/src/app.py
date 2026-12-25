@@ -168,10 +168,24 @@ class QwenEngine:
         if self.model is None:
             from mlx_audio.tts.utils import load_model
 
+            from voice_decoder import VoiceDecoder
+
             started = time.time()
-            self.model = load_model(self.repo)
+            model = load_model(self.repo)
+            model.speech_tokenizer.decoder = VoiceDecoder(model.speech_tokenizer.decoder)
+            self.model = model
             log.info("모델 올림: %s (%.1fs)", self.repo, time.time() - started)
             keep_resident()
+
+    def prepare_voice(self, voice: Voice) -> None:
+        """이어 보내기가 견본의 음색에서 시작하도록 견본을 한 번 풀어 둔다."""
+        from mlx_audio.utils import load_audio
+
+        decoder = self.model.speech_tokenizer.decoder
+        if not decoder.has(voice.id):
+            samples = load_audio(voice.ref_audio, sample_rate=self.sample_rate)
+            decoder.learn(voice.id, self.model.speech_tokenizer.encode(samples.reshape(1, 1, -1)))
+        decoder.use(voice.id)
 
     def _results(self, text: str, voice: Voice, **options):
         import mlx.core as mx
@@ -192,6 +206,7 @@ class QwenEngine:
 
     def generate_stream(self, text: str, voice: Voice):
         """만드는 대로 소리 조각을 낸다(CR-259)."""
+        self.prepare_voice(voice)
         for r in self._results(text, voice, stream=True, streaming_interval=STREAM_INTERVAL_SECONDS):
             yield np.array(r.audio).reshape(-1)
 
@@ -228,6 +243,8 @@ def _warm_up() -> None:
     try:
         with _generate_lock:
             engine.ensure_loaded()
+            for voice in VOICES.values():
+                engine.prepare_voice(voice)
     except Exception:
         log.exception("모델을 올리지 못했다. 첫 요청에서 다시 시도한다")
 
