@@ -1,6 +1,6 @@
 # Aimbase REST API 통합 가이드
 
-> **v3.63.0** | 2026-12-25 | Aimbase v8.18.0 기준
+> **v3.64.0** | 2026-12-26 | Aimbase v8.18.0 기준
 
 Swagger만으로는 알 수 없는 시나리오별 흐름, 파라미터 조합, 주의사항을 다룹니다.
 
@@ -4191,10 +4191,10 @@ AI 도우미가 http_request 로 위임 대상 연결을 부르면 서버가 AI 
 
 | 방향 | 프레임 | 뜻 |
 |---|---|---|
-| 앱에서 서버 | 글 `{"type":"start","language":"ko","offset_ms":0,"voices":[{"person_id":"emp-102","method":"ecapa-voxceleb-192-v1","embedding":"<base64>"}]}` | 연결마다 처음 한 번. `offset_ms` 는 이 연결의 첫 소리가 앱 녹음에서 놓이는 자리이고 시각에 더합니다. `voices` 는 등록 목소리(45-2) |
+| 앱에서 서버 | 글 `{"type":"start","language":"ko","offset_ms":0,"voices":[{"person_id":"emp-102","method":"ecapa-voxceleb-192-v1","embedding":"<base64>"}]}` | 연결마다 처음 한 번. `offset_ms` 는 이 연결의 첫 소리가 앱 녹음에서 놓이는 자리이고 시각에 더합니다. `voices` 는 등록 목소리(45-2). 선택 항목 `terms` 는 받아쓰기가 우선 고려할 업무 용어(아래) |
 | 앱에서 서버 | 바이너리 | WebM(Opus) 조각. 연결의 첫 조각은 WebM 머리여야 합니다 |
 | 앱에서 서버 | 글 `{"type":"end"}` | 회의 끝. 남은 소리까지 받아쓰고 `final` 을 보낸 뒤 그 회의의 말한 사람 정보를 지웁니다 |
-| 서버에서 앱 | 글 `{"type":"ready","resumed":false,"ignored_voices":[]}` | 받아쓰기 준비. `ignored_voices` 는 방식 이름이 달라 쓰지 않은 담당자 번호 |
+| 서버에서 앱 | 글 `{"type":"ready","resumed":false,"ignored_voices":[],"ignored_terms":[]}` | 받아쓰기 준비. `ignored_voices` 는 방식 이름이 달라 쓰지 않은 담당자 번호, `ignored_terms` 는 길이 한도를 넘어 쓰지 않은 업무 용어 |
 | 서버에서 앱 | 글 `{"type":"segment","seq":1,"start_ms":60002,"end_ms":65474,"text":"...","speaker":"S1","person_id":"emp-102"}` | 확정 글 한 마디. 말소리 덩어리(쉼 0.5초로 나누고 최대 20초)마다 하나. `person_id` 는 등록 목소리와 맞을 때만, 아니면 null |
 | 서버에서 앱 | 글 `{"type":"buffer","text":"..."}` | 말하는 중인 덩어리를 2초마다 다시 받아쓴 미확정 글. 다음 것이 앞 것을 갈아 끼웁니다. 같은 말을 되풀이하는 등 믿을 수 없는 글은 보내지 않아 앞 것이 남습니다 |
 | 서버에서 앱 | 글 `{"type":"speaker","speaker":"S1","person_id":"emp-102"}` | 말하는 중인 사람(CR-253). 정해지거나 바뀔 때만 보내고, 아직 모르거나 말이 멈추면 두 칸 모두 null 입니다. 화면에 말하는 사람을 표시할 때 씁니다. 확정은 `segment` 가 정하고 둘이 다를 수 있습니다 |
@@ -4214,6 +4214,7 @@ AI 도우미가 http_request 로 위임 대상 연결을 부르면 서버가 AI 
 | 연결 중 | 1001 | `idle` | 서버가 `meeting.stream.ping-seconds` 마다 ping 을 보내고 `meeting.stream.idle-timeout-seconds` 동안 pong, 글, 소리가 하나도 오지 않음. 소리가 없다는 이유로는 닫지 않습니다 |
 
 - 앱은 모르는 `type` 의 글을 버립니다. 뒤에 종류가 더해질 수 있습니다.
+- 업무 용어(CR-262): `start` 에 `"terms":["물동량","입고 검수","3PL"]` 처럼 보냅니다. 50개까지, 하나에 1 ~ 30자이고 모양이 틀리면 4400 `start_invalid` 로 닫습니다. 합계가 160토큰(한글 약 110자)을 넘으면 뒤쪽 용어는 쓰지 않으니 중요한 것부터 보냅니다. 그 연결에만 쓰므로 다시 이을 때도 보냅니다. 저장하거나 기록에 남기지 않습니다.
 - 다시 잇기: `end` 없이 끊긴 뒤 `meeting.stream.resume-seconds` 안에 같은 `meeting_id` 로 다시 열면 `ready.resumed` 가 true 이고 말한 사람 키와 목소리 대조가 이어집니다. `speaker` 글은 새 연결에서 처음부터 다시 보냅니다.
 - 기준값(`meeting.speaker.*`)과 다시 잇기 시간은 앱이 아니라 런타임 설정이 정합니다. `start` 에 실어 보내도 서버 값으로 덮습니다.
 - 감사 로그 `MEETING_STREAM` 에 회의 번호, 이은 시간, 받은 소리 바이트, 넘긴 목소리 수, 끝난 이유(`final`, `final_timeout`, `too_long`, `idle`, `connect_failed`, `upstream_closed`, `client_closed` 등)만 남깁니다.
@@ -4250,6 +4251,7 @@ curl -X POST $AIMBASE/api/v1/speech/speaker-embeddings \
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.64.0 | 2026-12-26 | **CR-262 회의 듣기의 업무 용어** (§ 45-1). `start` 에 선택 항목 `terms`, `ready` 에 `ignored_terms` 추가. 보내지 않으면 전과 같음 |
 | v3.63.0 | 2026-12-25 | **CR-261 발음 사전** (§ 27, § 27-4). 회사가 등록한 약어를 등록한 발음으로 읽음. `/pronunciations` 목록, 추가, 편집, 삭제 API 추가. 음성 합성 API 의 요청과 응답은 그대로 |
 | v3.62.0 | 2026-12-24 | **CR-260 정형 응답을 만드는 대로 받기** (§ 17-4-1). `stream: true` 와 `response_format` 을 함께 보낼 수 있음. 이벤트 `structured`, `structured_error` 추가. 같은 대화의 새 질문이 도구를 쓰는 중인 앞 답도 멈춤 |
 | v3.61.0 | 2026-12-24 | **CR-259 소리를 만드는 대로 받기** (§ 27-3, § 35-1, § 35-2). `POST /speech/tts/stream`, `POST /chat/tts/stream` 추가. PCM 형식, 앱 서버에서 전달하기와 브라우저 재생 예제. 위젯 설정 칸 `tts_stream_enabled`. 기존 MP3 API 는 그대로 |
