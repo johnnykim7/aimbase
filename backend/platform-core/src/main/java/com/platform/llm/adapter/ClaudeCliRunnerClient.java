@@ -618,15 +618,7 @@ public class ClaudeCliRunnerClient {
         if (responseSchema == null || responseSchema.isEmpty() || messages == null || messages.isEmpty()) {
             return;
         }
-        String schemaJson;
-        try {
-            schemaJson = MAPPER.writeValueAsString(responseSchema);
-        } catch (Exception e) {
-            schemaJson = String.valueOf(responseSchema);
-        }
-        String directive = "\n\n---\nYou MUST respond with ONLY a single valid JSON object that conforms to"
-                + " the following JSON Schema. Output raw JSON only — no markdown code fences, no preamble,"
-                + " no explanation, no text before or after the JSON.\nJSON Schema:\n" + schemaJson;
+        String directive = SchemaDirective.of(responseSchema);
 
         for (int i = messages.size() - 1; i >= 0; i--) {
             Map<String, Object> msg = messages.get(i);

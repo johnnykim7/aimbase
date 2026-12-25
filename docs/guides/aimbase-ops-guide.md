@@ -1,6 +1,6 @@
 # Aimbase 운용 가이드
 
-> **v3.66.2** | 2026-12-24 | Aimbase v8.18.0 기준
+> **v3.68.0** | 2026-12-24 | Aimbase v8.18.0 기준
 
 Aimbase 플랫폼을 운영하기 위한 관리자 가이드입니다.
 소비앱 연동은 [aimbase-api-guide.md](aimbase-api-guide.md)를 참조하세요.
@@ -675,6 +675,8 @@ bp-office 가 법무 지식 자료를 넣고 찾을 수 있게 운영 chaws 에 
 - **쉬는 연결** [CR-248]: 사이드카는 75초(`MCP_KEEP_ALIVE_SECONDS`) 쉰 연결을 닫습니다. api 가 쉬는 연결을 닫는 30초보다 길어야 합니다. 짧으면 api 가 막 닫힌 연결로 요청을 보내 기록에 「header parser received no bytes」 와 「reconnected (new session)」 이 남고, 그때 돌던 다른 호출이 503 으로 끝납니다.
 - **점검**: `docker compose logs rag-pipeline`, api 기록의 `Connected to RAG Pipeline MCP Server`(기동 때) 또는 `Reconnected to RAG Pipeline MCP Server`(다시 붙음)와 `Registered N MCP tool(s)`. 찾기나 글 넣기가 503 「RAG sidecar is connecting. Retry shortly.」 이면 api 가 아직 사이드카에 붙지 못한 것입니다. 이때 api 는 다른 임베딩(OpenAI)으로 대신 찾거나 넣지 않으므로 잠시 뒤 다시 시도하면 됩니다. rag-pipeline 이 healthy 인지 보고, api 는 60초마다 핑을 보내 30초 안에 답이 없을 때만 다시 연결하고, 끊긴 동안 요청이 오면 거절하면서 바로 다시 연결합니다(CR-248). healthy 뒤 60초가 지나도 api 기록에 `still unavailable` 이 이어지면 주소(`RAG_MCP_URL`)와 망을 봅니다. api 를 다시 만들 필요는 없습니다(CR-243).
 
+**같은 대화의 새 질문** (CR-260): CLI 연결은 앞 답을 멈추고, 끝나면 새 질문을 보냅니다. 기다리는 상한은 `platform.chat.takeover-wait-ms`(환경변수 `PLATFORM_CHAT_TAKEOVER_WAIT_MS`, 기본 15000)입니다. 상한을 넘으면 실행기에서 순서를 기다리고 api 기록에 `CR-260: 앞 답이 15000ms 안에 끝나지 않아` 가 남습니다. 자주 보이면 실행기의 응답 상태를 확인하세요.
+
 ### 2-11. 음성 합성 맥 엔진 운영 [CR-165]
 
 목소리 목록에 있는 목소리(`voice`)로 온 음성 합성 요청은 맥에 상주하는 음성 엔진(Qwen3-TTS 복제 목소리, MLX)이 만듭니다. 맥이 잠들거나 엔진이 실패하면 같은 글을 OpenAI 로 전환합니다. 목록 밖 목소리는 엔진과 상관없이 OpenAI 로만 갑니다.
@@ -712,6 +714,7 @@ bp-office 가 법무 지식 자료를 넣고 찾을 수 있게 운영 chaws 에 
 | `tts.fallback-to-openai` | `true` | `false` 면 맥 엔진이 실패할 때 503. OpenAI 비용을 막아야 할 때 쓴다 |
 | `tts.voices` | 목소리 하나(`ko-female-01`) | 목소리 목록 JSON 배열. `id`, `name`, `description`, `openai_voice`, `default` |
 | `tts.speed-min`, `tts.speed-max` | 0.5, 2.0 | 목록 목소리 speed 범위. 밖이면 400 |
+| `tts.stream-stall-seconds` | 10 | 소리를 만드는 대로 보내는 도중 다음 소리를 기다리는 초. 넘으면 연결을 끊는다(CR-259) |
 
 ```bash
 psql -U platform -h localhost -p 5432 -d aimbase_master -c "
@@ -719,6 +722,12 @@ SELECT config_key, config_value FROM global_config WHERE config_key LIKE 'tts.%'
 ```
 
 설정은 5분 캐시 뒤 반영된다. 관리 화면의 설정 목록에는 나오지 않으므로 psql 로 고친다.
+
+**소리를 만드는 대로 보내기** [CR-259]. 엔진의 `POST /synthesize/stream` 을 API `speech/tts/stream`, `chat/tts/stream` 이 씁니다(API 가이드 § 27-3, § 35-2).
+
+1. 맥 음성 엔진을 먼저 교체하고 api 를 반영합니다. 순서가 바뀌면 엔진에 새 주소가 없어(404) 만드는 대로 받는 요청이 모두 OpenAI 로 전환됩니다.
+2. 교체하는 동안 엔진이 잠시 멈춥니다. 그 맥을 쓰는 모든 서버의 음성 합성에 영향이 있고, 그동안의 요청은 OpenAI 전환 규칙을 따릅니다.
+3. 반영을 확인한 뒤 `widget.tts.stream-enabled` 를 켭니다(§ 2-20). 문제가 있으면 끄는 것으로 되돌립니다.
 
 **목소리 바꾸기, 늘리기**:
 
@@ -1047,6 +1056,7 @@ location = /api/v1/chat/voice/stream {
 | `widget.tts.max-chars` | 300 | 한 요청 글자 수 상한. 위젯이 응답을 이 길이 이하 조각으로 나눈다 |
 | `widget.tts.rate-limit-per-minute` | 60 | 세션의 분당 읽기 요청 수 |
 | `widget.tts.local-timeout-seconds` | 20 | 맥 엔진을 기다리는 시간. 넘으면 OpenAI 로 전환 |
+| `widget.tts.stream-enabled` | false | 위젯이 소리를 만드는 대로 받을지. 맥 음성 엔진과 api 를 반영한 뒤 켠다(§ 2-11). 끄면 한 조각을 다 만든 뒤 받는 방식으로 돌아간다(CR-259) |
 | `widget.voice.enabled` | true | 음성 대화 사용 |
 | `widget.voice.ticket-ttl-seconds` | 30 | 입장권 유효 시간 |
 | `widget.voice.max-concurrent-streams` | 3 | 동시에 열 수 있는 음성 중계 수(맥 받아쓰기 서버 하나가 감당하는 수) |
@@ -2737,6 +2747,8 @@ psql -U platform -h localhost -p 5432 aimbase_master \
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.68.0 | 2026-12-24 | **CR-260 같은 대화의 새 질문** (§ 2-10). 앞 답이 멈추기를 기다리는 상한 `platform.chat.takeover-wait-ms` 추가 |
+| v3.67.0 | 2026-12-24 | **CR-259 소리를 만드는 대로 보내기** (§ 2-11, § 2-20). 맥 음성 엔진과 api 의 반영 순서, 설정 `widget.tts.stream-enabled`(처음 값 꺼짐), `tts.stream-stall-seconds`(마스터 V103) |
 | v3.66.2 | 2026-12-24 | **CR-258 조회 위임 여러 개** (§ 2-26). 앱마다 위임 대상 연결을 두고 한 토큰에 함께 보냄 |
 | v3.66.1 | 2026-12-21 | **CR-256 개발기 옛 이름 삭제** (§ 2-28). 59 옛 연결, 묶음, 공용 실행기 지정 삭제와 작업 정의 비활성, 개발기 배포 대상에서 옛 실행기 제외 |
 | v3.66.0 | 2026-12-21 | **CR-256 실행기와 연결 이름 vmr 로 변경** (§ 2-28). 실행기 `aimbase-agent-vmr-ai-office`(`cli-runner-vmr-ai-office`), bootstrap 대상 `vmr-ai-office` 와 단계 `assistant`, `copy-accounts`, 옛 실행기와 같이 두는 순서 |

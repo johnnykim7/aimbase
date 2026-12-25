@@ -4,6 +4,7 @@ import com.platform.config.PlatformSettingsService;
 import com.platform.policy.AuditLogger;
 import com.platform.session.ChatRejectedException;
 import com.platform.tenant.TenantContext;
+import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -31,21 +32,26 @@ public class WidgetTtsService {
     public static final String KEY_RATE_LIMIT = "widget.tts.rate-limit-per-minute";
     public static final String KEY_LOCAL_TIMEOUT = "widget.tts.local-timeout-seconds";
 
+    /** CR-259: 위젯이 소리를 만드는 대로 받을지. 서버별로 확인한 뒤 켠다(BIZ-389). */
+    public static final String KEY_STREAM_ENABLED = "widget.tts.stream-enabled";
     static final String AUDIT_ACTION = "WIDGET_TTS";
     private static final String RATE_KEY_PREFIX = "tts:rate:";
 
     private final TtsServiceRouter router;
+    private final TtsStreamRelay relay;
     private final TtsVoiceCatalog catalog;
     private final WidgetRateLimiter rateLimiter;
     private final PlatformSettingsService settings;
     private final AuditLogger auditLogger;
 
     public WidgetTtsService(TtsServiceRouter router,
+                            TtsStreamRelay relay,
                             TtsVoiceCatalog catalog,
                             WidgetRateLimiter rateLimiter,
                             PlatformSettingsService settings,
                             AuditLogger auditLogger) {
         this.router = router;
+        this.relay = relay;
         this.catalog = catalog;
         this.rateLimiter = rateLimiter;
         this.settings = settings;
@@ -65,6 +71,42 @@ public class WidgetTtsService {
      *                               {@code tts_rate_limited}(429), {@code tts_unavailable}(503), {@code tts_upstream_error}(502)
      */
     public TtsServiceRouter.Result synthesize(String sessionId, String text, String userId) {
+        String session = admit(sessionId, text);
+        long started = System.nanoTime();
+        TtsServiceRouter.Result r;
+        try {
+            r = router.synthesize(text, null, voice(), speed(), localTimeout());
+        } catch (SpeechException e) {
+            throw rejected(e);
+        }
+        rejectUpstreamError(r.status());
+        audit(session, userId, text, r.engine(), started, Map.of());
+        return r;
+    }
+
+    /**
+     * CR-259: 소리를 만드는 대로 응답으로 보낸다(PRD-712). 거절은 {@link #synthesize} 와 같고, 소리가 나가기 시작한 뒤
+     * 실패하면 {@link TtsStreamBrokenException} 이다.
+     */
+    public void stream(String sessionId, String text, String userId, HttpServletResponse response) {
+        String session = admit(sessionId, text);
+        long started = System.nanoTime();
+        TtsServiceRouter.Stream stream;
+        TtsStreamRelay.Sent sent;
+        try {
+            stream = router.openStream(text, null, voice(), speed(), localTimeout());
+            rejectUpstreamError(stream.status());
+            sent = relay.send(stream, response);
+        } catch (SpeechException e) {
+            throw rejected(e);
+        }
+        audit(session, userId, text, stream.engine(), started, Map.of(
+                "first_audio_ms", (sent.firstAudioNanos() - started) / 1_000_000L,
+                "completed", sent.completed()));
+    }
+
+    /** 엔진을 부르기 전 검사. 요청 수를 셀 세션 이름을 돌려준다. */
+    private String admit(String sessionId, String text) {
         if (!enabled()) {
             throw new ChatRejectedException(HttpStatus.CONFLICT, "tts_disabled");
         }
@@ -76,31 +118,39 @@ public class WidgetTtsService {
         if (!rateLimiter.tryAcquire(RATE_KEY_PREFIX + TenantContext.getTenantId() + ":" + session, limit)) {
             throw new ChatRejectedException(HttpStatus.TOO_MANY_REQUESTS, "tts_rate_limited");
         }
+        return session;
+    }
 
-        Duration localTimeout = Duration.ofSeconds(Math.max(1L, settings.getLong(KEY_LOCAL_TIMEOUT, 20L)));
-        long started = System.nanoTime();
-        TtsServiceRouter.Result r;
-        try {
-            r = router.synthesize(text, null, voice(), settings.getDouble(KEY_SPEED, 1.0), localTimeout);
-        } catch (SpeechException e) {
-            log.warn("[CR-186] 위젯 읽기 실패({}): {}", e.getCode(), e.getMessage());
-            if (e.getCode() == SpeechException.ErrorCode.PROVIDER_UNAVAILABLE) {
-                throw new ChatRejectedException(HttpStatus.SERVICE_UNAVAILABLE, "tts_unavailable");
-            }
+    private double speed() {
+        return settings.getDouble(KEY_SPEED, 1.0);
+    }
+
+    private Duration localTimeout() {
+        return Duration.ofSeconds(Math.max(1L, settings.getLong(KEY_LOCAL_TIMEOUT, 20L)));
+    }
+
+    private static ChatRejectedException rejected(SpeechException e) {
+        log.warn("[CR-186] 위젯 읽기 실패({}): {}", e.getCode(), e.getMessage());
+        return e.getCode() == SpeechException.ErrorCode.PROVIDER_UNAVAILABLE
+                ? new ChatRejectedException(HttpStatus.SERVICE_UNAVAILABLE, "tts_unavailable")
+                : new ChatRejectedException(HttpStatus.BAD_GATEWAY, "tts_upstream_error");
+    }
+
+    private static void rejectUpstreamError(int status) {
+        if (status >= 400) {
+            log.warn("[CR-186] OpenAI 음성 합성 오류 {}", status);
             throw new ChatRejectedException(HttpStatus.BAD_GATEWAY, "tts_upstream_error");
         }
-        if (r.status() >= 400) {
-            log.warn("[CR-186] OpenAI 음성 합성 오류 {}", r.status());
-            throw new ChatRejectedException(HttpStatus.BAD_GATEWAY, "tts_upstream_error");
-        }
+    }
 
-        // 읽은 글은 남기지 않는다(답 본문이 감사 로그로 새지 않게).
+    /** 읽은 글은 남기지 않는다(답 본문이 감사 로그로 새지 않게). */
+    private void audit(String session, String userId, String text, String engine, long started, Map<String, Object> extra) {
         Map<String, Object> detail = new LinkedHashMap<>();
         detail.put("chars", text.length());
-        detail.put("engine", r.engine());
+        detail.put("engine", engine);
         detail.put("elapsed_ms", (System.nanoTime() - started) / 1_000_000L);
+        detail.putAll(extra);
         auditLogger.log(AUDIT_ACTION, "widget_tts", userId, session, detail, null);
-        return r;
     }
 
     /** 설정 목소리, 비었으면 목소리 목록의 기본 목소리. 목록도 비었으면 null(OpenAI 기본 목소리). */

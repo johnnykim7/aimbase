@@ -347,6 +347,13 @@ public class ChatController {
             final java.util.concurrent.atomic.AtomicReference<java.util.concurrent.atomic.AtomicBoolean> cancelToken =
                     new java.util.concurrent.atomic.AtomicReference<>();
 
+            // CR-260: 정형 응답은 받는 쪽이 끊으면 답을 멈춘다(BIZ-394).
+            final ChatRequest.ResponseFormat format = chatRequest.responseFormat();
+            final boolean structured = format != null && ((format.schemaRef() != null && !format.schemaRef().isBlank())
+                    || (format.schema() != null && !format.schema().isEmpty()));
+            final java.util.concurrent.atomic.AtomicReference<Exception> sendFailure =
+                    new java.util.concurrent.atomic.AtomicReference<>();
+
             // 단일 SSE 송출 람다 — orchestrator.chatStream과 SubagentRunner가 공유.
             // CR-053 Phase 2: SubagentStart/Done도 같은 emitter로 송출한다.
             java.util.function.Consumer<com.platform.orchestrator.stream.StreamEvent> sseSink = ev -> {
@@ -448,6 +455,14 @@ public class ChatController {
                                 k.lost().set(true);
                             }
                         }
+                        case com.platform.orchestrator.stream.StreamEvent.StructuredResult s ->
+                            emitter.send(SseEmitter.event()
+                                    .name("structured")
+                                    .data(Map.of("type", "structured", "schema", s.schema(), "data", s.data())));
+                        case com.platform.orchestrator.stream.StreamEvent.StructuredError e ->
+                            emitter.send(SseEmitter.event()
+                                    .name("structured_error")
+                                    .data(Map.of("code", e.code(), "message", e.message(), "errors", e.errors())));
                         case com.platform.orchestrator.stream.StreamEvent.SubagentStart s ->
                             emitter.send(SseEmitter.event()
                                     .name("subagent_start")
@@ -465,15 +480,28 @@ public class ChatController {
                                             "duration_ms", sd.durationMs())));
                     }
                 } catch (IOException e) {
+                    sendFailure.compareAndSet(null, e);
                     emitter.completeWithError(e);
+                } catch (IllegalStateException e) {
+                    if (!structured) throw e;
+                    sendFailure.compareAndSet(null, e);
+                }
+            };
+            java.util.function.Consumer<com.platform.orchestrator.stream.StreamEvent> answerSink = !structured ? sseSink : ev -> {
+                sseSink.accept(ev);
+                if (sendFailure.get() != null) {
+                    throw new com.platform.orchestrator.stream.ReceiverGoneException(sendFailure.get());
                 }
             };
 
             // CR-053 Phase 2: SubagentRunner가 emit()으로 발행한 이벤트가 같은 SSE emitter로 가도록 싱크 등록.
             // 백그라운드 서브에이전트는 자식 VT에서 Done을 발행하므로, 람다가 부모 emitter를 클로저로 캡처해서 전달.
-            com.platform.agent.SubagentRunner.setStreamSink(sseSink);
+            // CR-260: 정형 응답의 delta 에는 JSON 글만 보낸다. 서브에이전트 안내 글은 여기서 뺀다(BIZ-391).
+            com.platform.agent.SubagentRunner.setStreamSink(!structured ? sseSink : ev -> {
+                if (!(ev instanceof com.platform.orchestrator.stream.StreamEvent.TextDelta)) sseSink.accept(ev);
+            });
             try {
-                orchestrator.chatStream(chatRequest, sseSink);
+                orchestrator.chatStream(chatRequest, answerSink);
             } catch (Exception e) {
                 documentEditService.abandon(documentEdit);
                 // CR-082 (HOTFIX 2026-04-30): ResponseStatusException 도 일단 completeWithError 로 처리.

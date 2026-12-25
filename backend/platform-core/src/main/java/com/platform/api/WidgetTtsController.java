@@ -7,6 +7,7 @@ import com.platform.speech.TtsServiceRouter;
 import com.platform.speech.WidgetTtsService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -49,5 +50,15 @@ public class WidgetTtsController {
                 .contentType(MediaType.parseMediaType("audio/mpeg"))
                 .header(SpeechController.ENGINE_HEADER, r.engine())
                 .body(r.body());
+    }
+
+    @PostMapping("/tts/stream")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(summary = "위젯 답 읽어 주기. 소리를 만드는 대로 PCM 으로 보낸다(CR-259)")
+    public void ttsStream(@RequestBody TtsRequest request, Authentication auth, HttpServletResponse response) {
+        if (WidgetScopes.lacks(auth, SCOPE)) {
+            throw new ChatRejectedException(HttpStatus.FORBIDDEN, "tts_forbidden");
+        }
+        ttsService.stream(request.sessionId(), request.text(), WidgetScopes.principalId(auth), response);
     }
 }

@@ -106,103 +106,105 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             return;
         }
 
+        // CR-259: 다음 단계 호출은 try 밖에 둔다(ApiKeyAuthenticationFilter 의 CR-157 과 같은 이유). 안에 두면 컨트롤러에서
+        // 난 예외를 인증 실패로 삼키고 같은 요청을 한 번 더 흘려, 도중에 끊긴 응답이 정상으로 끝난 것처럼 나간다.
+        boolean proceed = true;
         try {
-            Claims claims = jwtProvider.extractClaims(token);
-            String tokenType = claims.get("type", String.class);
-
-            // CR-058: widget 토큰 분기
-            if ("widget".equals(tokenType)) {
-                authenticateWidget(claims, request, response);
-                filterChain.doFilter(request, response);
-                return;
-            }
-
-            // CR-217 BIZ-324: 공용 실행기 CLI 의 도구 토큰. 서버 도구 통로에서만 받는다.
-            if (JwtProvider.TYPE_RUNNER_MCP.equals(tokenType)) {
-                if (authenticateRunnerMcp(claims, request, response)) {
-                    filterChain.doFilter(request, response);
-                }
-                return;
-            }
-
-            if (!"access".equals(tokenType)) {
-                filterChain.doFilter(request, response);
-                return;
-            }
-
-            String userId = claims.getSubject();
-            String tenantId = claims.get("tenant_id", String.class);
-            String role = claims.get("role", String.class);
-            String email = claims.get("email", String.class);
-            String path = request.getRequestURI();
-
-            if (path.startsWith("/api/v1/platform") || path.startsWith("/api/v1/apps/")) {
-                // CR-220 BIZ-327: 두 창구의 역할은 토큰 글이 아니라 플랫폼 관리자 표에서 읽는다.
-                // 회사 사용자 토큰의 역할은 회사가 정한 역할 번호라 플랫폼 역할 이름을 흉내 낼 수 있다.
-                TenantAdminEntity admin = activePlatformAdmin(userId);
-                if (admin == null) {
-                    log.warn("Access token subject is not an active platform admin, path={}", path);
-                    filterChain.doFilter(request, response);
-                    return;
-                }
-                String adminRole = admin.getRole() != null ? admin.getRole() : PlatformRoles.SUPER_ADMIN;
-                UserPrincipal principal = new UserPrincipal(userId, admin.getEmail(), tenantId, adminRole, Map.of());
-                var authentication = new UsernamePasswordAuthenticationToken(
-                        principal, null, principal.getAuthorities());
-                authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
-                SecurityContextHolder.getContext().setAuthentication(authentication);
-            } else {
-                // CR-086: cross-tenant 사칭 차단. TenantResolver(@Order(-200))가 X-Tenant-Id 헤더/
-                // tenant_id 쿼리에서 먼저 채운 TenantContext 와 access 토큰 tenant_id claim 이 불일치하면 거부.
-                // 헤더 미지정(context==null) 시에는 토큰 claim 을 신뢰(기존 동작 보존).
-                String contextTenant = TenantContext.getTenantId();
-                if (contextTenant != null && tenantId != null && !contextTenant.equals(tenantId)) {
-                    log.warn("Tenant mismatch — token claim='{}', X-Tenant-Id/context='{}', path={}",
-                            tenantId, contextTenant, path);
-                    response.sendError(HttpServletResponse.SC_FORBIDDEN,
-                            "Tenant mismatch between access token and X-Tenant-Id header");
-                    return;
-                }
-
-                // CR-096: 임퍼소네이션 토큰은 super admin 이 발급받은 합법 토큰이다.
-                // subject 가 super admin UUID 라 대상 테넌트 DB users 에 없으므로 user 조회를 건너뛰고
-                // claim 만으로 인증한다(CR-086 헤더 일치 가드는 위에서 이미 통과).
-                Boolean impersonating = claims.get("impersonating", Boolean.class);
-                if (Boolean.TRUE.equals(impersonating)) {
-                    UserPrincipal principal = new UserPrincipal(userId, email, tenantId, role, Map.of(), true);
-                    var auth = new UsernamePasswordAuthenticationToken(
-                            principal, null, principal.getAuthorities());
-                    auth.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
-                    SecurityContextHolder.getContext().setAuthentication(auth);
-                    filterChain.doFilter(request, response);
-                    return;
-                }
-
-                UserEntity user = userRepository.findById(userId).orElse(null);
-                if (user == null || !user.isActive()) {
-                    filterChain.doFilter(request, response);
-                    return;
-                }
-
-                Map<String, Object> permissions = Map.of();
-                if (user.getRoleId() != null) {
-                    permissions = roleRepository.findById(user.getRoleId())
-                            .map(RoleEntity::getPermissions)
-                            .orElse(Map.of());
-                }
-
-                UserPrincipal principal = new UserPrincipal(userId, user.getEmail(), tenantId, role, permissions);
-                var authentication = new UsernamePasswordAuthenticationToken(
-                        principal, null, principal.getAuthorities());
-                authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
-                SecurityContextHolder.getContext().setAuthentication(authentication);
-            }
-
+            proceed = authenticate(token, request, response);
         } catch (Exception e) {
             log.error("JWT authentication failed: {}", e.getMessage(), e);
         }
+        if (proceed) {
+            filterChain.doFilter(request, response);
+        }
+    }
 
-        filterChain.doFilter(request, response);
+    /** 토큰의 주체를 인증 정보로 올린다. 여기서 거절 응답을 써서 요청을 끝냈으면 거짓. */
+    private boolean authenticate(String token, HttpServletRequest request, HttpServletResponse response)
+            throws IOException {
+        Claims claims = jwtProvider.extractClaims(token);
+        String tokenType = claims.get("type", String.class);
+
+        // CR-058: widget 토큰 분기
+        if ("widget".equals(tokenType)) {
+            authenticateWidget(claims, request, response);
+            return true;
+        }
+
+        // CR-217 BIZ-324: 공용 실행기 CLI 의 도구 토큰. 서버 도구 통로에서만 받는다.
+        if (JwtProvider.TYPE_RUNNER_MCP.equals(tokenType)) {
+            return authenticateRunnerMcp(claims, request, response);
+        }
+
+        if (!"access".equals(tokenType)) {
+            return true;
+        }
+
+        String userId = claims.getSubject();
+        String tenantId = claims.get("tenant_id", String.class);
+        String role = claims.get("role", String.class);
+        String email = claims.get("email", String.class);
+        String path = request.getRequestURI();
+
+        if (path.startsWith("/api/v1/platform") || path.startsWith("/api/v1/apps/")) {
+            // CR-220 BIZ-327: 두 창구의 역할은 토큰 글이 아니라 플랫폼 관리자 표에서 읽는다.
+            // 회사 사용자 토큰의 역할은 회사가 정한 역할 번호라 플랫폼 역할 이름을 흉내 낼 수 있다.
+            TenantAdminEntity admin = activePlatformAdmin(userId);
+            if (admin == null) {
+                log.warn("Access token subject is not an active platform admin, path={}", path);
+                return true;
+            }
+            String adminRole = admin.getRole() != null ? admin.getRole() : PlatformRoles.SUPER_ADMIN;
+            UserPrincipal principal = new UserPrincipal(userId, admin.getEmail(), tenantId, adminRole, Map.of());
+            var authentication = new UsernamePasswordAuthenticationToken(
+                    principal, null, principal.getAuthorities());
+            authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
+            SecurityContextHolder.getContext().setAuthentication(authentication);
+        } else {
+            // CR-086: cross-tenant 사칭 차단. TenantResolver(@Order(-200))가 X-Tenant-Id 헤더/
+            // tenant_id 쿼리에서 먼저 채운 TenantContext 와 access 토큰 tenant_id claim 이 불일치하면 거부.
+            // 헤더 미지정(context==null) 시에는 토큰 claim 을 신뢰(기존 동작 보존).
+            String contextTenant = TenantContext.getTenantId();
+            if (contextTenant != null && tenantId != null && !contextTenant.equals(tenantId)) {
+                log.warn("Tenant mismatch — token claim='{}', X-Tenant-Id/context='{}', path={}",
+                        tenantId, contextTenant, path);
+                response.sendError(HttpServletResponse.SC_FORBIDDEN,
+                        "Tenant mismatch between access token and X-Tenant-Id header");
+                return false;
+            }
+
+            // CR-096: 임퍼소네이션 토큰은 super admin 이 발급받은 합법 토큰이다.
+            // subject 가 super admin UUID 라 대상 테넌트 DB users 에 없으므로 user 조회를 건너뛰고
+            // claim 만으로 인증한다(CR-086 헤더 일치 가드는 위에서 이미 통과).
+            Boolean impersonating = claims.get("impersonating", Boolean.class);
+            if (Boolean.TRUE.equals(impersonating)) {
+                UserPrincipal principal = new UserPrincipal(userId, email, tenantId, role, Map.of(), true);
+                var auth = new UsernamePasswordAuthenticationToken(
+                        principal, null, principal.getAuthorities());
+                auth.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
+                SecurityContextHolder.getContext().setAuthentication(auth);
+                return true;
+            }
+
+            UserEntity user = userRepository.findById(userId).orElse(null);
+            if (user == null || !user.isActive()) {
+                return true;
+            }
+
+            Map<String, Object> permissions = Map.of();
+            if (user.getRoleId() != null) {
+                permissions = roleRepository.findById(user.getRoleId())
+                        .map(RoleEntity::getPermissions)
+                        .orElse(Map.of());
+            }
+
+            UserPrincipal principal = new UserPrincipal(userId, user.getEmail(), tenantId, role, permissions);
+            var authentication = new UsernamePasswordAuthenticationToken(
+                    principal, null, principal.getAuthorities());
+            authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
+            SecurityContextHolder.getContext().setAuthentication(authentication);
+        }
+        return true;
     }
 
     /** 토큰 주체가 활성 플랫폼 관리자면 그 행, 아니면 null. 회사 사용자 번호는 플랫폼 관리자 번호와 겹치지 않는다. */

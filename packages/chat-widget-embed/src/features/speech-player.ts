@@ -4,15 +4,19 @@
  */
 import type { WidgetContext } from "../frame/context";
 import { defineStrings } from "../frame/i18n";
+import { BlobClip, PCM_SAMPLE_RATE, PcmClip, type Clip } from "./speech-clip";
 import type { SpeechPhrases } from "./speech-text";
 
 export const TTS_PATH = "/api/v1/chat/tts";
+export const TTS_STREAM_PATH = "/api/v1/chat/tts/stream";
 export const SCOPE_TTS = "chat:tts";
 
 /** 위젯 설정 응답 중 읽기와 음성 대화 칸(CR-186 3.4). 칸이 없는 서버면 그 기능을 보이지 않는다. */
 export interface SpeechSettings {
   tts_enabled?: boolean;
   tts_max_chars?: number;
+  /** CR-259: 소리를 만드는 대로 받는다. 칸이 없거나 거짓이면 한 조각을 다 받은 뒤 재생한다. */
+  tts_stream_enabled?: boolean;
   voice_chat_enabled?: boolean;
   voice_end_silence_ms?: number;
   voice_speech_level?: number;
@@ -40,10 +44,21 @@ export const PHRASES = defineStrings<SpeechPhrases>({
   en: { code: "Please check the code on screen", table: "Please check the table on screen" },
 });
 
-export type FetchAudio = (text: string, signal: AbortSignal) => Promise<Blob>;
+/** 조각 하나의 소리를 서버에 청한다. */
+export type OpenClip = (text: string, signal: AbortSignal) => Clip;
 
-export function ttsFetcher(ctx: WidgetContext, sessionId: string): FetchAudio {
-  return (text, signal) => ctx.api.requestBlob("POST", TTS_PATH, { session_id: sessionId, text }, { signal });
+export function ttsClips(ctx: WidgetContext, out: SpeechOutput, sessionId: string): OpenClip {
+  return (text, signal) => {
+    const body = { session_id: sessionId, text };
+    const stream = out.streamContext;
+    return stream
+      ? new PcmClip(stream, ctx.api.requestStream("POST", TTS_STREAM_PATH, body, { signal }))
+      : new BlobClip(out.audio, ctx.api.requestBlob("POST", TTS_PATH, body, { signal }));
+  };
+}
+
+function canStream(): boolean {
+  return typeof AudioContext !== "undefined" && typeof ReadableStream !== "undefined";
 }
 
 interface Owner {
@@ -55,12 +70,24 @@ export class SpeechOutput {
   readonly audio = new Audio();
   private owner: Owner | null = null;
   private silentUrl: string | null = null;
+  private context: AudioContext | null = null;
+
+  constructor(private readonly wantsStream: () => boolean = () => false) {}
+
+  /** 받는 대로 재생할 자리(CR-259). 서버가 켜지 않았거나 브라우저가 못 하면 null 이고 MP3 로 재생한다. */
+  get streamContext(): AudioContext | null {
+    if (!this.wantsStream() || !canStream()) return null;
+    // 서버가 보내는 주파수와 맞춰야 이어 붙인 자리에서 잡음이 나지 않는다.
+    this.context ??= new AudioContext({ sampleRate: PCM_SAMPLE_RATE });
+    return this.context;
+  }
 
   /**
    * 사람이 누른 처리 안에서 부른다. 브라우저는 사람이 누른 때가 아니면 재생을 막으므로(특히 Safari)
    * 그때 이 요소로 무음을 한 번 재생해 두면 뒤에 받아 온 소리를 같은 요소로 틀 수 있다.
    */
   unlock(): void {
+    this.streamContext?.resume().catch(() => undefined);
     const url = this.silent();
     this.audio.src = url;
     this.audio.play().then(
@@ -98,6 +125,8 @@ export class SpeechOutput {
     this.silence();
     if (this.silentUrl) URL.revokeObjectURL(this.silentUrl);
     this.silentUrl = null;
+    this.context?.close().catch(() => undefined);
+    this.context = null;
   }
 
   private silent(): string {
@@ -111,7 +140,7 @@ const outputs = new WeakMap<WidgetContext, SpeechOutput>();
 export function speechOutput(ctx: WidgetContext): SpeechOutput {
   let out = outputs.get(ctx);
   if (!out) {
-    const created = new SpeechOutput();
+    const created = new SpeechOutput(() => speechSettings(ctx).tts_stream_enabled === true);
     outputs.set(ctx, created);
     ctx.on("destroy", () => created.dispose());
     out = created;
@@ -123,24 +152,26 @@ export type SpeechEnd = "done" | "stopped" | "failed";
 
 /**
  * 읽을 조각을 차례로 소리로 받아 재생한다. 재생하는 동안 다음 조각 하나만 미리 받는다.
+ * 지금 조각을 다 받은 뒤에 미리 받는다. 음성 엔진은 한 번에 하나만 만들어 겹쳐 청해도 빨라지지 않는다.
  * 조각은 나중에 더해도 된다(음성 대화가 응답이 오는 동안 더한다). close 뒤 다 읽으면 끝난다.
  */
 export class SpeechQueue {
   private readonly chunks: string[] = [];
-  private readonly fetches = new Map<number, Promise<Blob>>();
+  private readonly clips = new Map<number, Clip>();
   private readonly ctrl = new AbortController();
   private next = 0;
   private closed = false;
   private busy = false;
   private sounding = false;
+  private currentLoaded = false;
   private played = false;
   private ended = false;
   private settle: (() => void) | null = null;
-  private url: string | null = null;
+  private current: Clip | null = null;
 
   constructor(
     private readonly out: SpeechOutput,
-    private readonly fetchAudio: FetchAudio,
+    private readonly openClip: OpenClip,
     private readonly hooks: { onPlay?: () => void; onEnd: (how: SpeechEnd) => void },
   ) {
     out.claim(this);
@@ -153,7 +184,7 @@ export class SpeechQueue {
   push(text: string): void {
     if (this.ended || !text.trim()) return;
     this.chunks.push(text);
-    if (this.sounding) this.prefetchNext();
+    this.prefetchNext();
     void this.pump();
   }
 
@@ -166,18 +197,14 @@ export class SpeechQueue {
     this.end("stopped");
   }
 
-  private fetchAt(i: number): Promise<Blob> {
-    let p = this.fetches.get(i);
-    if (!p) {
-      p = this.fetchAudio(this.chunks[i], this.ctrl.signal);
-      p.catch(() => undefined);
-      this.fetches.set(i, p);
-    }
-    return p;
+  private clipAt(i: number): Clip {
+    let c = this.clips.get(i);
+    if (!c) this.clips.set(i, (c = this.openClip(this.chunks[i], this.ctrl.signal)));
+    return c;
   }
 
   private prefetchNext(): void {
-    if (this.next < this.chunks.length) this.fetchAt(this.next);
+    if (this.sounding && this.currentLoaded && this.next < this.chunks.length) this.clipAt(this.next);
   }
 
   private async pump(): Promise<void> {
@@ -189,39 +216,45 @@ export class SpeechQueue {
     this.busy = true;
     const i = this.next++;
     try {
-      const blob = await this.fetchAt(i);
-      this.fetches.delete(i);
-      if (this.ended) return;
-      await this.play(blob);
+      const clip = this.clipAt(i);
+      this.clips.delete(i);
+      this.current = clip;
+      await this.play(clip);
     } catch {
       this.end("failed");
       return;
     }
+    if (this.ended) return;
     this.busy = false;
     void this.pump();
   }
 
-  private play(blob: Blob): Promise<void> {
-    return new Promise((resolve, reject) => {
-      const audio = this.out.audio;
-      this.revoke();
-      this.url = URL.createObjectURL(blob);
-      this.settle = resolve;
-      audio.onended = () => {
-        this.sounding = false;
-        resolve();
-      };
-      audio.onerror = () => reject(new Error("audio"));
-      audio.src = this.url;
-      audio.play().then(() => {
-        if (this.ended) return;
-        this.sounding = true;
+  private play(clip: Clip): Promise<void> {
+    this.currentLoaded = false;
+    clip.loaded.then(
+      () => {
+        if (this.current !== clip) return;
+        this.currentLoaded = true;
         this.prefetchNext();
-        if (!this.played) {
-          this.played = true;
-          this.hooks.onPlay?.();
-        }
-      }, reject);
+      },
+      () => undefined,
+    );
+    return new Promise<void>((resolve, reject) => {
+      this.settle = resolve;
+      clip
+        .play(() => {
+          if (this.ended) return;
+          this.sounding = true;
+          this.prefetchNext();
+          if (!this.played) {
+            this.played = true;
+            this.hooks.onPlay?.();
+          }
+        })
+        .then(resolve, reject);
+    }).finally(() => {
+      this.sounding = false;
+      clip.dispose();
     });
   }
 
@@ -233,13 +266,9 @@ export class SpeechQueue {
     this.out.release(this);
     this.settle?.();
     this.settle = null;
-    this.revoke();
+    this.current?.dispose();
+    this.current = null;
     this.hooks.onEnd(how);
-  }
-
-  private revoke(): void {
-    if (this.url) URL.revokeObjectURL(this.url);
-    this.url = null;
   }
 }
 

@@ -1,5 +1,5 @@
 import type { WidgetContext } from "../../frame/context";
-import { SpeechQueue, ttsFetcher, type SpeechEnd, type SpeechOutput } from "../speech-player";
+import { SpeechQueue, ttsClips, type SpeechEnd, type SpeechOutput } from "../speech-player";
 import { StreamingSpeech, type SpeechPhrases } from "../speech-text";
 import type { Phase, VoiceBar } from "./bar";
 import { LEVEL_POLL_MS, type VoiceConfig, type VoiceStrings } from "./config";
@@ -174,7 +174,7 @@ export class VoiceSession {
     this.setPhase("thinking");
     this.bar.transcript("", "");
     this.speech = new StreamingSpeech(this.cfg.maxChars, this.phrases);
-    const queue = new SpeechQueue(this.out, ttsFetcher(this.ctx, this.ctx.sessionId()), {
+    const queue = new SpeechQueue(this.out, ttsClips(this.ctx, this.out, this.ctx.sessionId()), {
       onPlay: () => {
         if (this.queue === queue) this.setPhase("speaking");
       },

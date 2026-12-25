@@ -35,7 +35,7 @@ class SpeechControllerRegressionTest {
 
     @Test
     void returnsTextAndLanguageAndDuration_whenServiceSucceeds() throws Exception {
-        SpeechController controller = new SpeechController(speechService, ttsRouter, voiceCatalog);
+        SpeechController controller = new SpeechController(speechService, ttsRouter, voiceCatalog, org.mockito.Mockito.mock(com.platform.speech.TtsStreamRelay.class));
         when(speechService.transcribe(any(byte[].class), anyString(), anyString(), anyString()))
                 .thenReturn(new SpeechService.TranscribeResult("안녕하세요", "ko", 3.4));
 
@@ -56,7 +56,7 @@ class SpeechControllerRegressionTest {
 
     @Test
     void returns503_whenProviderUnavailable() throws Exception {
-        SpeechController controller = new SpeechController(speechService, ttsRouter, voiceCatalog);
+        SpeechController controller = new SpeechController(speechService, ttsRouter, voiceCatalog, org.mockito.Mockito.mock(com.platform.speech.TtsStreamRelay.class));
         when(speechService.transcribe(any(byte[].class), any(), any(), anyString()))
                 .thenThrow(SpeechException.providerUnavailable());
 
@@ -72,7 +72,7 @@ class SpeechControllerRegressionTest {
 
     @Test
     void returns502_whenUpstreamError() throws Exception {
-        SpeechController controller = new SpeechController(speechService, ttsRouter, voiceCatalog);
+        SpeechController controller = new SpeechController(speechService, ttsRouter, voiceCatalog, org.mockito.Mockito.mock(com.platform.speech.TtsStreamRelay.class));
         when(speechService.transcribe(any(byte[].class), any(), any(), anyString()))
                 .thenThrow(SpeechException.upstream(500, "boom"));
 
@@ -87,7 +87,7 @@ class SpeechControllerRegressionTest {
 
     @Test
     void returns504_whenTimeout() throws Exception {
-        SpeechController controller = new SpeechController(speechService, ttsRouter, voiceCatalog);
+        SpeechController controller = new SpeechController(speechService, ttsRouter, voiceCatalog, org.mockito.Mockito.mock(com.platform.speech.TtsStreamRelay.class));
         when(speechService.transcribe(any(byte[].class), any(), any(), anyString()))
                 .thenThrow(SpeechException.timeout(new java.net.http.HttpTimeoutException("slow")));
 

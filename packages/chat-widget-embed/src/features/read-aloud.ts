@@ -5,7 +5,7 @@ import type { AnswerView, WidgetFeature } from "../frame/context";
 import { defineStrings } from "../frame/i18n";
 import { icon, svgIcon } from "../icons";
 import { chunkSpeech, toSpeechText } from "./speech-text";
-import { PHRASES, readableMaxChars, SpeechQueue, speechOutput, ttsFetcher } from "./speech-player";
+import { PHRASES, readableMaxChars, SpeechQueue, speechOutput, ttsClips } from "./speech-player";
 
 const S = defineStrings({
   ko: { read: "읽어 주기", stop: "읽기 멈춤", empty: "읽을 글이 없습니다", failed: "읽어 드리지 못했습니다" },
@@ -84,7 +84,7 @@ export const readAloud: WidgetFeature = {
       }
       out.silence();
       out.unlock();
-      const queue = new SpeechQueue(out, ttsFetcher(ctx, a.sessionId), {
+      const queue = new SpeechQueue(out, ttsClips(ctx, out, a.sessionId), {
         onEnd: (how) => {
           if (current?.queue === queue) current = null;
           refresh(key);
