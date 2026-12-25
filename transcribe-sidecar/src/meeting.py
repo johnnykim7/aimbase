@@ -66,6 +66,10 @@ START_TIMEOUT_SEC = 30
 # 추론 줄을 이만큼 쓰지 않았으면 회의가 연결될 때 모델을 한 번 돌려 둔다.
 WARM_UP_IDLE_SEC = 60
 MAX_VOICES = 100
+MAX_TERMS = 50
+TERM_CHARS = 30
+# Whisper 는 실마리가 223토큰을 넘으면 앞부분을 버린다. 업무 용어를 뒤에 두고 이만큼까지만 쓴다.
+TERMS_TOKENS = 160
 
 CLOSE_START_INVALID = 4400
 CLOSE_BUSY = 4409
@@ -225,7 +229,35 @@ async def sweep_forever(interval: float = 30.0):
         REGISTRY.sweep()
 
 
-def parse_start(raw: str) -> tuple[str, int, dict[str, np.ndarray], list[str], Params]:
+def parse_terms(items) -> list[str]:
+    """업무 용어. 모양이 틀리면 ValueError."""
+    if items is None:
+        return []
+    if not isinstance(items, list) or len(items) > MAX_TERMS or not all(isinstance(t, str) for t in items):
+        raise ValueError("terms")
+    terms = [" ".join(t.split()) for t in items]
+    if any(not 1 <= len(t) <= TERM_CHARS for t in terms):
+        raise ValueError("term")
+    return list(dict.fromkeys(terms))
+
+
+def fit_terms(terms: list[str]) -> tuple[str, list[str]]:
+    """받아쓰기 실마리로 쓸 글과 길이 한도를 넘어 쓰지 않는 용어(BIZ-397)."""
+    if not terms:
+        return "", []
+    from mlx_whisper.tokenizer import get_tokenizer  # 맥에만 있다
+
+    tokenizer = get_tokenizer(True, num_languages=100, language=STREAM_LANG, task="transcribe")
+    hint = ""
+    for i, term in enumerate(terms):
+        longer = f"{hint}, {term}" if hint else term
+        if len(tokenizer.encode(f" {longer}.")) > TERMS_TOKENS:
+            return f"{hint}.", terms[i:]
+        hint = longer
+    return f"{hint}.", []
+
+
+def parse_start(raw: str) -> tuple[str, int, dict[str, np.ndarray], list[str], list[str], Params]:
     """첫 글. 모양이 틀리면 ValueError. 방식 이름이 다른 등록 목소리는 ignored 로 돌려준다(BIZ-366)."""
     msg = json.loads(raw)
     if not isinstance(msg, dict) or msg.get("type") != "start":
@@ -261,7 +293,7 @@ def parse_start(raw: str) -> tuple[str, int, dict[str, np.ndarray], list[str], P
             ignored.append(person_id)
             continue
         voices[person_id] = speaker.decode(item.get("embedding") or "")
-    return key, offset_ms, voices, ignored, params
+    return key, offset_ms, voices, ignored, parse_terms(msg.get("terms")), params
 
 
 @dataclass
@@ -355,7 +387,8 @@ async def handle_meeting(websocket: WebSocket):
     """연결 하나. 받아쓰기 서버는 accept 뒤에 부른다."""
     try:
         raw = await asyncio.wait_for(websocket.receive_text(), timeout=START_TIMEOUT_SEC)
-        key, offset_ms, voices, ignored, params = parse_start(raw)
+        key, offset_ms, voices, ignored, terms, params = parse_start(raw)
+        hint, ignored_terms = fit_terms(terms)
     except Exception as e:
         log.info("[CR-247] 첫 글이 start 가 아님: %s", type(e).__name__)
         await _close(websocket, CLOSE_START_INVALID, "start_invalid")
@@ -366,12 +399,14 @@ async def handle_meeting(websocket: WebSocket):
         await _close(websocket, CLOSE_BUSY, "meeting_busy")
         return
     state.set_voices(voices)
-    log.info("[CR-247] 회의 연결: resumed=%s voices=%d ignored=%d", resumed, len(voices), len(ignored))
+    log.info("[CR-247] 회의 연결: resumed=%s voices=%d ignored=%d terms=%d ignored_terms=%d", resumed,
+             len(voices), len(ignored), len(terms), len(ignored_terms))
 
-    conn = _Connection(websocket, state, offset_ms, params)
+    conn = _Connection(websocket, state, offset_ms, params, hint)
     ended = False
     try:
-        await websocket.send_json({"type": "ready", "resumed": resumed, "ignored_voices": ignored})
+        await websocket.send_json({"type": "ready", "resumed": resumed, "ignored_voices": ignored,
+                                   "ignored_terms": ignored_terms})
         ended = await conn.run()
     finally:
         if ended:
@@ -393,7 +428,7 @@ async def _close(websocket: WebSocket, code: int, reason: str):
 
 
 class _Connection:
-    def __init__(self, websocket: WebSocket, state: MeetingState, offset_ms: int, params: Params):
+    def __init__(self, websocket: WebSocket, state: MeetingState, offset_ms: int, params: Params, hint: str = ""):
         self.ws = websocket
         self.state = state
         self.offset_ms = offset_ms
@@ -416,6 +451,7 @@ class _Connection:
         self.live_end = 0.0
         self.live_next = 0.0
         self.prompt = ""
+        self.hint = hint  # 업무 용어를 이은 글
         self.infer_count = 0
         self.infer_seconds = 0.0
         # 미리 받아쓴 마디의 (시작, 끝)과 글
@@ -625,7 +661,7 @@ class _Connection:
         """
         if len(clip) < SAMPLE_RATE // 4:
             return ""
-        asr, prompt = self.asr, self.prompt
+        asr, prompt = self.asr, f"{self.prompt} {self.hint}".strip()
         options = {"temperature": 0.0} if draft else {}
 
         def run():
