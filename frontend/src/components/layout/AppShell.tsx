@@ -5,6 +5,7 @@ import {
   Zap, BookOpen, Target, FileText, FolderOpen, Users, BarChart3,
   Building2, CreditCard, KeyRound, KeySquare, Globe,
   MessageSquareText, MessageCircle, Layers, Settings2, History, Sparkles, Package, ThumbsUp,
+  Volume2,
 } from "lucide-react";
 import { Sidebar } from "./Sidebar";
 import { ImpersonationBanner } from "./ImpersonationBanner";
@@ -38,6 +39,7 @@ const ROUTE_HEADERS: Record<string, RouteHeader> = {
   "/chat":                  { title: "Chat", subtitle: "워크스페이스 기반 대화형 채팅", icon: <MessageCircle className={ICON} /> },
   "/context-recipes":       { title: "Context Recipe", subtitle: "컨텍스트 조립 전략 정의 및 소스 관리", icon: <Layers className={ICON} /> },
   "/domain-configs":        { title: "도메인 설정", subtitle: "도메인 앱별 기본 런타임, Recipe, 스코프 설정", icon: <Settings2 className={ICON} /> },
+  "/pronunciations":        { title: "발음 사전", subtitle: "음성으로 읽을 때 약어를 어떻게 발음할지 등록합니다. 화면에는 원문을 그대로 표시합니다.", icon: <Volume2 className={ICON} /> },
   "/skills":                { title: "스킬", subtitle: "모델과 연결이 같은 방식으로 쓰는 스킬 묶음과 지시문형 스킬", icon: <Sparkles className={ICON} /> },
   "/monitoring":            { title: "모니터링", subtitle: "비용 추적 및 모델 성능", icon: <BarChart3 className={ICON} /> },
   "/platform/tenants":      { title: "테넌트 관리", subtitle: "Super Admin — 플랫폼 테넌트 전체 관리", icon: <Building2 className={ICON} /> },

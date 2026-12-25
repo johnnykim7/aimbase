@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>발음 사전</title>
+<style>
+:root{--bg:#f0f2f5;--fg:#1a1d27;--card:#fff;--primary:#2563eb;--muted:#edf0f5;--muted-fg:#5a6072;--accent:#f5f7fa;--danger:#dc2626;--border:#dde1ea}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 -apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;display:flex;height:100vh}
+aside{width:220px;min-width:220px;background:var(--card);border-right:1px solid var(--border);display:flex;flex-direction:column;overflow:auto}
+.logo{padding:20px;border-bottom:1px solid var(--border);font-weight:700}
+nav{padding:12px}
+nav small{display:block;color:var(--muted-fg);font-size:11px;padding:0 4px 8px}
+nav div{padding:8px 16px;border-radius:8px;font-size:13px;color:var(--muted-fg)}
+nav .on{background:var(--muted);color:var(--primary);font-weight:600;border-left:2px solid var(--primary)}
+main{flex:1;min-width:0;display:flex;flex-direction:column}
+header{background:var(--card);border-bottom:1px solid var(--border);padding:16px 24px;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+h1{font-size:18px;margin:0}
+header p{margin:2px 0 0;font-size:12px;color:var(--muted-fg)}
+section{padding:24px;overflow:auto;flex:1}
+.card{background:var(--card);border:1px solid var(--border);border-radius:12px;overflow-x:auto}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:12px 16px;border-bottom:1px solid var(--border);font-size:13px;white-space:nowrap}
+th{font-size:12px;color:var(--muted-fg);background:var(--accent)}
+tr:last-child td{border-bottom:0}
+button{font:inherit;font-size:13px;border:1px solid var(--border);background:var(--card);color:var(--fg);border-radius:8px;padding:8px 14px;cursor:pointer}
+button.main{background:var(--fg);color:#fff;border-color:var(--fg)}
+button.plus::before{content:"+";margin-right:6px}
+button.del{color:var(--danger)}
+button.delmain{background:var(--danger);border-color:var(--danger);color:#fff}
+td button{padding:4px 10px;font-size:12px;margin-right:6px}
+.empty{padding:56px 24px;text-align:center}
+.empty p{color:var(--muted-fg);font-size:13px;margin:6px 0 18px}
+.back{position:fixed;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center}
+.dlg{background:var(--card);border-radius:12px;padding:28px;width:520px;max-width:90vw}
+.dlg h2{font-size:16px;margin:0 0 20px}
+label{display:block;font-size:12px;font-weight:600;margin-bottom:16px}
+input{display:block;width:100%;margin-top:6px;padding:9px 12px;font:inherit;border:1px solid var(--border);border-radius:8px}
+input.bad{border-color:var(--danger)}
+.hint{display:block;font-weight:400;color:var(--muted-fg);margin-top:5px}
+.err{display:block;font-weight:400;color:var(--danger);margin-top:5px}
+.row{display:flex;gap:8px;justify-content:flex-end;margin-top:8px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<aside>
+  <div class="logo">Aimbase</div>
+  <nav>
+    <small>관리</small>
+    <div>프롬프트</div><div>워크플로우</div><div>실행 내역</div><div>Knowledge</div><div>세션</div><div>응답 평가</div><div>Chat</div><div>도메인 설정</div>
+    <div class="on">발음 사전</div>
+    <div>스케줄</div><div>스킬</div><div>모니터링</div>
+  </nav>
+</aside>
+<main>
+  <header>
+    <div><h1>발음 사전</h1><p>음성으로 읽을 때 약어를 어떻게 발음할지 등록합니다. 화면에는 원문을 그대로 표시합니다.</p></div>
+    <button class="main plus" id="add">발음 추가</button>
+  </header>
+  <section>
+    <div class="card" id="list"><table><thead><tr><th>표기</th><th>발음</th><th>수정일</th><th>액션</th></tr></thead><tbody id="rows"></tbody></table></div>
+    <div class="card empty" id="empty" hidden><strong>등록한 발음이 없습니다.</strong><p>예를 들어 「3PL」을 「쓰리피엘」로 읽도록 등록할 수 있습니다.</p><button class="main plus" id="add2">발음 추가</button></div>
+  </section>
+</main>
+
+<div class="back" id="edit" hidden><form class="dlg" novalidate>
+  <h2 id="editTitle"></h2>
+  <label>표기<input id="term" maxlength="50"><span class="hint">글에 적힌 그대로 입력합니다. 영문 대문자와 소문자는 구분하지 않습니다.</span><span class="err" id="termErr"></span></label>
+  <label>발음<input id="spoken" maxlength="100"><span class="hint">소리 나는 대로 한글로 입력합니다.</span><span class="err" id="spokenErr"></span></label>
+  <div class="row"><button type="button" data-close>취소</button><button class="main">저장</button></div>
+</form></div>
+
+<div class="back" id="remove" hidden><div class="dlg">
+  <h2>발음 삭제</h2>
+  <p><strong id="removeTerm"></strong></p>
+  <p>이 발음을 삭제합니다. 다음 음성부터 적용됩니다.</p>
+  <div class="row"><button type="button" data-close>취소</button><button class="delmain" id="removeOk">삭제</button></div>
+</div></div>
+
+<script>
+const $ = id => document.getElementById(id);
+let items = [];
+let target = null;
+const today = () => new Date().toLocaleDateString("ko-KR");
+function draw(){
+  $("rows").replaceChildren(...items.map(it => {
+    const tr = document.createElement("tr");
+    [it.t, it.s, it.d].forEach(v => { const td = document.createElement("td"); td.textContent = v; tr.append(td); });
+    const td = document.createElement("td");
+    const e = document.createElement("button"); e.textContent = "편집"; e.onclick = () => openEdit(it);
+    const d = document.createElement("button"); d.textContent = "삭제"; d.className = "del"; d.onclick = () => openRemove(it);
+    td.append(e, d); tr.append(td); return tr;
+  }));
+  $("list").hidden = !items.length; $("empty").hidden = !!items.length;
+}
+function error(field, text){ $(field + "Err").textContent = text; $(field).classList.toggle("bad", !!text); }
+function openEdit(it){
+  target = it; $("editTitle").textContent = it ? "발음 편집" : "발음 추가";
+  $("term").value = it ? it.t : ""; $("spoken").value = it ? it.s : "";
+  error("term", ""); error("spoken", ""); $("edit").hidden = false; $("term").focus();
+}
+function openRemove(it){ target = it; $("removeTerm").textContent = it.t + " / " + it.s; $("remove").hidden = false; }
+function close(){ $("edit").hidden = $("remove").hidden = true; }
+document.querySelectorAll("[data-close]").forEach(b => b.onclick = close);
+$("add").onclick = $("add2").onclick = () => openEdit(null);
+$("edit").firstElementChild.onsubmit = ev => {
+  ev.preventDefault();
+  const t = $("term").value.trim(), s = $("spoken").value.trim();
+  const dup = items.some(i => i !== target && i.t.toLowerCase() === t.toLowerCase());
+  error("term", !t ? "표기를 입력해 주세요." : dup ? "이미 등록한 표기입니다." : "");
+  error("spoken", !s ? "발음을 입력해 주세요." : "");
+  if (!t || !s || dup) return;
+  if (target) Object.assign(target, {t, s, d: today()}); else items.push({t, s, d: today()});
+  close(); draw();
+};
+$("removeOk").onclick = () => { items = items.filter(i => i !== target); close(); draw(); };
+draw();
+</script>
+</body>
+</html>

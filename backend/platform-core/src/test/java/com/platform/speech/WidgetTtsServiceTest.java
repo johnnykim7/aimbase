@@ -8,6 +8,7 @@ import com.platform.config.PlatformSettingsService;
 import com.platform.domain.ConnectionEntity;
 import com.platform.policy.AuditLogger;
 import com.platform.repository.ConnectionRepository;
+import com.platform.repository.PronunciationRepository;
 import com.platform.session.ChatRejectedException;
 import com.platform.tenant.TenantContext;
 import com.sun.net.httpserver.HttpServer;
@@ -120,7 +121,8 @@ class WidgetTtsServiceTest {
         TtsVoiceCatalog catalog = new TtsVoiceCatalog(settings);
         String openAiUrl = "http://127.0.0.1:" + fakeOpenAi.getAddress().getPort() + "/v1/audio/speech";
         router = new TtsServiceRouter(new LocalTtsService(connectionRepository, new com.platform.speech.MacServerTls()),
-                new OpenAiTtsService(connectionRepository, new ObjectMapper(), openAiUrl), catalog, settings);
+                new OpenAiTtsService(connectionRepository, new ObjectMapper(), openAiUrl), catalog, settings,
+                new PronunciationService(mock(PronunciationRepository.class)));
         service = new WidgetTtsService(router, new TtsStreamRelay(settings), catalog, rateLimiter, settings, auditLogger);
         controller = new WidgetTtsController(service);
     }
