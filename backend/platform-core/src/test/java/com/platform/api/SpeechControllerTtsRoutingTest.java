@@ -2,6 +2,8 @@ package com.platform.api;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.platform.repository.PronunciationRepository;
+import com.platform.speech.PronunciationService;
 import com.platform.config.PlatformSettingsService;
 import com.platform.domain.ConnectionEntity;
 import com.platform.repository.ConnectionRepository;
@@ -118,7 +120,8 @@ class SpeechControllerTtsRoutingTest {
         String openAiUrl = "http://127.0.0.1:" + fakeOpenAi.getAddress().getPort() + "/v1/audio/speech";
         catalog = new TtsVoiceCatalog(settings);
         TtsServiceRouter router = new TtsServiceRouter(new LocalTtsService(connectionRepository, new com.platform.speech.MacServerTls()),
-                new OpenAiTtsService(connectionRepository, objectMapper, openAiUrl), catalog, settings);
+                new OpenAiTtsService(connectionRepository, objectMapper, openAiUrl), catalog, settings,
+                new PronunciationService(mock(PronunciationRepository.class)));
         controller = new SpeechController(mock(SpeechService.class), router, catalog, new TtsStreamRelay(settings));
     }
 

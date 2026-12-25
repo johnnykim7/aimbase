@@ -9,6 +9,7 @@ import com.platform.config.PlatformSettingsService;
 import com.platform.domain.ConnectionEntity;
 import com.platform.policy.AuditLogger;
 import com.platform.repository.ConnectionRepository;
+import com.platform.repository.PronunciationRepository;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
@@ -82,6 +83,7 @@ class TtsStreamHttpTest {
     }
 
     private final ConnectionRepository connectionRepository = mock(ConnectionRepository.class);
+    private final PronunciationRepository pronunciationRepository = mock(PronunciationRepository.class);
     private final PlatformSettingsService settings = mock(PlatformSettingsService.class);
     private final WidgetRateLimiter rateLimiter = mock(WidgetRateLimiter.class);
     private final AuditLogger auditLogger = mock(AuditLogger.class);
@@ -122,7 +124,7 @@ class TtsStreamHttpTest {
         TtsVoiceCatalog catalog = new TtsVoiceCatalog(settings);
         TtsServiceRouter router = new TtsServiceRouter(new LocalTtsService(connectionRepository, new MacServerTls()),
                 new OpenAiTtsService(connectionRepository, new ObjectMapper(),
-                        "http://127.0.0.1:" + fakeOpenAi.getAddress().getPort() + "/v1/audio/speech"), catalog, settings);
+                        "http://127.0.0.1:" + fakeOpenAi.getAddress().getPort() + "/v1/audio/speech"), catalog, settings, new PronunciationService(pronunciationRepository));
         TtsStreamRelay relay = new TtsStreamRelay(settings);
         WidgetTtsService widget = new WidgetTtsService(router, relay, catalog, rateLimiter, settings, auditLogger);
         app = (ServletWebServerApplicationContext) new SpringApplicationBuilder(WebOnly.class)

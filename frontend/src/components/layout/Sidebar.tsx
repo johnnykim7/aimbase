@@ -29,6 +29,7 @@ import {
   History,
   Package,
   ThumbsUp,
+  Volume2,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -60,6 +61,7 @@ const NAV_ITEMS: NavItemDef[] = [
   { path: "/chat", icon: MessageCircle, label: "Chat" },
   { path: "/context-recipes", icon: Layers, label: "Context Recipe" },
   { path: "/domain-configs", icon: Settings2, label: "도메인 설정" },
+  { path: "/pronunciations", icon: Volume2, label: "발음 사전" },
   { path: "/scheduled-jobs", icon: Clock, label: "스케줄" },
   { path: "/skills", icon: Sparkles, label: "스킬" },
   { path: "/prompt-templates", icon: FileText, label: "프롬프트 템플릿" },

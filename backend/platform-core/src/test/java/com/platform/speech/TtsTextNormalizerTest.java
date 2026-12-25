@@ -126,7 +126,7 @@ class TtsTextNormalizerTest {
 
         assertThat(TtsTextNormalizer.normalize(text)).isEqualTo(
                 "오늘 2026년 10월 31일 오전 9시 30분 주간 회의에서 12억 4천만 원 매출과 8.5% 성장을 보고했습니다.\n"
-                        + "다음 회의는 2026년 11월 7일 오후 2시, 참석 3껀, 화면 비율 16:9 입니다.");
+                        + "다음 회의는 2026년 11월 7일 오후 2시, 참석 3건, 화면 비율 16:9 입니다.");
     }
 
     @Test
@@ -147,13 +147,20 @@ class TtsTextNormalizerTest {
             "3건 이상|3껀 이상",
             "3건이상|3껀이상"})
     void 숫자_뒤의_건을_껀으로_읽는다(String text, String spoken) {
-        assertThat(TtsTextNormalizer.normalize(text)).isEqualTo(spoken);
+        assertThat(TtsTextNormalizer.normalize(text, List.of(), count -> true)).isEqualTo(spoken);
+    }
+
+    @Test
+    @DisplayName("TC-TTS-259 정한 범위의 수만 바꾼다")
+    void 정한_범위의_수만_바꾼다() {
+        assertThat(TtsTextNormalizer.normalize("5건, 10건, 9,000건, 1.5건", List.of(), count -> count >= 10))
+                .isEqualTo("5건, 10껀, 9,000껀, 1.5건");
     }
 
     @ParameterizedTest(name = "TC-TTS-260 {0}")
     @ValueSource(strings = {"3000건물", "2건강", "3건설", "3건의서", "조건 3", "이 건은", "사건은"})
     void 다른_낱말의_건은_그대로_둔다(String text) {
-        assertThat(TtsTextNormalizer.normalize(text)).isEqualTo(text);
+        assertThat(TtsTextNormalizer.normalize(text, List.of(), count -> true)).isEqualTo(text);
     }
 
     @ParameterizedTest(name = "TC-TTS-261 {0}")
@@ -161,7 +168,7 @@ class TtsTextNormalizerTest {
             "3PL은 상담 단계입니다|쓰리피엘은 상담 단계입니다",
             "3pl 건|쓰리피엘 건",
             "(3PL)|(쓰리피엘)",
-            "2026-10-31 3PL 3건|2026년 10월 31일 쓰리피엘 3껀"})
+            "2026-10-31 3PL 3건|2026년 10월 31일 쓰리피엘 3건"})
     void 발음_사전의_표기를_발음으로_바꾼다(String text, String spoken) {
         assertThat(TtsTextNormalizer.normalize(text, THREE_PL)).isEqualTo(spoken);
     }
