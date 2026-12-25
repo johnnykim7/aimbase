@@ -24,6 +24,7 @@ import ChatFeedback from "./pages/ChatFeedback";
 import Chat from "./pages/Chat";
 import ContextRecipes from "./pages/ContextRecipes";
 import DomainConfigs from "./pages/DomainConfigs";
+import Pronunciations from "./pages/Pronunciations";
 import ScheduledJobs from "./pages/ScheduledJobs";
 import Skills from "./pages/Skills";
 import PromptTemplates from "./pages/PromptTemplates";
@@ -64,6 +65,7 @@ export default function App() {
         <Route path="chat/:sessionId" element={<Chat />} />
         <Route path="context-recipes" element={<ContextRecipes />} />
         <Route path="domain-configs" element={<DomainConfigs />} />
+        <Route path="pronunciations" element={<Pronunciations />} />
         <Route path="scheduled-jobs" element={<ScheduledJobs />} />
         <Route path="skills" element={<Skills />} />
         <Route path="prompt-templates" element={<PromptTemplates />} />

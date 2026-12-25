@@ -2,6 +2,8 @@ package com.platform.api;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.platform.repository.PronunciationRepository;
+import com.platform.speech.PronunciationService;
 import com.platform.domain.ConnectionEntity;
 import com.platform.config.PlatformSettingsService;
 import com.platform.repository.ConnectionRepository;
@@ -28,6 +30,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import static org.mockito.Mockito.mock;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
 
@@ -68,7 +71,8 @@ class SpeechControllerTtsTest {
         String url = "http://127.0.0.1:" + fakeOpenAi.getAddress().getPort() + "/v1/audio/speech";
         TtsVoiceCatalog catalog = new TtsVoiceCatalog(settings);
         TtsServiceRouter router = new TtsServiceRouter(new LocalTtsService(connectionRepository, new com.platform.speech.MacServerTls()),
-                new OpenAiTtsService(connectionRepository, objectMapper, url), catalog, settings);
+                new OpenAiTtsService(connectionRepository, objectMapper, url), catalog, settings,
+                new PronunciationService(mock(PronunciationRepository.class)));
         controller = new SpeechController(speechService, router, catalog, new TtsStreamRelay(settings));
     }
 

@@ -2,9 +2,10 @@ interface FormFieldProps {
   label: string;
   children: React.ReactNode;
   hint?: string;
+  error?: string;
 }
 
-export const FormField = ({ label, children, hint }: FormFieldProps) => (
+export const FormField = ({ label, children, hint, error }: FormFieldProps) => (
   <div className="mb-4">
     <label className="block text-xs font-medium text-foreground mb-1.5">
       {label}
@@ -13,6 +14,7 @@ export const FormField = ({ label, children, hint }: FormFieldProps) => (
     {hint && (
       <div className="text-[11px] text-muted-foreground/60 mt-1">{hint}</div>
     )}
+    {error && <div className="text-xs text-destructive mt-1">{error}</div>}
   </div>
 );
 
