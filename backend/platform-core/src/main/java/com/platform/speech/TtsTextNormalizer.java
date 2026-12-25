@@ -2,8 +2,13 @@ package com.platform.speech;
 
 import java.time.DateTimeException;
 import java.time.LocalDate;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * CR-165: 음성 합성 전에 글의 날짜와 시각을 읽는 말로 바꾼다(BIZ-137).
@@ -13,6 +18,8 @@ import java.util.regex.Pattern;
  *
  * <p>날짜는 네 자리 연도만 본다. 두 자리 연도({@code 26.10.31})는 소수나 판번호와 가릴 수 없다.
  * 시각은 분이 두 자리인 것만 본다. {@code 16:9} 같은 비율을 시각으로 읽지 않기 위해서다.
+ *
+ * <p>CR-261: 회사가 발음 사전에 등록한 표기(BIZ-396)와 숫자 뒤의 "건"(BIZ-395)도 바꾼다.
  */
 public final class TtsTextNormalizer {
 
@@ -38,11 +45,71 @@ public final class TtsTextNormalizer {
     /** 엔진이 물결과 붙임표를 읽지 않아 "오후 3시 오후 5시" 로 들린다. 바꾼 말 둘 사이면 "부터, 까지" 로 읽는다. */
     private static final Pattern SPOKEN_RANGE = Pattern.compile(SPOKEN + "\\s*[~～\\-]\\s*" + SPOKEN + "(까지)?");
 
+    private static final String HANGUL = "[가-힣]";
+    private static final String PARTICLE = "(?:은|는|이|가|을|를|의|에|에서|에게|과|와|로|으로|만|도|씩|당|까지|부터|마다|보다|처럼"
+            + "|나|이나|랑|이랑|하고|이고|이며|이다|입니다)(?:은|는|이|가|을|를|의|도|만)?";
+
+    /** 한글로 끝나는 말 뒤에 다른 낱말이 이어지면 같은 말이 아니다. 조사만 붙은 것은 같은 말이다. */
+    private static final String WORD_END = "(?=(?:" + PARTICLE + ")?(?!" + HANGUL + "))";
+
+    /** "3건물", "2건강" 은 그대로 둔다. "건이었습니다", "건인데" 처럼 활용한 말은 끝까지 열어 둔다. */
+    private static final Pattern COUNTED_CASES = Pattern.compile(
+            "(?<=\\d)건(?=(?:" + PARTICLE + "|(?:이|인|입|일)" + HANGUL + "*|째|쯤|가량|정도|이상|이하|미만|초과|중)?(?!["
+                    + "가-힣A-Za-z0-9]))");
+
+    /** 발음 사전의 한 줄. 표기를 만나면 발음으로 바꾼다. */
+    public record Pronunciation(String term, String spoken) {}
+
     private TtsTextNormalizer() {}
 
     public static String normalize(String text) {
+        return normalize(text, List.of());
+    }
+
+    public static String normalize(String text, List<Pronunciation> pronunciations) {
         if (text == null || text.isEmpty()) return text;
-        return readRanges(replaceTimes(replaceDates(text)));
+        String spoken = readRanges(replaceTimes(replaceDates(replaceTerms(text, pronunciations))));
+        return COUNTED_CASES.matcher(spoken).replaceAll("껀");
+    }
+
+    /** 한 번에 훑어 바꾼 결과를 다른 표기로 다시 바꾸지 않는다. 긴 표기를 먼저 견준다. */
+    private static String replaceTerms(String text, List<Pronunciation> pronunciations) {
+        if (pronunciations.isEmpty()) return text;
+        Map<String, String> spokenByTerm = new HashMap<>();
+        pronunciations.forEach(p -> spokenByTerm.put(p.term().toLowerCase(Locale.ROOT), p.spoken()));
+        String alternatives = spokenByTerm.keySet().stream()
+                .sorted((a, b) -> b.length() - a.length())
+                .map(TtsTextNormalizer::bounded)
+                .collect(Collectors.joining("|"));
+        return Pattern.compile(alternatives, Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE).matcher(text)
+                .replaceAll(m -> Matcher.quoteReplacement(spokenByTerm.get(m.group().toLowerCase(Locale.ROOT))));
+    }
+
+    private static String bounded(String term) {
+        char first = term.charAt(0);
+        char last = term.charAt(term.length() - 1);
+        String before = "";
+        if (isAsciiAlnum(first)) before = "(?<![A-Za-z0-9])";
+        // "1.3PL" 과 "1,3PL" 의 3 은 앞 숫자의 일부다.
+        if (isDigit(first)) before += "(?<!\\d[.,])";
+        if (isHangul(first)) before = "(?<!" + HANGUL + ")";
+        String after = "";
+        if (isAsciiAlnum(last)) after = "(?![A-Za-z0-9])";
+        if (isDigit(last)) after += "(?![.,]\\d)";
+        if (isHangul(last)) after = WORD_END;
+        return before + Pattern.quote(term) + after;
+    }
+
+    private static boolean isDigit(char c) {
+        return c >= '0' && c <= '9';
+    }
+
+    private static boolean isAsciiAlnum(char c) {
+        return isDigit(c) || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+    }
+
+    private static boolean isHangul(char c) {
+        return c >= '가' && c <= '힣';
     }
 
     private static String readRanges(String text) {
