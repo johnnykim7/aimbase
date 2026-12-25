@@ -109,7 +109,7 @@ def test_start_with_other_method_is_ignored_not_rejected():
         {"person_id": "emp-1", "method": speaker.METHOD, "embedding": b64(A)},
         {"person_id": "emp-2", "method": "old-v0", "embedding": "AAAA"},
     ]})
-    key, offset, voices, ignored, _ = meeting.parse_start(raw)
+    key, offset, voices, ignored, _, _ = meeting.parse_start(raw)
     assert key == "t:m1" and list(voices) == ["emp-1"] and ignored == ["emp-2"]
 
 
@@ -486,8 +486,10 @@ class _Asr:
     def __init__(self, **segment):
         self.segment = segment
         self.options = []
+        self.prompts = []
 
     def transcribe(self, clip, init_prompt="", **options):
+        self.prompts.append(init_prompt)
         self.options.append(options)
         return [self.segment]
 
@@ -554,3 +556,87 @@ def test_quiet_speech_is_kept_and_noise_heard_as_speech_is_dropped(monkeypatch):
     assert talk.segments() == ["S1"] and talk.conn.dropped == 1
     assert (talk.conn.chunk_count, talk.conn.silent_chunks) == (6, 2)
     assert talk.conn.levels == pytest.approx([10 / 32768] * 2)
+
+
+def _start(**extra):
+    return json.dumps({"type": "start", "meeting_key": "t:m1", **extra})
+
+
+# TC-MTG-027
+@pytest.mark.parametrize("extra, terms", [
+    ({}, []),
+    ({"terms": None}, []),
+    ({"terms": []}, []),
+    ({"terms": [" 물동량 ", "입고   검수", "물동량", "3PL"]}, ["물동량", "입고 검수", "3PL"]),
+])
+def test_terms_are_read_in_order_once_with_spaces_tidied(extra, terms):
+    assert meeting.parse_start(_start(**extra))[4] == terms
+
+
+# TC-MTG-028
+@pytest.mark.parametrize("terms", ["물동량", {"a": 1}, [1], [None], [" "], ["가" * 31], ["물동량"] * 51])
+def test_malformed_terms_are_rejected(terms):
+    with pytest.raises(ValueError):
+        meeting.parse_start(_start(terms=terms))
+
+
+def test_terms_at_the_limit_are_accepted():
+    assert len(meeting.parse_start(_start(terms=["가" * 30] + [f"용어{i}" for i in range(49)]))[4]) == 50
+
+
+# TC-MTG-029
+def test_terms_over_the_length_limit_are_left_out_from_the_end_and_never_cut_by_the_model():
+    terms = [f"입고검수{i}" for i in range(50)]
+    hint, ignored = meeting.fit_terms(terms)
+    used = terms[:len(terms) - len(ignored)]
+    assert ignored and used and used + ignored == terms
+    assert hint == ", ".join(used) + "."
+
+    from mlx_whisper.tokenizer import get_tokenizer
+
+    tokenizer = get_tokenizer(True, num_languages=100, language="ko", task="transcribe")
+    whole = tokenizer.encode(" " + "뷁" * meeting.PROMPT_CHARS + " " + hint)
+    assert len(whole) > 223 and tokenizer.decode(whole[-223:]).endswith(hint)
+
+
+# TC-MTG-030, TC-MTG-031
+@pytest.mark.parametrize("hint, first, later", [
+    ("물동량, 3PL.", "물동량, 3PL.", "앞 마디 물동량, 3PL."),
+    ("", "", "앞 마디"),
+])
+def test_terms_follow_the_previous_text_only_in_their_own_connection(hint, first, later):
+    conn = meeting._Connection(None, MeetingState(key="t:m1"), 0, P, hint)
+    conn.asr = _Asr(text="글")
+    clip = np.zeros(speaker.SAMPLE_RATE, dtype=np.float32)
+
+    async def go():
+        await conn._transcribe(clip, draft=True)
+        conn.prompt = "앞 마디"
+        await conn._transcribe(clip)
+
+    asyncio.new_event_loop().run_until_complete(go())
+    assert conn.asr.prompts == [first, later]
+
+
+# TC-MTG-030
+def test_ready_tells_left_out_terms_and_log_has_only_counts(monkeypatch, caplog):
+    terms = [f"입고검수{i}" for i in range(50)]
+    hints, sent = [], []
+
+    class Ws:
+        async def receive_text(self):
+            return _start(meeting_key="t:terms", terms=terms)
+
+        async def send_json(self, data):
+            sent.append(data)
+
+    async def run(self):
+        hints.append(self.hint)
+        return True
+
+    monkeypatch.setattr(meeting._Connection, "run", run)
+    with caplog.at_level("INFO"):
+        asyncio.new_event_loop().run_until_complete(meeting.handle_meeting(Ws()))
+    hint, ignored = meeting.fit_terms(terms)
+    assert hints == [hint] and sent[0]["ignored_terms"] == ignored
+    assert f"terms=50 ignored_terms={len(ignored)}" in caplog.text and "입고검수" not in caplog.text
