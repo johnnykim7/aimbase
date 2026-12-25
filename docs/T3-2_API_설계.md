@@ -1,6 +1,6 @@
 # T3-2. API 설계서
 
-> 설계 버전: 7.58 | 최종 수정: 2026-12-24 | 관련 CR: CR-009, CR-010, CR-011, CR-012, CR-014, CR-015, CR-016, CR-017, CR-018, CR-019, CR-021, CR-025, CR-029, CR-031, CR-032, CR-033, CR-035, CR-036, CR-038, CR-147, CR-149, CR-150, CR-154, CR-156, CR-161, CR-164, CR-165, CR-166, CR-167, CR-168, CR-169, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-194, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192, CR-210, CR-212, CR-213, CR-215, CR-217, CR-218, CR-220, CR-219, CR-199, CR-230, CR-233, CR-237, CR-241, CR-245, CR-247, CR-248, CR-250, CR-253, CR-254, CR-258, CR-259, CR-260
+> 설계 버전: 7.59 | 최종 수정: 2026-12-25 | 관련 CR: CR-009, CR-010, CR-011, CR-012, CR-014, CR-015, CR-016, CR-017, CR-018, CR-019, CR-021, CR-025, CR-029, CR-031, CR-032, CR-033, CR-035, CR-036, CR-038, CR-147, CR-149, CR-150, CR-154, CR-156, CR-161, CR-164, CR-165, CR-166, CR-167, CR-168, CR-169, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-194, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192, CR-210, CR-212, CR-213, CR-215, CR-217, CR-218, CR-220, CR-219, CR-199, CR-230, CR-233, CR-237, CR-241, CR-245, CR-247, CR-248, CR-250, CR-253, CR-254, CR-258, CR-259, CR-260, CR-261
 > DEF-001 반영: 모든 POST/PUT 엔드포인트에 요청 스키마(필수/선택 필드, 타입, 예시) 명시
 
 > **프로젝트**: Aimbase
@@ -1915,6 +1915,8 @@ PY-019(독성 분류 강화)는 기존 `validate_output` 도구 내부 로직 �
 | POST | `/speech/tts/stream` | Text-to-Speech 변환, 소리를 만드는 대로 보냄 [CR-259] | 🔒 |
 | POST | `/speech/stt` | Speech-to-Text 변환 | 🔒 |
 | GET | `/speech/voices` | 음성 합성 목소리 목록 [CR-165] | 🔒 |
+| GET, POST | `/pronunciations` | 발음 목록 조회, 발음 추가 [CR-261] | 🔒 관리자 |
+| PUT, DELETE | `/pronunciations/{id}` | 발음 편집, 발음 삭제 [CR-261] | 🔒 관리자 |
 
 ### POST `/speech/tts` 🔒 [PRD-357, PRD-358, v7.2, CR-165]
 
@@ -1932,7 +1934,7 @@ PY-019(독성 분류 강화)는 기존 `validate_output` 도구 내부 로직 �
 ```
 
 **동작**:
-- 목록 길: 글의 날짜·시각을 읽는 말로 바꾼다(BIZ-137). `tts.provider=local` 이면 테넌트의 `tts_local` 연결로 맥 엔진에 보내고, 실패하면 `tts.fallback-to-openai=true` 일 때 그 목소리의 `openai_voice` 로 OpenAI 에 보낸다(BIZ-136)
+- 목록 길: 발음 사전에 등록한 표기를 발음으로 바꾸고(BIZ-396) 글의 날짜·시각을 읽는 말로 바꾼다(BIZ-137). `tts.provider=local` 이면 테넌트의 `tts_local` 연결로 맥 엔진에 보내고, 실패하면 `tts.fallback-to-openai=true` 일 때 그 목소리의 `openai_voice` 로 OpenAI 에 보낸다(BIZ-136)
 - OpenAI 길: 지금처럼 테넌트의 OpenAI 연결로 보낸다. 글을 바꾸지 않는다
 
 **응답**: 200 `audio/mpeg` 본문, 머리글 `X-Aimbase-TTS-Engine: local | openai`
@@ -1954,6 +1956,28 @@ PY-019(독성 분류 강화)는 기존 `validate_output` 도구 내부 로직 �
 - 받는 쪽이 끊으면 엔진 연결도 끊는다(BIZ-387)
 
 맥 음성 엔진 `POST /synthesize/stream` [PRD-710]: 본문 `{text, voice, speed}`, 머리글 `X-Api-Key`. 응답 형식은 위와 같다. 400, 401, 404 는 `/synthesize` 와 같고, 첫 소리 전 실패는 500 이다.
+
+### `/pronunciations` 🔒 [PRD-717, PRD-718, v7.59, CR-261]
+
+테넌트 관리자와 플랫폼 관리자만 부른다. 바꾼 것은 다음 합성부터 적용한다.
+
+| 필드 | 타입 | 필수 | 설명 |
+|------|------|------|------|
+| term | String | ✅ | 표기. 앞뒤 공백을 뺀 뒤 50자까지 |
+| spoken | String | ✅ | 발음. 앞뒤 공백을 뺀 뒤 100자까지 |
+
+```json
+{ "term": "3PL", "spoken": "쓰리피엘" }
+```
+
+**응답**: 목록 200, 추가 201, 편집 200, 삭제 204(본문 없음). 항목은 `id`, `term`, `spoken`, `created_at`, `updated_at`
+
+| 상태 | error | 뜻 |
+|------|------|------|
+| 400 | `pronunciation_invalid` | 표기나 발음이 비었거나 길이를 넘었다 |
+| 403 | - | 관리자가 아니다 |
+| 404 | `pronunciation_not_found` | 없는 id |
+| 409 | `pronunciation_duplicate` | 이미 있는 표기. 대문자와 소문자만 다른 것도 같다 |
 
 ### GET `/speech/voices` 🔒 [PRD-359, v7.2, CR-165]
 
