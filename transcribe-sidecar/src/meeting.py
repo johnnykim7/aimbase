@@ -32,12 +32,12 @@ from streaming import SAMPLE_RATE, STREAM_LANG, _looks_hallucinated, _start_ffmp
 log = logging.getLogger("transcribe.meeting")
 
 # 말소리를 살피는 조각 길이. 마디가 끝난 것을 이만큼 늦게 안다.
-CHUNK_SEC = 0.1
+CHUNK_SEC = 0.05
 BYTES_PER_CHUNK = int(SAMPLE_RATE * CHUNK_SEC) * 2
-# 말소리 사이가 이만큼 비면 마디를 끊는다.
+# 말소리 사이가 이만큼 비면 마디를 끊는다. 0.3초로 줄이면 한 문장이 중간에 나뉜다(2026-12-26 실측).
 SEGMENT_PAUSE_SEC = 0.5
 # 말이 이만큼 멈추면 마디가 끝나기 전에 미리 받아쓴다. 말이 이어지지 않으면 그 글을 바로 확정한다.
-EARLY_SEC = 0.2
+EARLY_SEC = 0.1
 # 말소리 점수가 이보다 낮은 마디는 받아쓰지 않는다. 소음에서 Whisper 가 「감사합니다」 같은 글을 지어낸다.
 # 합성 음성에 소음을 섞어 재면 알아들을 수 있는 말은 0.82 이상, 소음에 묻힌 구간은 0.66 이하였다(2026-12-25).
 SPEECH_SCORE = float(os.getenv("MEETING_SPEECH_SCORE", "0.7"))
@@ -303,6 +303,7 @@ class Closed:
     end: float
     sound: np.ndarray          # 받아쓸 소리. 앞뒤로 SEGMENT_PAD_SEC 를 더 담는다
     voice: np.ndarray | None   # 목소리 특징값. 짧은 마디는 없다
+    noticed: float = 0.0       # 말이 끝난 것을 안 때(time.monotonic)
 
 
 class Timeline:
@@ -454,14 +455,18 @@ class _Connection:
         self.hint = hint  # 업무 용어를 이은 글
         self.infer_count = 0
         self.infer_seconds = 0.0
-        # 미리 받아쓴 마디의 (시작, 끝)과 글
-        self.early: tuple[tuple[float, float], str] | None = None
+        # 미리 받아쓴 마디의 (시작, 끝), 글, 받아쓴 시각
+        self.early: tuple[tuple[float, float], str, tuple[float, float, float]] | None = None
         # 기록에 남길 수. 글과 소리는 남기지 않는다.
         self.chunk_count = 0
         self.silent_chunks = 0
         self.dropped = 0
         self.levels: list[float] = []
         self.delays: list[float] = []
+        # 받아쓰기 구간별 처리 시각. 소리 끝(초)과 그 소리가 도착한 때, 마지막 받아쓰기의 (요청, 시작, 끝)
+        self.pcm_total = 0
+        self.arrivals: deque[tuple[float, float]] = deque()
+        self.last_run = (0.0, 0.0, 0.0)
 
     async def run(self) -> bool:
         """end 를 받아 끝까지 마쳤으면 True, 끊겼으면 False."""
@@ -540,6 +545,8 @@ class _Connection:
         try:
             while chunk := await self.ffmpeg.stdout.read(4096):
                 self.pcm.extend(chunk)
+                self.pcm_total += len(chunk)
+                self.arrivals.append((self.pcm_total / 2 / SAMPLE_RATE, time.monotonic()))
                 self.pcm_arrived.set()
         finally:
             self.pcm_done = True
@@ -575,6 +582,7 @@ class _Connection:
         self.chunk_count += 1
         self.silent_chunks += not spans
         self.timeline.add_speech(spans)
+        noticed = time.monotonic()
         for a, b in self.timeline.pop_closed(final):
             sound = self.timeline.audio(a, b)
             if len(sound):
@@ -582,7 +590,7 @@ class _Connection:
             if self.hearing.score(int(a * SAMPLE_RATE), int(b * SAMPLE_RATE)) < SPEECH_SCORE:
                 self.dropped += 1
                 continue
-            self.closed.append(Closed(a, b, self.timeline.padded(a, b), await self._voice(a, b)))
+            self.closed.append(Closed(a, b, self.timeline.padded(a, b), await self._voice(a, b), noticed))
         self.heard.set()
         if not final:
             await self._update_speaker()
@@ -607,15 +615,18 @@ class _Connection:
                 first = self.closed[0]
                 try:
                     if self.early and self.early[0] == (first.start, first.end):
-                        text = self.early[1]
+                        text, run = self.early[1:]
                     else:
                         text = await self._transcribe(first.sound)
+                        run = self.last_run
                 except Exception as e:
                     # 한 마디를 잃어도 회의는 이어 간다. 소비앱 연결이 끊긴 경우는 수신 쪽에서 끝난다.
                     log.warning("[CR-247] 마디 받아쓰기 실패: %s", type(e).__name__)
-                    text = ""
+                    text, run = "", self.last_run
                 try:
                     await self._emit(self.closed.popleft(), text)
+                    if text:
+                        self._log_times(first, run)
                 except Exception:
                     log.exception("[CR-247] 마디 처리 실패")
             if self.finishing:
@@ -633,7 +644,8 @@ class _Connection:
             return False
         start, end, _ = utterance
         if self.early is None or self.early[0] != (start, end):
-            self.early = (start, end), await self._transcribe(self.timeline.padded(start, end))
+            text = await self._transcribe(self.timeline.padded(start, end))
+            self.early = (start, end), text, self.last_run
             self.heard.set()
         return True
 
@@ -664,13 +676,19 @@ class _Connection:
         asr, prompt = self.asr, f"{self.prompt} {self.hint}".strip()
         options = {"temperature": 0.0} if draft else {}
 
+        started = 0.0
+
         def run():
+            nonlocal started
+            started = time.monotonic()
             return asr.transcribe(clip, init_prompt=prompt, **options)
 
-        started = time.monotonic()
+        asked = time.monotonic()
         segments = await lane.run(run)
+        done = time.monotonic()
+        self.last_run = (asked, started, done)
         self.infer_count += 1
-        self.infer_seconds += time.monotonic() - started
+        self.infer_seconds += done - asked
         if draft and any(
             seg.get("compression_ratio", 0) > LOOP_COMPRESSION or seg.get("avg_logprob", 0) < LOW_LOGPROB
             for seg in segments
@@ -743,7 +761,7 @@ class _Connection:
         if text is None:
             return
         # 받아쓰는 사이 말이 멈췄으면 이 글이 마디 전체다. 다시 받아쓰지 않는다.
-        self.early = (start, end), text
+        self.early = (start, end), text, self.last_run
         await self._send_buffer(text)
 
     async def _send_buffer(self, text: str):
@@ -772,6 +790,22 @@ class _Connection:
             "speaker": sp.key,
             "person_id": sp.person_id,
         })
+
+    def _arrived(self, end: float) -> float:
+        """end 초까지의 소리가 도착한 때."""
+        while len(self.arrivals) > 1 and self.arrivals[0][0] < end:
+            self.arrivals.popleft()
+        return self.arrivals[0][1] if self.arrivals else 0.0
+
+    def _log_times(self, segment: Closed, run: tuple[float, float, float]):
+        """확정 글을 보낸 직후에 부른다. 시각은 말끝 소리가 도착한 때부터 잰 초이고, 이 기록의 시각이 보낸 시각이다."""
+        sent = time.monotonic()
+        base = self._arrived(segment.end)
+        asked, started, done = run
+        log.info("[CR-263] 구간 %d(%.1f초): 말끝 도착 뒤 감지 %.2f 인식 시작 %.2f(줄 기다림 %.2f) 인식 끝 %.2f 전송 %.2f, "
+                 "밀린 소리 %.2f초, 1분 부하 %.1f",
+                 self.state.seq, segment.end - segment.start, segment.noticed - base, started - base, started - asked,
+                 done - base, sent - base, self.pcm_total / 2 / SAMPLE_RATE - self.timeline.now, os.getloadavg()[0])
 
 
 def _is_end(text: str) -> bool:
