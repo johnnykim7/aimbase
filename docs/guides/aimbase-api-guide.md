@@ -1,6 +1,6 @@
 # Aimbase REST API 통합 가이드
 
-> **v3.64.0** | 2026-12-26 | Aimbase v8.18.0 기준
+> **v3.66.0** | 2026-12-27 | Aimbase v8.18.0 기준
 
 Swagger만으로는 알 수 없는 시나리오별 흐름, 파라미터 조합, 주의사항을 다룹니다.
 
@@ -639,6 +639,17 @@ run **단건** 조회 2종 — `GET /api/v1/workflows/{id}/runs/{runId}` 과 `GE
 - **하위호환**: 기존 필드(`currentStep`, `stepResults`, `status`, `startedAt` …)는 그대로 유지 — 신규 필드만 추가.
 - 목록 조회(`GET /workflows/{id}/runs`, `GET /workflows/runs`)에는 추가되지 않습니다. 전체 step 목록이
   필요하면 `GET /workflows/{id}`(WF 정의)를 한 번 캐싱해 처리하세요.
+
+#### 단계별 토큰 사용량 [CR-266]
+
+`stepResults`(run 조회)와 `step_results`(실행 SSE)의 단계 결과에 토큰 항목이 있습니다. run 전체의 합계는 없으므로 단계별 값을 더하세요.
+
+| 단계 | 항목 |
+|---|---|
+| LLM_CALL, AGENT_CALL | `input_tokens`, `output_tokens`, `cache_creation_input_tokens`, `cache_read_input_tokens` |
+| EVALUATOR_LOOP | `total_input_tokens`, `total_output_tokens`, `total_cache_creation_input_tokens`, `total_cache_read_input_tokens` |
+
+항목의 뜻은 대화 응답의 `usage` 와 같습니다(§ 17-4). 캐시 항목은 0 이면 없습니다. AGENT_CALL 에 에이전트가 여럿이면 바깥 항목이 합계이고 `agents[]` 에 에이전트별 값이 있습니다. 둘을 함께 더하지 마세요.
 
 ### 4-6. 실행 상태
 
@@ -1623,6 +1634,15 @@ event: done
 data: {"done": true, "citations": [...], "rag_used": true}
 ```
 citations 가 비어 있거나 RAG 미사용 시 해당 필드는 생략(JSON_INCLUDE_NON_NULL).
+
+**토큰 사용량 `usage`** (CR-266): 일반 응답의 `usage` 와 스트림 `done` 의 `usage` 는 같은 항목입니다.
+```json
+{"input_tokens": 2, "output_tokens": 258, "cache_creation_input_tokens": 5120, "cache_read_input_tokens": 14200}
+```
+- 입력 토큰 합은 `input_tokens`, `cache_creation_input_tokens`, `cache_read_input_tokens` 의 합입니다. `input_tokens` 는 캐시를 쓰지 않은 새 입력만 셉니다. 사용량 한도를 토큰으로 셀 때는 셋을 모두 더하세요
+- 캐시 항목은 값이 0 이면 없습니다. 없으면 0 으로 읽으세요
+- 정형 응답이 검증에 실패해 서버가 다시 요청했으면 모든 요청을 더한 값입니다
+- 일반 응답에는 `cost_usd` 가 더 있습니다. 스트림에서 토큰을 알 수 없으면(중지 등) `usage` 가 없습니다
 
 CR-175 부터 `done` 에 답 번호 `turn_id`, 묶음 첫 순번 `turn_seq`, 답한 모델 `model` 이 더 붙습니다. 다시 생성, 질문 수정, 응답 평가, 후속 질문은 § 28.
 
@@ -4251,6 +4271,7 @@ curl -X POST $AIMBASE/api/v1/speech/speaker-embeddings \
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.66.0 | 2026-12-27 | **CR-266 입력 토큰의 캐시 항목** (§ 17-4, § 4-5). CLI 실행기 연결(Claude, Codex)의 응답에도 `cache_creation_input_tokens`, `cache_read_input_tokens` 를 실음. 스트림 `done` 에 `usage` 추가. 워크플로우 단계 결과에 캐시 항목 추가. `input_tokens` 의 뜻은 그대로 |
 | v3.64.0 | 2026-12-26 | **CR-262 회의 듣기의 업무 용어** (§ 45-1). `start` 에 선택 항목 `terms`, `ready` 에 `ignored_terms` 추가. 보내지 않으면 전과 같음 |
 | v3.63.0 | 2026-12-25 | **CR-261 발음 사전** (§ 27, § 27-4). 회사가 등록한 약어를 등록한 발음으로 읽음. `/pronunciations` 목록, 추가, 편집, 삭제 API 추가. 음성 합성 API 의 요청과 응답은 그대로 |
 | v3.62.0 | 2026-12-24 | **CR-260 정형 응답을 만드는 대로 받기** (§ 17-4-1). `stream: true` 와 `response_format` 을 함께 보낼 수 있음. 이벤트 `structured`, `structured_error` 추가. 같은 대화의 새 질문이 도구를 쓰는 중인 앞 답도 멈춤 |

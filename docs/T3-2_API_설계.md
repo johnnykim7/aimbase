@@ -1,6 +1,6 @@
 # T3-2. API 설계서
 
-> 설계 버전: 7.60 | 최종 수정: 2026-12-26 | 관련 CR: CR-009, CR-010, CR-011, CR-012, CR-014, CR-015, CR-016, CR-017, CR-018, CR-019, CR-021, CR-025, CR-029, CR-031, CR-032, CR-033, CR-035, CR-036, CR-038, CR-147, CR-149, CR-150, CR-154, CR-156, CR-161, CR-164, CR-165, CR-166, CR-167, CR-168, CR-169, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-194, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192, CR-210, CR-212, CR-213, CR-215, CR-217, CR-218, CR-220, CR-219, CR-199, CR-230, CR-233, CR-237, CR-241, CR-245, CR-247, CR-248, CR-250, CR-253, CR-254, CR-258, CR-259, CR-260, CR-261, CR-262
+> 설계 버전: 7.62 | 최종 수정: 2026-12-27 | 관련 CR: CR-009, CR-010, CR-011, CR-012, CR-014, CR-015, CR-016, CR-017, CR-018, CR-019, CR-021, CR-025, CR-029, CR-031, CR-032, CR-033, CR-035, CR-036, CR-038, CR-147, CR-149, CR-150, CR-154, CR-156, CR-161, CR-164, CR-165, CR-166, CR-167, CR-168, CR-169, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-194, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192, CR-210, CR-212, CR-213, CR-215, CR-217, CR-218, CR-220, CR-219, CR-199, CR-230, CR-233, CR-237, CR-241, CR-245, CR-247, CR-248, CR-250, CR-253, CR-254, CR-258, CR-259, CR-260, CR-261, CR-262, CR-266
 > DEF-001 반영: 모든 POST/PUT 엔드포인트에 요청 스키마(필수/선택 필드, 타입, 예시) 명시
 
 > **프로젝트**: Aimbase
@@ -66,6 +66,22 @@
 
 CLI 실행기 연결은 앞 답을 만드는 실행기까지 멈추고, 앞 답이 끝나 대화 기록에 저장된 뒤 새 질문을 보낸다. 상한은 `platform.chat.takeover-wait-ms`(기본 15000)이고 넘으면 실행기에서 차례를 기다린다. [v7.58, CR-260, PRD-715, BIZ-393]
 
+### 토큰 사용량 `usage` [v7.62, CR-266, PRD-719, BIZ-400]
+
+일반 응답의 `usage` 와 스트림 `done` 의 `usage` 는 항목 이름이 같다.
+
+| 항목 | 언제 | 설명 |
+|---|---|---|
+| `input_tokens` | 늘 | 캐시를 쓰지 않은 새 입력 |
+| `output_tokens` | 늘 | 출력 |
+| `cache_creation_input_tokens` | 0 보다 클 때 | 캐시 쓰기 |
+| `cache_read_input_tokens` | 0 보다 클 때 | 캐시 읽기 |
+| `cost_usd` | 일반 응답 | 비용. CLI 실행기 연결은 0 |
+
+스트림에서 토큰을 알 수 없으면(중지 등) `done` 에 `usage` 가 없다. 워크플로우 `step_results` 의 LLM_CALL, AGENT_CALL 단계는 앞의 네 항목을, EVALUATOR_LOOP 단계는 앞에 `total_` 을 붙인 네 항목을 단계 결과에 싣는다.
+
+실행기 `/v1/chat`, `/v1/chat/stream` 결과의 `usage` 도 앞의 네 항목이다. 항목이 없으면 api 는 0 으로 읽는다.
+
 ### 정형 응답 스트림 [v7.58, CR-260, PRD-714]
 
 `stream: true` 와 `response_format`(아래 「구조화된 출력 요청」)을 함께 받는다.
@@ -75,7 +91,7 @@ CLI 실행기 연결은 앞 답을 만드는 실행기까지 멈추고, 앞 답�
 | `delta` | `{"delta"}` | JSON 객체의 글만. 모두 이으면 객체 하나다(BIZ-391) |
 | `structured` | `{"type": "structured", "schema", "data"}` | 검증 통과. `done` 바로 앞에 한 번 |
 | `structured_error` | `{"code", "message", "errors"}` | 검증 실패. `structured` 대신 한 번. 코드 `structured_missing`, `structured_incomplete`, `structured_invalid`(BIZ-392) |
-| `done` | 지금과 같다 | 중지된 답은 위 둘 없이 `done` 만 온다 |
+| `done` | 형식 없는 스트림과 같다 | 중지된 답은 위 둘 없이 `done` 만 온다 |
 
 ### 구조화된 출력 요청 (v2.5, CR-007)
 
