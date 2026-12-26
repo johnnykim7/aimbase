@@ -305,4 +305,36 @@ class RunnerControllerTest {
 
         assertThat(req.getTurnTimeoutMs()).isEqualTo(1_800_000L);
     }
+
+    private static LLMResponse answered(TokenUsage usage) {
+        return new LLMResponse("id-1", "claude-sonnet-4-5", List.of(new ContentBlock.Text("ok")), List.of(),
+                usage, LLMResponse.FinishReason.END, 1L, 0.0);
+    }
+
+    @Test
+    @DisplayName("TC-USG-001: /v1/chat usage 에 캐시 토큰을 싣고, 0 이면 싣지 않는다")
+    void chatUsageCarriesCacheTokens() {
+        when(service.chat(any(), any(), any(), any(), any(), anyBoolean(), any(), any(), any()))
+                .thenReturn(answered(new TokenUsage(2, 258, 100, 900)), answered(new TokenUsage(2, 258)));
+
+        assertThat(controller.chat("secret-test-key", sampleRequest()).getUsage()).isEqualTo(Map.of(
+                "input_tokens", 2, "output_tokens", 258,
+                "cache_creation_input_tokens", 100, "cache_read_input_tokens", 900));
+        assertThat(controller.chat("secret-test-key", sampleRequest()).getUsage())
+                .containsOnlyKeys("input_tokens", "output_tokens");
+    }
+
+    @Test
+    @DisplayName("TC-USG-002: /v1/chat/stream 끝 줄 usage 에 캐시 토큰을 싣는다")
+    void streamUsageCarriesCacheTokens() throws Exception {
+        when(service.chatStream(any(), any(), any(), any(), any(), any(), any(), anyBoolean(), any(), any(), any(), any()))
+                .thenReturn(answered(new TokenUsage(2, 258, 100, 900)));
+
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        controller.chatStream("secret-test-key", sampleRequest()).getBody().writeTo(out);
+
+        String[] lines = out.toString(java.nio.charset.StandardCharsets.UTF_8).trim().split("\n");
+        assertThat(lines[lines.length - 1]).contains("\"type\":\"result\"")
+                .contains("\"cache_creation_input_tokens\":100").contains("\"cache_read_input_tokens\":900");
+    }
 }

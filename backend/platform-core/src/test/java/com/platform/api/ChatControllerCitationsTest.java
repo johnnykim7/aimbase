@@ -1,5 +1,6 @@
 package com.platform.api;
 
+import com.platform.orchestrator.stream.StreamEvent;
 import com.platform.image.ImageGenerationService;
 import com.platform.image.ImageGenerationSettings;
 import com.platform.llm.model.ContentBlock;
@@ -70,5 +71,16 @@ class ChatControllerCitationsTest {
     private static ChatResponse response(String id, List<Map<String, Object>> citations, Boolean ragUsed) {
         return new ChatResponse(id, "model", null, List.of(new ContentBlock.Text("답")), List.of(),
                 new TokenUsage(0, 0), 0.0, null, citations, ragUsed);
+    }
+
+    /** TC-USG-005 */
+    @Test
+    void 스트림_끝_이벤트에_토큰_사용량을_싣는다() {
+        assertThat(ChatController.donePayload(new StreamEvent.Done(new TokenUsage(2, 258, 100, 900))))
+                .containsEntry("done", true)
+                .containsEntry("usage", Map.of("input_tokens", 2, "output_tokens", 258,
+                        "cache_creation_input_tokens", 100, "cache_read_input_tokens", 900));
+        assertThat(ChatController.donePayload(new StreamEvent.Done(null))).containsOnlyKeys("done");
+        assertThat(ChatController.donePayload(new StreamEvent.Done(new TokenUsage(0, 0)))).containsOnlyKeys("done");
     }
 }

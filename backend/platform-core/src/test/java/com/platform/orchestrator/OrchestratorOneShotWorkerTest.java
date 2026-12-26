@@ -102,7 +102,7 @@ class OrchestratorOneShotWorkerTest {
                 mock(PolicyEngine.class), mock(ActionExecutor.class), mock(AuditLogger.class),
                 mock(UsageLogRepository.class), mock(ToolCallHandler.class), mock(ToolRegistry.class),
                 mock(RAGService.class), mock(MCPSafetyClient.class), mock(PlatformMetrics.class),
-                mock(TraceService.class), mock(SchemaRegistry.class), mock(SchemaValidator.class),
+                mock(TraceService.class), mock(SchemaRegistry.class), new SchemaValidator(new ObjectMapper()),
                 new ObjectMapper(), responseCache, mock(MemoryService.class), mock(QuotaService.class),
                 contextAssembly, mock(RuntimeRegistry.class), hooks, mock(MemoryAutoExtractService.class),
                 cancellation, mock(ChatRunRecorder.class), turnInstructions,
@@ -205,5 +205,43 @@ class OrchestratorOneShotWorkerTest {
         verify(adapter, org.mockito.Mockito.times(2)).chat(sent.capture());
         assertThat(sent.getAllValues()).extracting(LLMRequest::turnTimeout)
                 .containsExactly(java.time.Duration.ofMinutes(30), null);
+    }
+
+    private static CompletableFuture<LLMResponse> reply(String text, TokenUsage usage, double cost) {
+        return CompletableFuture.completedFuture(new LLMResponse("r1", "m", List.of(new ContentBlock.Text(text)),
+                List.of(), usage, LLMResponse.FinishReason.END, 0, cost));
+    }
+
+    /** TC-USG-006: 정형 응답을 다시 요청하면 두 호출의 토큰과 비용을 더한다(BIZ-400). */
+    @Test
+    void 정형_응답_재요청은_모든_호출의_토큰을_더한다() {
+        when(adapter.chat(any())).thenReturn(
+                reply("JSON 이 아닌 답", new TokenUsage(2, 10, 100, 900), 0.01),
+                reply("{\"speech\": \"네\"}", new TokenUsage(3, 20, 0, 1000), 0.02));
+        java.util.Map<String, Object> schema = java.util.Map.of("type", "object",
+                "properties", java.util.Map.of("speech", java.util.Map.of("type", "string")),
+                "required", List.of("speech"));
+
+        ChatResponse resp = engine.chat(new ChatRequest(null, "s-1",
+                List.of(UnifiedMessage.ofText(UnifiedMessage.Role.USER, "질문")), false, false, null, null, CONN,
+                null, null, new ChatRequest.ResponseFormat("json_schema", null, schema), null, null));
+
+        assertThat(resp.usage()).isEqualTo(new TokenUsage(5, 30, 100, 1900));
+        assertThat(resp.costUsd()).isCloseTo(0.03, org.assertj.core.data.Offset.offset(1e-9));
+    }
+
+    /** TC-USG-007: CLI 의 누적 토큰으로 대화 길이 추정을 보정하면 다음 질문에서 앞 대화가 잘린다(BIZ-400). */
+    @Test
+    void 대화_길이_추정은_CLI_토큰으로_보정하지_않는다() {
+        when(adapter.chat(any())).thenReturn(reply("답", new TokenUsage(2, 10, 100, 900), 0));
+
+        when(adapter.getProvider()).thenReturn(com.platform.llm.adapter.ClaudeCliAdapter.PROVIDER);
+        engine.chat(request("s-1"));
+        verify(contextAssembly, never()).updateCalibration(any(), org.mockito.ArgumentMatchers.anyInt(),
+                org.mockito.ArgumentMatchers.anyInt());
+
+        when(adapter.getProvider()).thenReturn("anthropic");
+        engine.chat(request("s-1"));
+        verify(contextAssembly).updateCalibration("s-1", 1002, 10);
     }
 }

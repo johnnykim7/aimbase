@@ -397,4 +397,20 @@ class EvaluatorLoopStepExecutorTest {
         // gen 1회 + eval 2회 = 총 3회 호출
         verify(llmCallStepExecutor, times(3)).execute(any(), any());
     }
+
+    @Test
+    @DisplayName("TC-USG-009: 생성과 평가의 캐시 토큰을 더해 싣는다")
+    void sumsCacheTokens() {
+        Map<String, Object> gen = llmResult("draft", null);
+        gen.put("cache_creation_input_tokens", 100);
+        gen.put("cache_read_input_tokens", 900);
+        Map<String, Object> eval = llmResult("verdict", verdict(9.0, true, "ok"));
+        eval.put("cache_read_input_tokens", 1000);
+        when(llmCallStepExecutor.execute(any(), any())).thenReturn(gen).thenReturn(eval);
+
+        assertThat(executor.execute(buildStep(3, "SCORE_THRESHOLD"), defaultContext()))
+                .containsEntry("total_input_tokens", 200)
+                .containsEntry("total_cache_creation_input_tokens", 100)
+                .containsEntry("total_cache_read_input_tokens", 1900);
+    }
 }

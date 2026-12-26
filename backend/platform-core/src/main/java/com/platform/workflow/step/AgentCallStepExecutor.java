@@ -164,8 +164,7 @@ public class AgentCallStepExecutor implements StepExecutor {
         resultMap.put("agents", agentResults);
 
         if (orchestrated.totalUsage() != null) {
-            resultMap.put("input_tokens", orchestrated.totalUsage().inputTokens());
-            resultMap.put("output_tokens", orchestrated.totalUsage().outputTokens());
+            resultMap.putAll(orchestrated.totalUsage().toMap());
         }
         resultMap.put("_durationMs", durationMs);
 
@@ -317,8 +316,7 @@ public class AgentCallStepExecutor implements StepExecutor {
             map.put("structured_data", result.structuredData());
         }
         if (result.usage() != null) {
-            map.put("input_tokens", result.usage().inputTokens());
-            map.put("output_tokens", result.usage().outputTokens());
+            map.putAll(result.usage().toMap());
         }
         if (result.worktreePath() != null) {
             map.put("worktree_path", result.worktreePath());

@@ -117,6 +117,8 @@ public class EvaluatorLoopStepExecutor implements StepExecutor {
         long startedAt = System.currentTimeMillis();
         int totalInputTokens = 0;
         int totalOutputTokens = 0;
+        int totalCacheCreationTokens = 0;
+        int totalCacheReadTokens = 0;
 
         for (int i = 0; i < maxIterations; i++) {
             Map<String, Object> iterRecord = new LinkedHashMap<>();
@@ -155,6 +157,8 @@ public class EvaluatorLoopStepExecutor implements StepExecutor {
             iterRecord.put("generator_structured_data", genResult.get("structured_data"));
             totalInputTokens += asInt(genResult.get("input_tokens"));
             totalOutputTokens += asInt(genResult.get("output_tokens"));
+            totalCacheCreationTokens += asInt(genResult.get("cache_creation_input_tokens"));
+            totalCacheReadTokens += asInt(genResult.get("cache_read_input_tokens"));
 
             // ─ 2) Evaluator 실행 (1회 재시도) ─────────────────────
             Map<String, Object> evalLoopVars = new LinkedHashMap<>(genLoopVars);
@@ -204,6 +208,8 @@ public class EvaluatorLoopStepExecutor implements StepExecutor {
                 }
                 totalInputTokens += asInt(evalResult.get("input_tokens"));
                 totalOutputTokens += asInt(evalResult.get("output_tokens"));
+                totalCacheCreationTokens += asInt(evalResult.get("cache_creation_input_tokens"));
+                totalCacheReadTokens += asInt(evalResult.get("cache_read_input_tokens"));
             }
 
             iterations.add(iterRecord);
@@ -264,6 +270,8 @@ public class EvaluatorLoopStepExecutor implements StepExecutor {
         result.put("total_duration_ms", totalDuration);
         result.put("total_input_tokens", totalInputTokens);
         result.put("total_output_tokens", totalOutputTokens);
+        if (totalCacheCreationTokens > 0) result.put("total_cache_creation_input_tokens", totalCacheCreationTokens);
+        if (totalCacheReadTokens > 0) result.put("total_cache_read_input_tokens", totalCacheReadTokens);
         return result;
     }
 
