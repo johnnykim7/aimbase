@@ -384,18 +384,7 @@ public class ChatController {
                                             "output", r.output() != null ? r.output() : "",
                                             "is_error", r.isError())));
                         case com.platform.orchestrator.stream.StreamEvent.Done d -> {
-                            Map<String, Object> donePayload = new HashMap<>();
-                            donePayload.put("done", true);
-                            if (d.citations() != null && !d.citations().isEmpty()) {
-                                donePayload.put("citations", d.citations());
-                            }
-                            if (Boolean.TRUE.equals(d.ragUsed())) {
-                                donePayload.put("rag_used", true);
-                            }
-                            // CR-175: 답 번호, 묶음 첫 순번, 답한 모델. 저장에 실패하면 순번이 없어 위젯이 다시 만들기를 숨긴다.
-                            if (d.turnId() != null) donePayload.put("turn_id", d.turnId());
-                            if (d.turnSeq() != null) donePayload.put("turn_seq", d.turnSeq());
-                            if (d.model() != null) donePayload.put("model", d.model());
+                            Map<String, Object> donePayload = donePayload(d);
                             // CR-132: CLI 가 out/ 에 만든 산출물을 done 에 실어 위젯이 다운로드 칩을 렌더한다.
                             // VT 에 TenantContext 전파돼 있어 getWorkspaceRef 가 테넌트 DB 로 라우팅됨.
                             List<Map<String, Object>> artifacts = scanArtifacts(chatRequest.sessionId());
@@ -521,6 +510,26 @@ public class ChatController {
         return emitter;
     }
 
+    /** 스트림 끝 이벤트의 항목. 토큰을 알 수 없는 답(중지 등)에는 usage 를 싣지 않는다(PRD-719). */
+    static Map<String, Object> donePayload(com.platform.orchestrator.stream.StreamEvent.Done d) {
+        Map<String, Object> payload = new HashMap<>();
+        payload.put("done", true);
+        if (d.usage() != null && d.usage().totalInputTokens() + d.usage().outputTokens() > 0) {
+            payload.put("usage", d.usage().toMap());
+        }
+        if (d.citations() != null && !d.citations().isEmpty()) {
+            payload.put("citations", d.citations());
+        }
+        if (Boolean.TRUE.equals(d.ragUsed())) {
+            payload.put("rag_used", true);
+        }
+        // CR-175: 답 번호, 묶음 첫 순번, 답한 모델. 저장에 실패하면 순번이 없어 위젯이 다시 만들기를 숨긴다.
+        if (d.turnId() != null) payload.put("turn_id", d.turnId());
+        if (d.turnSeq() != null) payload.put("turn_seq", d.turnSeq());
+        if (d.model() != null) payload.put("model", d.model());
+        return payload;
+    }
+
     Map<String, Object> toChatCompletionResponse(ChatResponse response) {
         // CR-007: content 블록을 타입별로 변환
         List<Map<String, Object>> contentBlocks = new ArrayList<>();
@@ -549,16 +558,8 @@ public class ChatController {
         result.put("session_id", response.sessionId());
         result.put("content", contentBlocks);
         result.put("actions_executed", response.actionsExecuted());
-        Map<String, Object> usageMap = new java.util.LinkedHashMap<>();
-        usageMap.put("input_tokens", response.usage().inputTokens());
-        usageMap.put("output_tokens", response.usage().outputTokens());
+        Map<String, Object> usageMap = response.usage().toMap();
         usageMap.put("cost_usd", response.costUsd());
-        if (response.usage().cacheCreationInputTokens() > 0) {
-            usageMap.put("cache_creation_input_tokens", response.usage().cacheCreationInputTokens());
-        }
-        if (response.usage().cacheReadInputTokens() > 0) {
-            usageMap.put("cache_read_input_tokens", response.usage().cacheReadInputTokens());
-        }
         result.put("usage", usageMap);
         if (response.turnId() != null) result.put("turn_id", response.turnId());
         if (response.turnSeq() != null) result.put("turn_seq", response.turnSeq());

@@ -75,8 +75,7 @@ public class AgentOrchestrator {
     // ── 결과 병합 ──
 
     private OrchestratedResult mergeResults(List<SubagentResult> results) {
-        int totalInputTokens = 0;
-        int totalOutputTokens = 0;
+        TokenUsage totalUsage = new TokenUsage(0, 0);
         long totalDurationMs = 0;
         int successCount = 0;
         int failCount = 0;
@@ -94,13 +93,10 @@ public class AgentOrchestrator {
                 failCount++;
             }
             if (r.usage() != null) {
-                totalInputTokens += r.usage().inputTokens();
-                totalOutputTokens += r.usage().outputTokens();
+                totalUsage = totalUsage.plus(r.usage());
             }
             totalDurationMs = Math.max(totalDurationMs, r.durationMs());
         }
-
-        TokenUsage totalUsage = new TokenUsage(totalInputTokens, totalOutputTokens);
 
         return new OrchestratedResult(
                 results, mergedOutput.toString(), totalUsage,
