@@ -535,6 +535,21 @@ def test_pause_is_transcribed_early_and_confirmed_without_another_run(monkeypatc
     assert len(talk.clips) == 1 and talk.segments() == ["S1"]
 
 
+# TC-MTG-032
+def test_times_of_each_confirmed_segment_are_logged_without_its_text(monkeypatch, caplog):
+    conn = meeting._Connection(None, MeetingState(key="t:m1", seq=3), 0, P)
+    conn.arrivals.extend([(1.0, 100.0), (2.0, 101.0), (2.1, 101.1)])
+    conn.pcm_total = int(3.0 * speaker.SAMPLE_RATE) * 2
+    monkeypatch.setattr(meeting.time, "monotonic", lambda: 102.0)
+    segment = closed(0.5, 1.9, A)
+    segment.noticed = 101.5
+    with caplog.at_level("INFO", logger="transcribe.meeting"):
+        conn._log_times(segment, (101.2, 101.3, 101.9))
+    line = caplog.messages[0]
+    assert "구간 3(1.4초): 말끝 도착 뒤 감지 0.50 인식 시작 0.30(줄 기다림 0.10) 인식 끝 0.90 전송 1.00" in line
+    assert "밀린 소리 3.00초" in line
+
+
 def test_speech_going_on_after_a_short_pause_is_transcribed_as_a_whole(monkeypatch):
     talk = _Talk(monkeypatch)
     talk.feed(*[1000] * 6, 0, 0, 0, *[1000] * 6, *[0] * 6, seconds=0.1)
