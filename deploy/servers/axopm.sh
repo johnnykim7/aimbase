@@ -1,7 +1,7 @@
 # AXOPM AWS 서버(CR-221). AXOPM 앱과 같은 서버이고 DB(pgvector)와 Redis 는 AXOPM 이 띄운 /opt/axopm/infra 의 것을 같이 쓴다.
 # 스킬 실행 컨테이너는 없다. 관리 화면은 정적 파일이고 서버 nginx(aimbase.axopm.com, 사무실 IP 만)가 연다(CR-224).
 # 값의 뜻은 deploy/servers/chaws.sh 를 본다.
-# 대상 이름은 axopm-init, axopm-rag-pipeline, axopm-be, axopm-agent, axopm-fe, axopm-bootstrap, axopm-compose 이고 axopm 만 주면 GROUP 을 차례로 올린다.
+# 대상 이름은 axopm-init, axopm-rag-pipeline, axopm-be, axopm-agent, axopm-agent-axflow-dev, axopm-fe, axopm-bootstrap, axopm-compose 이고 axopm 만 주면 GROUP 을 차례로 올린다.
 # 테넌트 자료는 scripts/axopm-tenant-copy.sh 가 59 에서 옮긴다. 처음 세우는 순서는 운용 가이드 § 2-25 에 있다.
 
 LABEL="AXOPM AWS 서버"
@@ -9,7 +9,7 @@ HOST="ubuntu@13.125.153.225"
 HOST_KEY="$HOME/.ssh/axopm-prod.pem"
 HOST_DIR="/opt/axopm/aimbase"
 COMPOSE="docker-compose.axopm.yml"
-GROUP="rag-pipeline be agent fe"
+GROUP="rag-pipeline be agent agent-axflow-dev fe"
 # 관리 화면 폴더. 서버 nginx 의 root 와 같아야 한다.
 FE_DIR="/opt/axopm/aimbase/frontend"
 # api 는 기동 때 한 번만 문서 해석기의 도구 목록을 받아 두므로 해석기가 먼저 떠 있어야 한다.
@@ -28,6 +28,12 @@ server_check() {
     aimbase-agent)
       srv_require "grep -Eq '^AIMBASE_RUNNER_SERVER_MCP_API_KEY=.+' agent.env && grep -Eq '^AGENT_API_KEY=.+' agent.env" \
         "agent.env 에 axopm_companyA 실행기 전용 키가 없습니다. scripts/axopm-tenant-copy.sh 가 테넌트를 옮기며 발급합니다(운용 가이드 § 2-25)."
+      ;;
+    aimbase-agent-axflow-dev)
+      srv_require "[ -d claude-accounts-axflow-dev ] && [ -d workspace-axflow-dev ]" \
+        "claude-accounts-axflow-dev, workspace-axflow-dev 폴더가 없습니다. ./deploy.sh axopm-init 을 먼저 실행하세요."
+      srv_require "grep -Eq '^AIMBASE_RUNNER_API_KEY=.+' agent-axflow-dev.env && grep -Eq '^AIMBASE_RUNNER_SERVER_MCP_API_KEY=.+' agent-axflow-dev.env && grep -Eq '^AGENT_API_KEY=.+' agent-axflow-dev.env" \
+        "agent-axflow-dev.env 에 실행기 키가 없습니다. axflow_dev 테넌트의 실행기 전용 키를 발급해 넣은 뒤 다시 실행하세요(CR-264)."
       ;;
   esac
 }
@@ -49,8 +55,10 @@ server_init() {
       echo '[axopm-init] api.env, rag.env 만듦'
     fi
     [ -f agent.env ] || { printf 'AIMBASE_RUNNER_API_KEY=%s\n' \"\$(openssl rand -hex 32)\" > agent.env; echo '[axopm-init] agent.env 만듦'; }
+    [ -f agent-axflow-dev.env ] || { printf 'AIMBASE_RUNNER_API_KEY=%s\n' \"\$(openssl rand -hex 32)\" > agent-axflow-dev.env; echo '[axopm-init] agent-axflow-dev.env 만듦'; }
     # 실행기와 api 는 실행 계정 999 로 돈다. 서버 계정으로 만들면 999 가 쓰지 못하므로 root 컨테이너 안에서 만든다.
     docker run --rm -v $HOST_DIR:/w --entrypoint sh pgvector/pgvector:0.8.0-pg16 -c 'umask 077; cd /w \
-      && mkdir -p claude-accounts workspace aimbase-storage && chown -R 999 claude-accounts workspace aimbase-storage'"
+      && mkdir -p claude-accounts workspace aimbase-storage claude-accounts-axflow-dev workspace-axflow-dev \
+      && chown -R 999 claude-accounts workspace aimbase-storage claude-accounts-axflow-dev workspace-axflow-dev'"
   echo "[axopm-init] 완료"
 }
