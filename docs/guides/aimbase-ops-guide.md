@@ -1260,7 +1260,7 @@ curl -X PUT /api/v1/platform/app-shared-runners/bp_office/cli-runner-bp-office \
 
 ### 2-25. AXOPM AWS 서버 [CR-221]
 
-AXOPM 상용 서버(13.125.153.225, `/opt/axopm/aimbase`)의 Aimbase 입니다. AXOPM 앱과 같은 서버에서 돌고, DB(pgvector)와 Redis 는 AXOPM 쪽 `/opt/axopm/infra` 의 것을 같이 씁니다. 테넌트는 `axopm_companyA` 하나이고, 관리 화면과 스킬 실행 컨테이너는 두지 않습니다. ssh 는 사무실 IP 에서만 열립니다.
+AXOPM 상용 서버(13.125.153.225, `/opt/axopm/aimbase`)의 Aimbase 입니다. AXOPM 앱과 같은 서버에서 돌고, DB(pgvector)와 Redis 는 AXOPM 쪽 `/opt/axopm/infra` 의 것을 같이 씁니다. 테넌트는 `axopm_companyA` 와 AXFLOW 시험용 `axflow_dev`(CR-264) 둘이고, 관리 화면과 스킬 실행 컨테이너는 두지 않습니다. ssh 는 사무실 IP 에서만 열립니다.
 
 | 순번 | 항목 | 내용 |
 |---|---|---|
@@ -1285,6 +1285,12 @@ AXOPM 상용 서버(13.125.153.225, `/opt/axopm/aimbase`)의 Aimbase 입니다. 
    ssh -t -i ~/.ssh/axopm-prod.pem ubuntu@13.125.153.225 'cd /opt/axopm/aimbase && bash build/chaws-bootstrap.sh token aimbase-agent <계정>'
    ```
 6. 앱 정식 연동키로 CLI 연결(형식답) 대화를 한 번 불러 답이 오는지 봅니다.
+
+**AXFLOW 실행기** [CR-264]: 테넌트 `axflow_dev` 는 실행기 `cli-runner-axflow-dev`(서비스 `aimbase-agent-axflow-dev`)를 따로 씁니다. 배포는 `AXOPM_COMMIT=origin/main ./deploy.sh axopm-agent-axflow-dev`, 비밀값은 서버 `agent-axflow-dev.env`, 계정 폴더는 `claude-accounts-axflow-dev/axflow01` 입니다. 1년 토큰은 2027-12-26 에 만료되며 다시 넣을 때 아래 명령을 사람이 실행합니다.
+
+```bash
+ssh -t -i ~/.ssh/axopm-prod.pem ubuntu@13.125.153.225 'cd /opt/axopm/aimbase && bash build/chaws-bootstrap.sh token aimbase-agent-axflow-dev axflow01'
+```
 
 **테넌트 다시 맞추기**: `scripts/axopm-tenant-copy.sh` 는 다시 돌릴 수 있습니다. AXOPM 앱이 아직 59 Aimbase 를 부르는 동안 59 에 쌓인 대화, 실행 기록, 색인을 맞출 때 씁니다. 앱이 이 서버를 부르기 시작한 뒤에는 이 서버가 원본이므로 돌리지 않습니다. 돌리면 그 사이 이 서버에 쌓인 자료가 59 것으로 덮입니다.
 
