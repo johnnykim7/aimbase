@@ -192,7 +192,7 @@ public class WorkflowController {
         approvalDecisionService.authorizeWorkflowDecision(runId);
         try {
             WorkflowRunEntity run = workflowEngine.resume(runId, request.approved(), request.reason(),
-                    com.platform.orchestrator.approval.ChatTurnRegistry.currentActor());
+                    com.platform.orchestrator.approval.ChatTurnRegistry.currentActor(), request.values());
             return ApiResponse.ok(run);
         } catch (IllegalArgumentException e) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, e.getMessage());
@@ -490,7 +490,8 @@ public class WorkflowController {
             Map<String, Object> inputSchema
     ) {}
 
-    public record ApproveRequest(boolean approved, String reason) {}
+    /** values: 담당자의 판단값(CR-265). 없으면 승인 여부와 사유만 처리한다. */
+    public record ApproveRequest(boolean approved, String reason, Map<String, Object> values) {}
 
     /**
      * run 단건 조회 응답 — 기존 run 필드를 그대로 미러링(하위호환)하면서
