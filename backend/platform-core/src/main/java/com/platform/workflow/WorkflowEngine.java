@@ -507,6 +507,15 @@ public class WorkflowEngine {
      * 둘이 함께 정하면 하나만 지나고 늦은 쪽은 approval_closed 를 받는다.
      */
     public WorkflowRunEntity resume(UUID runId, boolean approved, String reason, String decidedBy) {
+        return resume(runId, approved, reason, decidedBy, null);
+    }
+
+    /**
+     * CR-265 BIZ-398: 판단값(values)이 있는 승인은 판단값과 사유를 단계 결과에 남겨 뒤 단계와 조건식이 참조한다.
+     * 거절은 판단값과 관계없이 run 을 끝낸다.
+     */
+    public WorkflowRunEntity resume(UUID runId, boolean approved, String reason, String decidedBy,
+                                    Map<String, Object> values) {
         WorkflowRunEntity run = workflowRunRepository.findById(runId)
                 .orElseThrow(() -> new IllegalArgumentException("Workflow run not found: " + runId));
 
@@ -549,10 +558,7 @@ public class WorkflowEngine {
         Map<String, Object> stepResults = new LinkedHashMap<>(
                 run.getStepResults() != null ? run.getStepResults() : Map.of());
         if (pausedAtStep != null) {
-            stepResults.put(pausedAtStep, Map.of(
-                    "status", "approved",
-                    "approved_at", OffsetDateTime.now().toString()
-            ));
+            stepResults.put(pausedAtStep, approvedStepResult(reason, values));
         }
         run.setStepResults(stepResults);
         run.setStatus("running");
@@ -579,6 +585,18 @@ public class WorkflowEngine {
                 });
 
         return run;
+    }
+
+    private static Map<String, Object> approvedStepResult(String reason, Map<String, Object> values) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("status", "approved");
+        result.put("approved_at", OffsetDateTime.now().toString());
+        // 판단값 없는 승인의 결과 모양은 바꾸지 않는다
+        if (values != null && !values.isEmpty()) {
+            if (reason != null) result.put("reason", reason);
+            result.put("structured_data", new LinkedHashMap<>(values));
+        }
+        return result;
     }
 
     /**
@@ -1327,11 +1345,14 @@ public class WorkflowEngine {
 
             Deque<String> worklist = new ArrayDeque<>();
             int executed;
+            // CR-265 BIZ-399: 방금 승인받아 재개한 단계. 한 번 지나가면 비워 다시 도달했을 때 새로 묻는다
+            String approvedStepId = null;
 
             // CR-084 P4: HUMAN_INPUT 중단 후 재개 — pending_worklist 복원 (처음부터 다시 돌지 않음).
             Map<String, Object> pending = run.getPendingWorklist();
             if (pending != null && pending.get("worklist") instanceof List<?> savedList) {
                 for (Object n : savedList) worklist.add(String.valueOf(n));
+                approvedStepId = worklist.peek();
                 Object ex = pending.get("executed");
                 executed = ex instanceof Number num ? num.intValue() : 0;
                 run.setPendingWorklist(null); // 복원 후 소거 (재중단 시 새로 저장)
@@ -1395,7 +1416,9 @@ public class WorkflowEngine {
                 // CR-084 P4: 재개 직후 — 이 HUMAN_INPUT 은 resume() 이 이미 승인 결과를
                 // stepResults 에 기록했으므로 재중단하지 않고 다음 노드로 진행.
                 if (step.type() == WorkflowStep.StepType.HUMAN_INPUT
+                        && step.id().equals(approvedStepId)
                         && context.stepResults().containsKey(step.id())) {
+                    approvedStepId = null;
                     String next = resolveNextStep(step, asMap(context.stepResults().get(step.id())));
                     if (next != null && !next.isBlank()) worklist.add(next);
                     continue;
