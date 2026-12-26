@@ -32,12 +32,12 @@ from streaming import SAMPLE_RATE, STREAM_LANG, _looks_hallucinated, _start_ffmp
 log = logging.getLogger("transcribe.meeting")
 
 # 말소리를 살피는 조각 길이. 마디가 끝난 것을 이만큼 늦게 안다.
-CHUNK_SEC = 0.1
+CHUNK_SEC = 0.05
 BYTES_PER_CHUNK = int(SAMPLE_RATE * CHUNK_SEC) * 2
-# 말소리 사이가 이만큼 비면 마디를 끊는다.
+# 말소리 사이가 이만큼 비면 마디를 끊는다. 0.3초로 줄이면 한 문장이 중간에 나뉜다(2026-12-26 실측).
 SEGMENT_PAUSE_SEC = 0.5
 # 말이 이만큼 멈추면 마디가 끝나기 전에 미리 받아쓴다. 말이 이어지지 않으면 그 글을 바로 확정한다.
-EARLY_SEC = 0.2
+EARLY_SEC = 0.1
 # 말소리 점수가 이보다 낮은 마디는 받아쓰지 않는다. 소음에서 Whisper 가 「감사합니다」 같은 글을 지어낸다.
 # 합성 음성에 소음을 섞어 재면 알아들을 수 있는 말은 0.82 이상, 소음에 묻힌 구간은 0.66 이하였다(2026-12-25).
 SPEECH_SCORE = float(os.getenv("MEETING_SPEECH_SCORE", "0.7"))
