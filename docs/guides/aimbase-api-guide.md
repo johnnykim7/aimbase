@@ -362,7 +362,7 @@ curl -X POST /api/v1/workflows \
 | `CONDITION` | `expression`, `true_step`, `false_step` | 2갈래 조건 분기 |
 | `ROUTER` | `routes` | N-way 동적 라우팅 (CR-084). 표현식/LLM 출력으로 N개 후보 중 1개 선택 |
 | `PARALLEL` | `branches` | 병렬 실행 |
-| `HUMAN_INPUT` | `message` | 사람 승인 대기 |
+| `HUMAN_INPUT` | `message` | 사람 승인 대기. 승인할 때 보낸 판단값을 뒤 단계가 참조한다 (CR-265, § 37-4) |
 | `EVALUATOR_LOOP` | `generator`, `evaluator`, `pass_criteria`, `max_iterations` | 생성→평가 반복 (CR-055) |
 | `FOREACH` | `items`, `body`, `item_var`, `mode`, `max_concurrency`, `max_items`, `collect`, `on_item_error` | 동적 컬렉션 fan-out (CR-087). 런타임 컬렉션의 각 원소에 body step 적용 (map) |
 | `SKILL_SCRIPT` | `skill`, `version`, `script`, `timeout_seconds`, `input` | 스킬 묶음 스크립트로 값 가공 (CR-199, § 24-7). stdout JSON 객체가 `{{단계.output.칸}}` 으로 다음 단계에 객체 그대로 간다 |
@@ -1211,7 +1211,7 @@ GET /api/v1/agents/active
 | POST | `/workflows/{id}/run` | 실행 |
 | POST | `/workflows/runs/{runId}/cancel` | 실행 중지 (협조적) [CR-105] / `?force=true` 강제 취소 — CLI worker 즉시 kill [CR-116] |
 | POST | `/workflows/runs/{runId}/rerun` | 재실행 — 같은 입력으로 새 run [CR-116] |
-| POST | `/workflows/runs/{runId}/approve` | HUMAN_INPUT 스텝 승인/거부. 위젯 토큰은 `workflow:approve` 필요 [CR-185] |
+| POST | `/workflows/runs/{runId}/approve` | HUMAN_INPUT 스텝 승인/거부. 판단값 `values` 전달 가능 [CR-265, § 37-4]. 위젯 토큰은 `workflow:approve` 필요 [CR-185] |
 | GET | `/workflows/{id}/runs` | 실행 이력 |
 | GET | `/workflows/{id}/runs/{runId}` | 실행 결과 조회 |
 
@@ -3738,6 +3738,25 @@ data: {"approval_id":"7b1e...","status":"approved","decided_at":"2026-11-13T07:2
 - 두 사람이 함께 누르면 먼저 닿은 하나만 지나고 나머지는 409 `approval_closed`, `data.status` 에 지금 상태
 - 관리자 승인 API `POST /api/v1/admin/approvals/{id}/approve`, `/reject` 도 대화 승인을 정하고, 이미 정해졌으면 409 `approval_closed`
 
+**판단값 전달 [CR-265]**: 담당자가 고른 선택지, 숫자, 메모를 선택 항목 `values` 로 보내면 그 값을 단계 결과에 저장하고 다음 단계로 진행한다.
+
+```json
+{ "approved": true, "reason": "외경 측정값 누락", "values": { "decision": "REISSUE", "quantity": 3, "memo": "이번 주 회신 요청" } }
+```
+
+실행 조회의 `stepResults.<단계ID>`:
+
+```json
+{ "status": "approved", "approved_at": "2026-12-27T00:10:00+09:00", "reason": "외경 측정값 누락", "structured_data": { "decision": "REISSUE", "quantity": 3, "memo": "이번 주 회신 요청" } }
+```
+
+- 뒤 단계는 `{{단계ID.structured_data.decision}}`, `{{단계ID.reason}}` 으로 참조한다. 조건식 예: `{{review.structured_data.decision}} equals 'REISSUE'`, `{{review.structured_data.quantity}} > 2`
+- 불합격이나 재발행 요청 같은 부정적인 판단도 `approved: true` 와 판단값으로 보낸다. `approved: false` 는 실행을 `failed` 로 끝내고 `values` 를 저장하지 않는다
+- `values` 를 보내지 않거나 빈 객체로 보내면 단계 결과는 `status`, `approved_at` 뿐이다. 사유도 단계 결과에 넣지 않는다
+- 값의 형식은 검사하지 않는다. 객체가 아니면 400
+- 선택지가 셋 이상이면 `graphMode: "cyclic"` 에서 `ROUTER` 를 쓰거나 `dag` 에서 `CONDITION` 을 이어 둔다. `dag` 의 `ROUTER` 는 고르지 않은 단계를 건너뛰지 않는다
+- `cyclic` 실행은 같은 `HUMAN_INPUT` 단계에 다시 도달하면 다시 `pending_approval` 이 된다. 판단값을 보내지 않는 기존 순환 워크플로우도 같다(전에는 앞 승인을 다시 쓰고 지나갔다). 단계 결과에는 마지막 판단이 남는다
+
 ## 38. 위젯 화면별 대화와 함께 보는 대화 [CR-194]
 
 설계 상세: `docs/CR-194_대화창_화면별_지난_대화_불러오기.md`. 위젯 토큰은 `user_ref` 가 있어야 한다(§ 34).
@@ -4272,6 +4291,7 @@ curl -X POST $AIMBASE/api/v1/speech/speaker-embeddings \
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
 | v3.66.0 | 2026-12-27 | **CR-266 입력 토큰의 캐시 항목** (§ 17-4, § 4-5). CLI 실행기 연결(Claude, Codex)의 응답에도 `cache_creation_input_tokens`, `cache_read_input_tokens` 를 실음. 스트림 `done` 에 `usage` 추가. 워크플로우 단계 결과에 캐시 항목 추가. `input_tokens` 의 뜻은 그대로 |
+| v3.65.0 | 2026-12-27 | **CR-265 워크플로우 사람 판단값 전달** (§ 37-4). 승인 API 에 선택 항목 `values` 추가. 단계 결과 `structured_data`, `reason` 으로 저장해 뒤 단계와 조건식이 참조. `cyclic` 에서 같은 `HUMAN_INPUT` 에 다시 도달하면 다시 승인 대기 |
 | v3.64.0 | 2026-12-26 | **CR-262 회의 듣기의 업무 용어** (§ 45-1). `start` 에 선택 항목 `terms`, `ready` 에 `ignored_terms` 추가. 보내지 않으면 전과 같음 |
 | v3.63.0 | 2026-12-25 | **CR-261 발음 사전** (§ 27, § 27-4). 회사가 등록한 약어를 등록한 발음으로 읽음. `/pronunciations` 목록, 추가, 편집, 삭제 API 추가. 음성 합성 API 의 요청과 응답은 그대로 |
 | v3.62.0 | 2026-12-24 | **CR-260 정형 응답을 만드는 대로 받기** (§ 17-4-1). `stream: true` 와 `response_format` 을 함께 보낼 수 있음. 이벤트 `structured`, `structured_error` 추가. 같은 대화의 새 질문이 도구를 쓰는 중인 앞 답도 멈춤 |

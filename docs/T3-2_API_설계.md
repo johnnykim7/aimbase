@@ -1,6 +1,6 @@
 # T3-2. API 설계서
 
-> 설계 버전: 7.62 | 최종 수정: 2026-12-27 | 관련 CR: CR-009, CR-010, CR-011, CR-012, CR-014, CR-015, CR-016, CR-017, CR-018, CR-019, CR-021, CR-025, CR-029, CR-031, CR-032, CR-033, CR-035, CR-036, CR-038, CR-147, CR-149, CR-150, CR-154, CR-156, CR-161, CR-164, CR-165, CR-166, CR-167, CR-168, CR-169, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-194, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192, CR-210, CR-212, CR-213, CR-215, CR-217, CR-218, CR-220, CR-219, CR-199, CR-230, CR-233, CR-237, CR-241, CR-245, CR-247, CR-248, CR-250, CR-253, CR-254, CR-258, CR-259, CR-260, CR-261, CR-262, CR-266
+> 설계 버전: 7.62 | 최종 수정: 2026-12-27 | 관련 CR: CR-009, CR-010, CR-011, CR-012, CR-014, CR-015, CR-016, CR-017, CR-018, CR-019, CR-021, CR-025, CR-029, CR-031, CR-032, CR-033, CR-035, CR-036, CR-038, CR-147, CR-149, CR-150, CR-154, CR-156, CR-161, CR-164, CR-165, CR-166, CR-167, CR-168, CR-169, CR-171, CR-174, CR-176, CR-175, CR-180, CR-181, CR-177, CR-186, CR-183, CR-184, CR-185, CR-178, CR-182, CR-179, CR-191, CR-194, CR-196, CR-206, CR-205, CR-204, CR-203, CR-202, CR-192, CR-210, CR-212, CR-213, CR-215, CR-217, CR-218, CR-220, CR-219, CR-199, CR-230, CR-233, CR-237, CR-241, CR-245, CR-247, CR-248, CR-250, CR-253, CR-254, CR-258, CR-259, CR-260, CR-261, CR-262, CR-265, CR-266
 > DEF-001 반영: 모든 POST/PUT 엔드포인트에 요청 스키마(필수/선택 필드, 타입, 예시) 명시
 
 > **프로젝트**: Aimbase
@@ -852,8 +852,11 @@ CLI 연결(Claude CLI, Codex CLI)이면 실행기 요청에 `data_session_id`(ru
 |------|------|------|------|
 | approved | boolean | ✅ | 승인 여부 (true/false) |
 | reason | String | 선택 | 승인/거부 사유 |
+| values | Object | 선택 | 판단값. 이름과 값의 객체. 승인하면 단계 결과 `structured_data` 에 저장한다 [CR-265] |
 
 소비앱 키(`X-API-Key`)로도 부를 수 있다. 승인 대기가 아니면 409, run 이 없으면 404. 거절은 run 을 `failed`(`error.reason = Human approval rejected`)로 끝낸다. 승인 시한이 지나 감시기가 먼저 닫았으면 409 이다(PRD-364, CR-174)
+
+판단값이 있는 승인 뒤의 단계 결과는 `{status, approved_at, reason, structured_data}` 다. 뒤 단계와 CONDITION, ROUTER 조건식이 `{{단계ID.structured_data.이름}}` 으로 참조한다. `values` 가 없거나 빈 객체면 `{status, approved_at}` 그대로다. `values` 가 객체가 아니면 400. `approved: false` 는 `values` 를 저장하지 않고 run 을 `failed` 로 끝낸다(BIZ-398, CR-265)
 
 ### 워크플로우 출력 스키마 (v2.5, CR-007)
 

@@ -1,6 +1,6 @@
 # T1-5. FSM 상태 정의서
 
-> 설계 버전: 1.9 | 최종 수정: 2026-12-15 | 관련 CR: CR-001, CR-164, CR-166, CR-167, CR-174, CR-185, CR-217, CR-230, CR-235, CR-247
+> 설계 버전: 1.10 | 최종 수정: 2026-12-27 | 관련 CR: CR-001, CR-164, CR-166, CR-167, CR-174, CR-185, CR-217, CR-230, CR-235, CR-247, CR-265
 
 > **프로젝트**: Aimbase
 > **작성일**: 2026-03-10 (역설계)
@@ -153,7 +153,7 @@ stateDiagram-v2
 - **진입 조건**: HUMAN_INPUT 타입 스텝 도달
 - **허용 다음 상태**: `running` (승인), `failed` (거부, 승인 시한 초과)
 - **관련 기능 ID**: PRD-046, PRD-364
-- **비고**: PendingApprovalEntity 자동 생성. 단계 `timeoutMs` 가 있으면 `timeout_at` 이 적히고 감시기가 지난 것을 `failed`(사유 `approval_timeout`)로 닫는다 [CR-174]
+- **비고**: PendingApprovalEntity 자동 생성. `cyclic` 실행은 같은 스텝에 다시 도달하면 다시 이 상태가 된다(BIZ-399, CR-265). 단계 `timeoutMs` 가 있으면 `timeout_at` 이 적히고 감시기가 지난 것을 `failed`(사유 `approval_timeout`)로 닫는다 [CR-174]
 
 ### completed | 완료
 - **설명**: 모든 스텝이 성공적으로 완료된 상태
