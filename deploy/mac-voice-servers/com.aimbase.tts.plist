@@ -21,6 +21,9 @@
 	<string>__HOME__/Server/tts-mac-sidecar</string>
 	<key>RunAtLoad</key>
 	<true/>
+	<!-- 지정하지 않으면 우선순위가 일반 앱보다 낮아 맥이 바쁠 때 첫 소리가 늦어진다(CR-263) -->
+	<key>ProcessType</key>
+	<string>Interactive</string>
 	<key>KeepAlive</key>
 	<true/>
 	<key>StandardOutPath</key>
