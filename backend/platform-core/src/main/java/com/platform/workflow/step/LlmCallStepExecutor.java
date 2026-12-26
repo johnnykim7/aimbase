@@ -354,15 +354,14 @@ public class LlmCallStepExecutor implements StepExecutor {
             Map<String, Object> responseSchema, StepContext context, String connectionId) {
 
         // 3-a. 분할 계획 호출
-        int[] planTokenUsage = new int[2]; // [inputTokens, outputTokens]
+        TokenUsage[] planUsage = new TokenUsage[1];
         List<Map<String, Object>> parts = planSplit(stepId, adapter, resolvedModel, system, prompt,
-                responseSchema, context, planTokenUsage, connectionId);
+                responseSchema, context, planUsage, connectionId);
         log.info("LLM_CALL step '{}': {}개 파트로 분할 계획 수립", stepId, parts.size());
 
         // 3-b. 파트별 실행 (실패 시 1회 재시도)
         List<String> partResults = new ArrayList<>();
-        int totalInputTokens = planTokenUsage[0];
-        int totalOutputTokens = planTokenUsage[1];
+        TokenUsage totalUsage = planUsage[0];
 
         for (int i = 0; i < parts.size(); i++) {
             Map<String, Object> part = parts.get(i);
@@ -373,30 +372,25 @@ public class LlmCallStepExecutor implements StepExecutor {
 
             String partOutput = partResponse.textContent();
             partResults.add(partOutput);
-            totalInputTokens += partResponse.usage().inputTokens();
-            totalOutputTokens += partResponse.usage().outputTokens();
+            totalUsage = totalUsage.plus(partResponse.usage());
 
             log.info("LLM_CALL step '{}': 파트 {}/{} 완료 ({}자)", stepId, i + 1, parts.size(), partOutput.length());
         }
 
         // 3-c. 취합 호출
+        TokenUsage[] mergeUsage = new TokenUsage[1];
         Map<String, Object> mergedResult = mergeResults(stepId, adapter, resolvedModel,
-                partResults, responseSchema, context, connectionId);
-
-        totalInputTokens += (int) mergedResult.getOrDefault("_merge_input_tokens", 0);
-        totalOutputTokens += (int) mergedResult.getOrDefault("_merge_output_tokens", 0);
-        mergedResult.remove("_merge_input_tokens");
-        mergedResult.remove("_merge_output_tokens");
+                partResults, responseSchema, context, mergeUsage, connectionId);
+        totalUsage = totalUsage.plus(mergeUsage[0]);
 
         log.info("LLM_CALL step '{}': 자동분할 완료 ({}개 파트, 총 input={}, output={})",
-                stepId, parts.size(), totalInputTokens, totalOutputTokens);
+                stepId, parts.size(), totalUsage.inputTokens(), totalUsage.outputTokens());
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("output", "");
         result.put("structured_data", mergedResult);
         result.put("model", resolvedModel);
-        result.put("input_tokens", totalInputTokens);
-        result.put("output_tokens", totalOutputTokens);
+        result.putAll(totalUsage.toMap());
         result.put("_auto_split", true);
         result.put("_split_parts", parts.size());
         return result;
@@ -446,7 +440,7 @@ public class LlmCallStepExecutor implements StepExecutor {
     private List<Map<String, Object>> planSplit(
             String stepId, LLMAdapter adapter, String resolvedModel,
             String system, String prompt, Map<String, Object> responseSchema,
-            StepContext context, int[] tokenUsageOut, String connectionId) {
+            StepContext context, TokenUsage[] usageOut, String connectionId) {
 
         String schemaStr;
         try {
@@ -491,8 +485,7 @@ public class LlmCallStepExecutor implements StepExecutor {
                         planSchema, SPLIT_PART_MAX_TOKENS, context, conv));
 
         // 분할 계획 호출 토큰 집계
-        tokenUsageOut[0] = planResponse.usage().inputTokens();
-        tokenUsageOut[1] = planResponse.usage().outputTokens();
+        usageOut[0] = planResponse.usage();
 
         // structured_data에서 parts 추출
         Map<String, Object> planData = extractStructuredData(planResponse);
@@ -521,7 +514,8 @@ public class LlmCallStepExecutor implements StepExecutor {
      */
     private Map<String, Object> mergeResults(
             String stepId, LLMAdapter adapter, String resolvedModel,
-            List<String> partResults, Map<String, Object> responseSchema, StepContext context, String connectionId) {
+            List<String> partResults, Map<String, Object> responseSchema, StepContext context,
+            TokenUsage[] usageOut, String connectionId) {
 
         String schemaStr;
         try {
@@ -576,10 +570,8 @@ public class LlmCallStepExecutor implements StepExecutor {
             }
         }
 
-        merged = new LinkedHashMap<>(merged);
-        merged.put("_merge_input_tokens", mergeResponse.usage().inputTokens());
-        merged.put("_merge_output_tokens", mergeResponse.usage().outputTokens());
-        return merged;
+        usageOut[0] = mergeResponse.usage();
+        return new LinkedHashMap<>(merged);
     }
 
     // ═══════════════════════════════════════════════
@@ -865,11 +857,13 @@ public class LlmCallStepExecutor implements StepExecutor {
                     + " Inside string values, escape double quotes as \\\" and line breaks as \\n. Output only the JSON.";
             messages.add(UnifiedMessage.ofText(UnifiedMessage.Role.ASSISTANT, echoOf(current)));
             messages.add(UnifiedMessage.ofText(UnifiedMessage.Role.USER, correction));
+            LLMResponse previous = current;
             long start = System.currentTimeMillis();
             current = callLlm(adapter, resolvedModel, List.copyOf(messages), responseSchema, maxTokens,
                     extendedThinking, thinkingBudgetTokens, conversationId);
             recordLlmResponse(context, stepId, current, resolvedModel, System.currentTimeMillis() - start,
                     system, correction, connectionId);
+            current = current.withPriorUsage(previous);
             problem = structuredOutputProblem(current, responseSchema);
         }
         if (problem != null) {
@@ -943,8 +937,7 @@ public class LlmCallStepExecutor implements StepExecutor {
             result.put("structured_data", structuredData);
         }
         result.put("model", resolvedModel);
-        result.put("input_tokens", response.usage().inputTokens());
-        result.put("output_tokens", response.usage().outputTokens());
+        result.putAll(response.usage().toMap());
         return result;
     }
 }

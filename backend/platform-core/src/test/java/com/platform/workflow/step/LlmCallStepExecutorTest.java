@@ -638,6 +638,22 @@ class LlmCallStepExecutorTest {
         }
 
         @Test
+        @DisplayName("TC-USG-008: 재요청하면 모든 호출의 토큰을 더하고 캐시 항목을 싣는다")
+        void retry_sumsUsage() {
+            mockAdapterReturn(
+                    new LLMResponse("m1", MODEL_ID, List.of(new ContentBlock.Text(BROKEN_JSON)), List.of(),
+                            new TokenUsage(2, 10, 100, 900), LLMResponse.FinishReason.END, 1L, 0),
+                    new LLMResponse("m2", MODEL_ID, List.of(new ContentBlock.Structured("structured_output",
+                            Map.of("html", "<p>초안</p>", "error", ""))), List.of(),
+                            new TokenUsage(3, 20, 0, 1000), LLMResponse.FinishReason.END, 1L, 0));
+
+            assertThat(executor.execute(stepWithConfig(requiredSchemaConfig()), defaultContext()))
+                    .containsEntry("input_tokens", 5).containsEntry("output_tokens", 30)
+                    .containsEntry("cache_creation_input_tokens", 100)
+                    .containsEntry("cache_read_input_tokens", 1900);
+        }
+
+        @Test
         @DisplayName("TC-SO-012: 스키마 검증 실패(필수 필드 누락) 후 재요청으로 성공")
         void schemaViolation_retry() {
             mockAdapterReturn(

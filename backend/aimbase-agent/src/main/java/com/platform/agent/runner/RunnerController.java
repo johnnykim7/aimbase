@@ -254,10 +254,7 @@ public class RunnerController {
                 done.put("run_id", req.getRunId());
                 done.put("engine", engine);
                 if (resp.usage() != null) {
-                    Map<String, Object> u = new LinkedHashMap<>();
-                    u.put("input_tokens", resp.usage().inputTokens());
-                    u.put("output_tokens", resp.usage().outputTokens());
-                    done.put("usage", u);
+                    done.put("usage", resp.usage().toMap());
                 }
                 if (resp.finishReason() != null) done.put("finish_reason", resp.finishReason().name());
                 if (resp.toolCalls() != null && !resp.toolCalls().isEmpty()) {
@@ -457,10 +454,7 @@ public class RunnerController {
             }).toList());
         }
         if (resp.usage() != null) {
-            Map<String, Object> u = new HashMap<>();
-            u.put("input_tokens", resp.usage().inputTokens());
-            u.put("output_tokens", resp.usage().outputTokens());
-            out.setUsage(u);
+            out.setUsage(resp.usage().toMap());
         }
         if (resp.finishReason() != null) out.setFinishReason(resp.finishReason().name());
         // CR-102: CLI 내부 도구 루프 관찰 운반 (가시화 전용)

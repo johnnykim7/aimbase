@@ -36,6 +36,13 @@ public record LLMResponse(
                 .reduce("", (a, b) -> a + b);
     }
 
+    /** 같은 요청의 앞선 호출에 쓴 토큰과 비용을 더한다. 재요청한 답의 사용량이 마지막 호출만 남지 않게 한다(BIZ-400). */
+    public LLMResponse withPriorUsage(LLMResponse prior) {
+        TokenUsage summed = usage == null ? prior.usage() : usage.plus(prior.usage());
+        return new LLMResponse(id, model, content, toolCalls, summed, finishReason,
+                latencyMs, costUsd + prior.costUsd(), observedToolEvents);
+    }
+
     public boolean hasToolCalls() {
         return toolCalls != null && !toolCalls.isEmpty();
     }
