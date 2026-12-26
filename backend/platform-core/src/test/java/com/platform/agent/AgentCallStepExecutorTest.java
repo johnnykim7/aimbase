@@ -232,4 +232,22 @@ class AgentCallStepExecutorTest {
                 List.of(new ContentBlock.Text(text)),
                 List.of(), new TokenUsage(inputTokens, outputTokens), 0.005);
     }
+
+    /** TC-USG-009 */
+    @Test
+    void 에이전트_결과에_캐시_토큰_합계를_싣는다() {
+        when(orchestratorEngine.chat(any())).thenAnswer(inv -> new ChatResponse("r", "m", "s",
+                List.of(new ContentBlock.Text("결과")), List.of(), new TokenUsage(2, 10, 100, 900), 0));
+        WorkflowStep step = new WorkflowStep("s9", "multi", WorkflowStep.StepType.AGENT_CALL,
+                Map.of("agents", List.of(Map.of("description", "a", "prompt", "A"),
+                        Map.of("description", "b", "prompt", "B")), "execution", "parallel"),
+                List.of(), null, null, null);
+
+        Map<String, Object> result = executor.execute(step,
+                new StepContext("run-1", "wf-1", "sess-1", Map.of(), Map.of()));
+
+        assertThat(result).containsEntry("input_tokens", 4)
+                .containsEntry("cache_creation_input_tokens", 200).containsEntry("cache_read_input_tokens", 1800);
+        assertThat(((Map<?, ?>) ((List<?>) result.get("agents")).get(0)).get("cache_read_input_tokens")).isEqualTo(900);
+    }
 }

@@ -1,5 +1,6 @@
 package com.platform.llm.adapter;
 
+import com.platform.llm.model.TokenUsage;
 import com.platform.llm.model.LLMRequest;
 import com.platform.llm.model.LLMResponse;
 import com.platform.llm.model.LLMStreamChunk;
@@ -149,5 +150,31 @@ class CodexCliRunnerEngineTest {
         assertThat(ClaudeCliAdapter.runsToolsInRunner("codex-cli")).isTrue();
         assertThat(ClaudeCliAdapter.runsToolsInRunner("anthropic-cli")).isTrue();
         assertThat(ClaudeCliAdapter.runsToolsInRunner("openai")).isFalse();
+    }
+
+    private static final String USAGE = "\"usage\":{\"input_tokens\":2,\"output_tokens\":258,"
+            + "\"cache_creation_input_tokens\":100,\"cache_read_input_tokens\":900}";
+
+    /** TC-USG-003: 캐시 토큰을 읽고, 보내지 않는 이전 실행기는 0 으로 읽는다. */
+    @Test
+    void 실행기가_보낸_캐시_토큰을_읽는다() throws Exception {
+        reply.set("{\"run_id\":\"run-1\",\"content\":\"ok\",\"engine\":\"codex\"," + USAGE + "}");
+        assertThat(codex().chat(request()).get().usage()).isEqualTo(new TokenUsage(2, 258, 100, 900));
+
+        reply.set("{\"run_id\":\"run-1\",\"content\":\"ok\",\"engine\":\"codex\","
+                + "\"usage\":{\"input_tokens\":2,\"output_tokens\":258}}");
+        assertThat(codex().chat(request()).get().usage()).isEqualTo(new TokenUsage(2, 258));
+    }
+
+    /** TC-USG-004 */
+    @Test
+    void 스트림_끝_줄의_캐시_토큰을_읽는다() {
+        List<LLMStreamChunk> chunks = new ArrayList<>();
+        reply.set("{\"type\":\"delta\",\"delta\":\"ok\"}\n{\"type\":\"result\",\"run_id\":\"run-1\"," + USAGE + "}\n");
+
+        new ClaudeCliRunnerClient().chatStream(endpoint, request(), "AIMBASE", null, null, "rk",
+                chunks::add, true, null, null);
+
+        assertThat(chunks.get(chunks.size() - 1).usage()).isEqualTo(new TokenUsage(2, 258, 100, 900));
     }
 }

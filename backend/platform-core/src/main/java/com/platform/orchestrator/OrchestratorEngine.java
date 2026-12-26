@@ -520,10 +520,10 @@ public class OrchestratorEngine {
 
             // B4: 실측 토큰으로 보정 비율 갱신 (다음 assemble에서 사용)
             // total = input + cacheCreation + cacheRead (캐시 포함해야 추정 비교가 정확)
-            if (llmResponse != null && llmResponse.usage() != null && inputTokens > 0) {
-                int totalActual = (int) inputTokens
-                        + llmResponse.usage().cacheCreationInputTokens()
-                        + llmResponse.usage().cacheReadInputTokens();
+            // CLI 의 합에는 CLI 자체 지시문과 도구 반복 호출의 누적이 들어 있어 보정하면 다음 질문에서 앞 대화가 잘린다(BIZ-400)
+            if (llmResponse != null && llmResponse.usage() != null && inputTokens > 0
+                    && !com.platform.llm.adapter.ClaudeCliAdapter.runsToolsInRunner(adapter.getProvider())) {
+                int totalActual = llmResponse.usage().totalInputTokens();
                 int estimated = assemblyResult.trace().totalEstimatedTokens();
                 contextAssemblyEngine.updateCalibration(sessionId, totalActual, estimated);
             }
@@ -1138,7 +1138,7 @@ public class OrchestratorEngine {
                             resolvedModel, retryMessages, null,
                             ModelConfig.defaults(), false, sessionId, null, schema);
                     try {
-                        current = adapter.chat(retryRequest).get();
+                        current = adapter.chat(retryRequest).get().withPriorUsage(current);
                     } catch (Exception e) {
                         log.error("Structured output retry failed", e);
                         break;
@@ -1160,7 +1160,7 @@ public class OrchestratorEngine {
                             resolvedModel, retryMessages, null,
                             ModelConfig.defaults(), false, sessionId, null, schema);
                     try {
-                        current = adapter.chat(retryRequest).get();
+                        current = adapter.chat(retryRequest).get().withPriorUsage(current);
                     } catch (Exception retryEx) {
                         log.error("Structured output retry failed", retryEx);
                         break;

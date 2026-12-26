@@ -784,7 +784,10 @@ public class ClaudeCliRunnerClient {
         if (raw instanceof Map<?, ?> u) {
             int input = numberOf(u.get("input_tokens"));
             int output = numberOf(u.get("output_tokens"));
-            return new TokenUsage(input, output);
+            // 캐시 항목을 보내지 않는 이전 실행기는 0 으로 읽는다
+            return new TokenUsage(input, output,
+                    numberOf(u.get("cache_creation_input_tokens")),
+                    numberOf(u.get("cache_read_input_tokens")));
         }
         return new TokenUsage(0, 0);
     }
