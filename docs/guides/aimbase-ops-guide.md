@@ -1,6 +1,6 @@
 # Aimbase 운용 가이드
 
-> **v3.69.1** | 2026-12-26 | Aimbase v8.18.0 기준
+> **v3.69.2** | 2026-12-27 | Aimbase v8.18.0 기준
 
 Aimbase 플랫폼을 운영하기 위한 관리자 가이드입니다.
 소비앱 연동은 [aimbase-api-guide.md](aimbase-api-guide.md)를 참조하세요.
@@ -1667,7 +1667,7 @@ DAG 기반 워크플로우를 설계하고 실행합니다. Workflow Studio(비�
 
 - **기존 워크플로우는 영향 없음** — `graphMode` 미지정 = `dag`. cyclic은 명시한 워크플로우에서만 가동
 - **무한루프 방어 (step budget)**: cyclic run당 총 스텝 실행 횟수 상한. 기본 50, 절대 상한 200. `triggerConfig.max_total_steps`로 조정(상한 초과 시 200으로 clamp). 초과 시 run이 `failed` + `error.reason=step_budget_exceeded`로 종료 — **운영 점검**: cyclic 워크플로우가 자주 `step_budget_exceeded`로 실패하면 ROUTER 종료 조건(default route → `__end__` 또는 종료 스텝)이 누락됐는지 확인
-- **HUMAN_INPUT 재개**: cyclic 워크플로우가 HUMAN_INPUT에서 중단되면 worklist+실행 회차가 `workflow_runs.pending_worklist`에 보존되어, resume 시 처음부터 다시 돌지 않고 이어 실행
+- **HUMAN_INPUT 재개**: cyclic 워크플로우가 HUMAN_INPUT에서 중단되면 worklist+실행 회차가 `workflow_runs.pending_worklist`에 보존되어, resume 시 처음부터 다시 돌지 않고 이어 실행. 같은 HUMAN_INPUT 에 다시 도달하면 다시 승인 대기가 된다(CR-265)
 - **ROUTER 종료**: 무한루프를 막으려면 cyclic 그래프에 반드시 종료 경로 필요 — ROUTER `to`를 `__end__`로 두거나, 다음 노드 없는(=`onSuccess` 미지정) 스텝으로 수렴시킨다
 - **SSE 모니터링**: cyclic은 같은 스텝이 N회 실행되므로 워크플로우 SSE 스텝 이벤트에 `iterationIndex`(0-based)가 동반된다. DAG 모드는 `null`
 
@@ -2763,6 +2763,7 @@ psql -U platform -h localhost -p 5432 aimbase_master \
 
 | 버전 | 날짜 | 변경 내용 |
 |------|------|----------|
+| v3.69.2 | 2026-12-27 | **CR-265 순환 실행의 사람 판단** (§ 3-5). `cyclic` 에서 같은 HUMAN_INPUT 에 다시 도달하면 다시 승인 대기 |
 | v3.69.1 | 2026-12-26 | **CR-263 맥 음성 서버 우선순위와 받아쓰기 구간별 처리 시각** (§ 2-27). 맥이 바쁠 때 받아쓰기가 늦어지지 않게 하는 등록값, 늦은 단계를 찾는 기록 |
 | v3.69.0 | 2026-12-25 | **CR-261 발음 사전** (§ 2-11). 관리 화면 「발음 사전」 에서 약어를 읽는 발음을 회사별로 등록. 테넌트 V104 |
 | v3.68.0 | 2026-12-24 | **CR-260 같은 대화의 새 질문** (§ 2-10). 앞 답이 멈추기를 기다리는 상한 `platform.chat.takeover-wait-ms` 추가 |
